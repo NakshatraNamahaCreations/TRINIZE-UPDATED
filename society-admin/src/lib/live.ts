@@ -132,7 +132,20 @@ export const moveIssueLive = (ref: string, to: IssueStatus, note: string | undef
   api('POST', `${A()}/issues/${ref}/status`, { to, note: note || undefined, vendorId: vendor ? vendorIds.get(vendor) : undefined });
 export const internalNoteLive = (ref: string, text: string) => api('POST', `${A()}/issues/${ref}/notes`, { text });
 export const publicUpdateLive = (ref: string, text: string) => api('POST', `${A()}/issues/${ref}/updates`, { text });
-export const moderateLive = (ref: string, action: ModAction) => api('POST', `${A()}/moderation/${modIds.get(ref) ?? ref}/action`, { action });
+/** `message` reaches the author; `reason` goes to the audit log only */
+export const moderateLive = (ref: string, action: ModAction, message?: string, reason?: string) =>
+  api('POST', `${A()}/moderation/${modIds.get(ref) ?? ref}/action`, { action, message: message || undefined, reason: reason || undefined });
+
+/* ---------- suggestion templates: ready-made messages for moderation decisions ---------- */
+export type ModTemplate = { id: string; action: ModAction; title: string; body: string; position: number };
+export const templatesLive = () => api<ModTemplate[]>('GET', `${A()}/moderation-templates`);
+export const addTemplateLive = (t: { action: ModAction; title: string; body: string }) => api<ModTemplate>('POST', `${A()}/moderation-templates`, t);
+export const saveTemplateLive = (id: string, t: Partial<{ action: ModAction; title: string; body: string }>) => api<ModTemplate>('PUT', `${A()}/moderation-templates/${id}`, t);
+export const removeTemplateLive = (id: string) => api('DELETE', `${A()}/moderation-templates/${id}`);
+
+/* ---------- feedback: residents' ratings of the assistant's answers ---------- */
+export type AnswerFeedback = { days: number; up: number; down: number; items: { id: string; question: string; answer: string; source: string | null; rating: 'up' | 'down'; createdAt: string }[] };
+export const answerFeedbackLive = (rating?: 'up' | 'down', days = 30) => api<AnswerFeedback>('GET', `${A()}/answer-feedback?days=${days}${rating ? '&rating=' + rating : ''}`);
 export const publishLive = (a: { title: string; body: string; aud: string; pri: 'Normal' | 'High' }) =>
   api('POST', `${A()}/announcements`, { title: a.title, body: a.body, audience: a.aud, priority: a.pri, requiresAck: a.pri === 'High' });
 export const editAnnouncementLive = (ref: string, a: { title: string; body: string; pri: 'Normal' | 'High' }) =>
@@ -209,13 +222,15 @@ export type CommunityInsights = {
   week: { day: string; reported: number; resolved: number }[];
   alerts: { id: string; ref: string; kind: string; category: string; severity: 'Low' | 'Medium' | 'High'; state: 'open' | 'done'; createdAt: string; by: string }[];
   givers: { id: string | null; name: string; n: number }[];
+  /** tones residents asked the assistant to rewrite in, last 30 days */
+  tones: { tone: string; n: number }[];
 };
 export const communityInsightsLive = () => api<CommunityInsights>('GET', `${A()}/community-insights`);
 export const factsLive = () => api<Fact[]>('GET', `${A()}/facts`);
 export const saveFactsLive = (facts: Record<string, string>) => api<Fact[]>('PUT', `${A()}/facts`, facts);
 
 /* ---------- the residents' Directory: committee, emergency numbers, approved vendors ---------- */
-export type DirGroup = 'committee' | 'emergency' | 'vendors';
+export type DirGroup = 'committee' | 'emergency' | 'vendors' | 'hospital' | 'police' | 'fire';
 export type DirContact = { id: string; group: DirGroup; name: string; role: string; phone: string; position: number };
 export const directoryLive = () => api<DirContact[]>('GET', `${A()}/directory`);
 export const addContactLive = (c: Omit<DirContact, 'id' | 'position'>) => api<DirContact>('POST', `${A()}/directory`, c);

@@ -96,7 +96,7 @@ function useActions(update: (fn: (d: Draft<State>) => void) => void, ref: { curr
         return false;
       }
       if (LIVE) {
-        send(moderateLive(id, action), () => toast(action + ' · ' + id, 'The author is told the outcome in the app · audit entry written'));
+        send(moderateLive(id, action, guidance, reason), () => toast(action + ' · ' + id, 'The author is told the outcome in the app · audit entry written'));
         return true;
       }
       update(d => {

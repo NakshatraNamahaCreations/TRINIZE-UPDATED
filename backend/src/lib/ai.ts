@@ -154,7 +154,7 @@ export class OpenAiProvider implements Ai {
         model: this.fast,
         ...this.extra(this.fast),
         messages: [
-          { role: 'system', content: `Rewrite a resident's message for their society's community feed in a ${tone} tone. Keep every fact exactly: names, places, flat and tower numbers, dates, counts and what was asked for. Remove insults and hostility, keep the complaint. Same language as the original. About the same length as the original — a community post, not a letter: no greeting line, no sign-off. Reply with the rewritten message only.` },
+          { role: 'system', content: `Rewrite a resident's message for their society's community feed in this tone — ${tone}. Keep every fact exactly: names, places, flat and tower numbers, dates, counts and what was asked for. Remove insults and hostility, keep the complaint. Same language as the original. About the same length as the original — a community post, not a letter: no greeting line, no sign-off. Reply with the rewritten message only.` },
           { role: 'user', content: text },
         ],
       }, { timeout: 15_000, maxRetries: 1 });

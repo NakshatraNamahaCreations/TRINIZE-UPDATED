@@ -1,8 +1,9 @@
 import { confirmBox } from '../lib/dialog';
-import { Books, ChatCircleText, ChatsCircle, FilePdf, HandHeart, type Icon as IconType, Lightning, MagicWand, Newspaper, ShieldCheck, Smiley, SmileyWink, Ticket, Trash, UploadSimple } from '@phosphor-icons/react';
+import { Books, Briefcase, ChatCircleText, Confetti, NotePencil, ChatsCircle, FilePdf, HandHeart, type Icon as IconType, Lightning, MagicWand, Newspaper, ShieldCheck, Smiley, SmileyWink, Ticket, Trash, UploadSimple } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { ApiError, LIVE } from '../lib/api';
 import { addKnowledgeLive, factsLive, removeKnowledgeLive, saveFactsLive, type Fact } from '../lib/live';
+import { TemplatesDrawer } from '../components/Templates';
 import { IconTile, PageHead, PanelHead, Switch } from '../components/ui';
 import { useToast } from '../components/toast-context';
 import type { State, Tone } from '../store/data';
@@ -15,18 +16,21 @@ const FEATURES: [Feature, string, string, IconType][] = [
   ['toneRewrite', 'Tone rewrite', 'Suggests a rewrite the resident must accept — never auto-replaces', MagicWand],
   ['summaries', 'Private summaries', 'Weekly digest, visible only to the resident', Newspaper],
 ];
-const TONE_ICON: Record<Tone, IconType> = { Polite: HandHeart, Friendly: Smiley, Funny: SmileyWink, 'Short & Clear': Lightning };
+const TONE_ICON: Record<Tone, IconType> = { Polite: HandHeart, Friendly: Smiley, Funny: SmileyWink, 'Short & Clear': Lightning, Crazy: Confetti, Professional: Briefcase };
 const TONE_HINT: Record<Tone, string> = {
   Polite: 'Kind, respectful & professional — default',
   Friendly: 'Warm & casual',
   Funny: 'Light-hearted — never at someone’s expense',
   'Short & Clear': 'Straight to the point',
+  Crazy: 'Playful & over the top — still kind, never mocking anyone',
+  Professional: 'Formal & business-like, as to the committee',
 };
 
 export function AIControls() {
   const { state, actions } = useStore();
   const toast = useToast();
   const ai = state.ai;
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   /* timings and rules: the questions residents ask most, one line each */
   const [facts, setFacts] = useState<Fact[]>([]);
   const [typed, setTyped] = useState<Record<string, string>>({});
@@ -81,6 +85,10 @@ export function AIControls() {
                 <Switch on={ai.tones[t]} label={t} onToggle={() => actions.toggleTone(t)} />
               </div>
             ))}
+            <button className="a-btn soft" style={{ marginTop: 12, width: '100%', justifyContent: 'center' }} onClick={() => setTemplatesOpen(true)}>
+              <NotePencil size={14} />Manage suggestion templates
+            </button>
+            <div className="flow-note" style={{ marginTop: 8 }}>Ready-made messages moderators send residents with a decision — offered on the Moderation page.</div>
           </div>
         </div>
         <div>
@@ -152,6 +160,7 @@ export function AIControls() {
           </div>
         </div>
       </div>
+      {templatesOpen && <TemplatesDrawer onClose={() => setTemplatesOpen(false)} />}
     </>
   );
 }

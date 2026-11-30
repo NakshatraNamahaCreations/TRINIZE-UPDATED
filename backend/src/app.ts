@@ -6,9 +6,11 @@ import websocket from '@fastify/websocket';
 import rateLimit from '@fastify/rate-limit';
 import fstatic from '@fastify/static';
 import Fastify from 'fastify';
+import { jwtVerify } from 'jose';
 import type { Config } from './config.js';
 import type { DB } from './db/client.js';
 import { HttpError } from './lib/http.js';
+import { sessionLive } from './lib/sessions.js';
 import { noAi, type Ai } from './lib/ai.js';
 import { messengerFrom, type Messenger } from './lib/messenger.js';
 import { accessGuard } from './lib/access.js';
@@ -49,9 +51,9 @@ export type Deps = { config: Config; db: DB; sms: SmsProvider; ai: Ai; messenger
 
 export async function buildApp(given: Omit<Deps, 'ai' | 'messenger' | 'quota'> & { ai?: Ai; messenger?: Messenger; quota?: AiQuota }) {
   // the AI is held to each society's monthly spending cap (lib/budget.ts)
-  const deps: Deps = { ...given, ai: withBudget(given.ai ?? noAi, given.db, parsePrices(given.config.AI_PRICES)), messenger: given.messenger ?? messengerFrom(given.config), quota: given.quota ?? AiQuota.from(given.config) };
+  const deps: Deps = { ...given, ai: withBudget(given.ai ?? noAi, given.db, parsePrices(given.config.AI_PRICES)), messenger: given.messenger ?? messengerFrom(given.config), quota: given.quota ?? AiQuota.from(given.config, given.db) };
   const app = Fastify({
-    logger: deps.config.NODE_ENV === 'test' ? false : { level: 'info', redact: ['req.headers.authorization', 'req.body.code', 'req.body.password', 'req.body.refreshToken'] },
+    logger: deps.config.NODE_ENV === 'test' ? false : { level: 'info', redact: ['req.headers.authorization', 'req.headers.cookie', 'req.body.code', 'req.body.password', 'req.body.refreshToken'] },
     trustProxy: true,
     bodyLimit: 1_000_000,
   });
@@ -70,6 +72,22 @@ export async function buildApp(given: Omit<Deps, 'ai' | 'messenger' | 'quota'> &
       if (!req.headers.authorization) return 'ip:' + req.ip;
       try { return 'user:' + (await userIdFrom(req, deps.config.JWT_SECRET)); } catch { return 'ip:' + req.ip; }
     },
+  });
+  /*
+   * Console sessions (lib/sessions.ts): an access token that names its session stops working the moment the session
+   * ends (sign-out, idle, password change), and each console's token stays within its console. Tokens without these
+   * claims (the phone app's) pass through untouched; a bad or expired token is left for the route to refuse.
+   */
+  const jwtKey = new TextEncoder().encode(deps.config.JWT_SECRET);
+  app.addHook('onRequest', async req => {
+    const h = req.headers.authorization;
+    if (!h?.startsWith('Bearer ')) return;
+    let claims: Record<string, unknown>;
+    try { claims = (await jwtVerify(h.slice(7), jwtKey, { issuer: 'trinize' })).payload; } catch { return; }
+    if (typeof claims.sid === 'string' && !(await sessionLive(deps.db, claims.sid))) throw new HttpError(401, 'session_ended', 'Your session has ended. Sign in again.');
+    const path = req.url.split('?')[0]!;
+    if (claims.scp === 'admin' && path.startsWith('/v1/ops')) throw new HttpError(403, 'wrong_console', 'This is for the Operator console. Sign in there.');
+    if (claims.scp === 'ops' && !['/v1/ops', '/v1/admin', '/v1/auth'].some(p => path.startsWith(p))) throw new HttpError(403, 'wrong_console', 'The Operator console can’t open this.');
   });
   await app.register(multipart, { limits: { fileSize: 8 * 1024 * 1024, files: 1 } });
   // live gate updates; the sockets only ever receive a line or two from a client

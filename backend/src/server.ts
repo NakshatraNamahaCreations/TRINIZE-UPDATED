@@ -5,6 +5,7 @@ import { aiFrom } from './lib/ai.js';
 import { sendDue } from './lib/comms.js';
 import { sweep } from './lib/maintenance.js';
 import { messengerFrom } from './lib/messenger.js';
+import { alertOverstays } from './lib/overstay.js';
 import { smsFrom } from './lib/sms.js';
 
 const config = loadConfig();
@@ -21,6 +22,13 @@ followUps.unref();
 // scheduled messages go out within a minute of their time
 const scheduled = setInterval(() => { sendDue(handle.db, messenger).catch(e => app.log.error(e, 'scheduled messages failed')); }, 60_000);
 scheduled.unref();
+// a delivery still inside five minutes after the gate let it in: its managers and the delivery person are alerted, once.
+// Until migration 0028 has run there is nowhere to note who was told, so nothing is sent — said once an hour in the log.
+let quietUntil = 0;
+const overstays = setInterval(() => {
+  alertOverstays(handle.db, messenger).catch(e => { if (Date.now() > quietUntil) { quietUntil = Date.now() + 3600_000; app.log.error(e, 'delivery overstay check failed (has migration 0028 run?)'); } });
+}, 30_000);
+overstays.unref();
 
 
 const stop = async () => { await app.close(); await handle.close(); process.exit(0); };

@@ -51,7 +51,7 @@ const ROUTES: [RegExp, Section[]][] = [
   [/^(units|towers|users|members|search)\b/, ['users']],
   [/^ai-audit\b/, ['ai', 'assistant']],
   [/^ai-usage\b/, ['ai']],
-  [/^(ai-settings|knowledge|facts)\b/, ['ai']],
+  [/^(ai-settings|knowledge|facts|answer-feedback)\b/, ['ai']],
   [/^directory\b/, ['directory']],
   [/^audit\b/, ['audit']],
   [/^assistant\b/, ['assistant']],

@@ -25,7 +25,8 @@ describe('discussions and the abuse guard', () => {
 
     const abuse = await t.call('POST', '/v1/posts', { token: ananya, body: { text: 'I will kill whoever parked here' } });
     expect(abuse.status).toBe(422);
-    expect(abuse.body.error.words).toContain('kill');
+    // threats are matched as phrases ("i will kill", "kill you"), so "pest control will kill the cockroaches" is not one
+    expect(abuse.body.error.words.join(' ')).toMatch(/kill/);
 
     // an insult about a person: warned first, then held if the author insists
     const warn = await t.call('POST', '/v1/posts', { token: rohit, body: { text: 'Is the new plumber reliable or a scammer?' } });

@@ -1,10 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useUI } from '@/components/Overlay';
-import { Card, Header, Icon, Meta, Screen, Sect, Txt } from '@/components/ui';
+import { Card, Header, Icon, Meta, Screen, Txt } from '@/components/ui';
 import { LANGS, useT, type Lang } from '@/i18n';
-import { greeting } from '@/lib/greeting';
-import { ME } from '@/store/data';
 import { C } from '@/theme';
 
 export default function Language() {
@@ -44,16 +42,6 @@ export default function Language() {
         );
       })}
 
-      <Sect title={t('lang.preview')} />
-      <Card delay={200} style={s.preview}>
-        <Txt w={800} style={{ fontSize: 15, color: '#fff' }}>{t(greeting(), { name: ME.first })}</Txt>
-        <Txt style={{ fontSize: 12, color: 'rgba(255,255,255,.9)', marginTop: 4 }}>{t('home.heroLine')}</Txt>
-        <View style={s.previewBtn}>
-          <Icon name="sparkles" size={14} color={C.acc} />
-          <Txt w={700} style={{ fontSize: 12, color: C.acc }}>{t('home.ask')}</Txt>
-        </View>
-      </Card>
-
       <View style={s.note}>
         <Icon name="information-circle-outline" size={16} color={C.ink3} />
         <Meta style={{ flex: 1 }}>{t('lang.note')}</Meta>
@@ -69,7 +57,5 @@ const s = StyleSheet.create({
   badge: { width: 42, height: 42, borderRadius: 12, backgroundColor: C.accBg, alignItems: 'center', justifyContent: 'center' },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: C.ink3, alignItems: 'center', justifyContent: 'center' },
   radioOn: { backgroundColor: C.acc, borderColor: C.acc },
-  preview: { backgroundColor: C.acc, borderColor: C.acc },
-  previewBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', backgroundColor: '#fff', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginTop: 10 },
   note: { flexDirection: 'row', gap: 6, paddingHorizontal: 18, paddingTop: 10 },
 });

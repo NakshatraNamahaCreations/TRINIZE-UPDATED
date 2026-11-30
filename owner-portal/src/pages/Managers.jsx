@@ -150,7 +150,8 @@ export function Managers() {
         <Kpi label="Property managers" value={vpms.length} sub="with access to the app" onClick={add} icon="busts_in_silhouette" tone="sky" />
         <Kpi label="Societies covered" value={covered.size} sub={`of ${ASSOC.length} associations`} onClick={() => go('associations')} icon="cityscape" tone="good" />
         <Kpi label="Without a manager" value={uncovered.length} sub={uncovered.length ? uncovered.slice(0, 2).map(a => a.n.split(' ').slice(0, 2).join(' ')).join(', ') + (uncovered.length > 2 ? '…' : '') : 'every society is covered'} onClick={add} icon="warning" tone={uncovered.length ? 'warn' : 'good'} hot={uncovered.length > 0} />
-        <Kpi label="Open requests" value={vpms.reduce((s, v) => s + v.openIssues, 0)} sub="across their societies" onClick={() => go('issues')} icon="ticket" tone="violet" />
+        {/* each society's requests are counted once, with its primary manager */}
+        <Kpi label="Open requests" value={vpms.reduce((s, v) => s + v.openIssues, 0)} sub="in the societies they cover" onClick={() => go('issues')} icon="ticket" tone="violet" />
       </div>
 
       <DataList
@@ -161,7 +162,7 @@ export function Managers() {
           { key: 'load', label: 'Workload', get: v => (v.openIssues === 0 ? 'No open requests' : v.openIssues <= 5 ? '1–5 open' : 'More than 5 open'), options: ['No open requests', '1–5 open', 'More than 5 open'] },
           { key: 'cover', label: 'Societies', get: v => (v.societies.length === 0 ? 'None assigned' : v.societies.length === 1 ? 'One' : 'More than one'), options: ['None assigned', 'One', 'More than one'] },
         ]}
-        csv={{ name: 'property-managers', head: ['Manager', 'Mobile', 'Email', 'Societies', 'Open requests'], row: v => [v.name, v.phone, v.email ?? '', v.societies.map(s => s.name).join('; '), v.openIssues] }}
+        csv={{ name: 'property-managers', head: ['Manager', 'Mobile', 'Email', 'Societies', 'Open requests (primary)', 'Open requests (shared)'], row: v => [v.name, v.phone, v.email ?? '', v.societies.map(s => s.name).join('; '), v.openIssues, v.openShared ?? 0] }}
         actions={<button className="btn sm" onClick={add}><UserPlus size={14} /> Add property manager</button>}
         columns={[
           { key: 'name', label: 'Manager', sort: v => v.name.toLowerCase(), cell: v => (
@@ -180,7 +181,13 @@ export function Managers() {
               </button>
             );
           })}</div> : <Pill tone="warn">None assigned</Pill>) },
-          { key: 'open', label: 'Open requests', right: true, dir: 'desc', sort: v => v.openIssues, cell: v => <b className="num" style={{ color: 'var(--ink)' }}>{v.openIssues}</b> },
+          // their own: open requests in the societies where they are the primary (★) manager; "shared": where another manager leads
+          { key: 'open', label: 'Open requests', right: true, dir: 'desc', sort: v => v.openIssues, cell: v => (
+            <span title="Open requests in the societies where this manager is the primary (★). Shared: open in societies another manager leads.">
+              <b className="num" style={{ color: 'var(--ink)' }}>{v.openIssues}</b>
+              {v.openShared > 0 && <span className="num" style={{ display: 'block', fontSize: 11.5, color: 'var(--ink3)' }}>+{v.openShared} shared</span>}
+            </span>
+          ) },
           { key: 'act', label: 'Actions', right: true, cell: v => (
             <div className="row-acts">
               <button className="btn sm soft" onClick={() => openModal(<EditSocieties id={v.id} />)}><Pencil size={13} /> Societies</button>

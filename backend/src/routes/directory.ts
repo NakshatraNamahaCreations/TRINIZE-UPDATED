@@ -8,12 +8,12 @@ import { audit } from '../lib/audit.js';
 import { staffOf, userIdFrom } from '../lib/auth.js';
 import { conflict, notFound, parse } from '../lib/http.js';
 
-const GROUPS = ['committee', 'emergency', 'vendors'] as const;
+const GROUPS = ['committee', 'emergency', 'vendors', 'hospital', 'police', 'fire'] as const;
 type Group = (typeof GROUPS)[number];
-const GROUP_NAME: Record<Group, string> = { committee: 'Managing committee', emergency: 'Emergency', vendors: 'Approved vendors' };
+const GROUP_NAME: Record<Group, string> = { committee: 'Managing committee', emergency: 'Emergency', vendors: 'Approved vendors', hospital: 'Nearby hospitals', police: 'Nearby police stations', fire: 'Nearby fire stations' };
 const Aid = z.object({ aid: z.uuid() });
 const AidId = Aid.extend({ id: z.uuid() });
-const Contact = { name: z.string().trim().min(2).max(80), role: z.string().trim().max(60).default(''), phone: z.string().trim().min(3).max(24).regex(/^[0-9+() -]+$/, 'A phone number has digits, spaces, + ( ) and - only') };
+const Contact = { name: z.string().trim().min(2).max(80), role: z.string().trim().max(120).default(''), phone: z.string().trim().min(3).max(24).regex(/^[0-9+() -]+$/, 'A phone number has digits, spaces, + ( ) and - only') };
 
 /** the helplines every society's residents need on day one; the admin adds the security office and the rest */
 export const DEFAULT_CONTACTS: [Group, string, string, string][] = [

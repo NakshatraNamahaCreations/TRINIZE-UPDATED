@@ -111,5 +111,7 @@ export function ruleRewrite(text: string, tone: string): string {
   if (tone === 'Friendly') return 'Hey everyone 👋 ' + body + (heated ? ' Any update would be really appreciated!' : ' Would love your thoughts!');
   if (tone === 'Funny') return body.replace(/[.!?]$/, '') + (heated ? ' — my patience is running low, but my hopes are high 😄 Any update?' : ' — asking for a friend who is definitely not me 😄');
   if (tone === 'Short & Clear') return body.split(/(?<=[.?])\s+/).slice(0, 2).join(' ') + (heated ? ' Requesting an update.' : '');
+  if (tone === 'Crazy') return 'Okay neighbours, hold on to your chai ☕🚀 ' + body + (heated ? ' Any update would make my whole week! 🙌' : ' Who’s with me?! 🎉');
+  if (tone === 'Professional') return 'Dear Committee, ' + lowerFirst(body) + (heated ? ' I would appreciate an update on the status and the expected resolution date.' : ' Kindly consider this at your earliest convenience.') + ' Regards.';
   return 'Dear neighbours, ' + lowerFirst(body) + (heated ? ' Could we please get an update on this? Thank you.' : ' Thank you for your time and support.');
 }

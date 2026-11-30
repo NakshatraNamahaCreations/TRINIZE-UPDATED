@@ -1,8 +1,9 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
-import { associations, issues, opsActivity, primaryVpms as chosenVpms, refreshTokens, staffRoles, users } from '../db/schema.js';
+import { associations, issues, opsActivity, primaryVpms as chosenVpms, refreshTokens, staffRoles, units, users, visits } from '../db/schema.js';
+import { DELIVERY_OVERSTAY_MS } from '../lib/overstay.js';
 import { staffOf, userIdFrom } from '../lib/auth.js';
 import { seen } from '../lib/presence.js';
 import { primaryVpms } from '../lib/vpm.js';
@@ -68,7 +69,56 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
           and (v.checked_in_at at time zone 'Asia/Kolkata')::date >= date_trunc('week', (now() at time zone 'Asia/Kolkata'))::date`)) as unknown as { rows: { hours: number; visits: number }[] }).rows;
       week = { hours: Math.round((rowsW[0]?.hours ?? 0) * 10) / 10, visits: rowsW[0]?.visits ?? 0 };
     } catch { week = null; }
-    return { user, societies, week, band: { min: 9, max: 12 }, attention: attention.map(({ number, ...a }) => ({ ...a, ref: 'ISS-' + number })) };
+    // deliveries let in more than five minutes ago that haven't come back out (an entry hours old is a forgotten exit, left out)
+    const now = Date.now();
+    const gate = await db.select({
+      id: visits.id, aid: visits.associationId, society: associations.short, name: visits.name, partner: visits.partner, deliveryType: visits.deliveryType,
+      phone: visits.phone, unit: units.code, gate: visits.gate, enteredAt: visits.enteredAt,
+    }).from(visits).innerJoin(associations, eq(associations.id, visits.associationId)).leftJoin(units, eq(units.id, visits.unitId))
+      .where(and(inArray(visits.associationId, rows.map(r => r.id)), eq(visits.kind, 'delivery'), eq(visits.status, 'Inside'),
+        lt(visits.enteredAt, new Date(now - DELIVERY_OVERSTAY_MS)), gte(visits.enteredAt, new Date(now - 3 * 3600_000))))
+      .orderBy(visits.enteredAt).limit(10);
+    return { user, societies, week, band: { min: 9, max: 12 }, attention: attention.map(({ number, ...a }) => ({ ...a, ref: 'ISS-' + number })), gateAlerts: gate };
+  });
+
+  /**
+   * The stars residents gave resolved requests (1–5, private, never with the resident's name), two ways:
+   *   mine  — requests this manager personally worked on (moved, assigned or updated: a step on its timeline is theirs)
+   *   each society — every rated request there, whoever handled it, with the manager's own share beside it
+   * A rating belongs to a request, not a person; "worked on" is the fairest link the timeline gives.
+   */
+  app.get('/vpm/ratings', async req => {
+    const userId = await uid(req);
+    const socs = await db.select({ id: associations.id, name: associations.name, short: associations.short })
+      .from(staffRoles).innerJoin(associations, eq(associations.id, staffRoles.associationId))
+      .where(and(eq(staffRoles.userId, userId), eq(staffRoles.role, 'vpm'))).orderBy(associations.name);
+    if (!socs.length) throw forbidden('This number isn’t set up as a property manager, or no societies are assigned yet.');
+    const ids = sql.join(socs.map(s => sql`${s.id}`), sql`, `);
+    type Rated = { aid: string; number: number; title: string; category: string; rating: number; mine: boolean; at: string | null };
+    const rated = ((await db.execute(sql`
+      select i.association_id as aid, i.number, i.title, i.category, i.rating,
+        exists(select 1 from issue_events e where e.issue_id = i.id and e.by_user_id = ${userId}) as mine,
+        (select max(e.created_at) from issue_events e where e.issue_id = i.id and e.status in ('Resolved','Closed')) as at
+      from issues i where i.association_id in (${ids}) and i.rating is not null`)) as unknown as { rows: Rated[] }).rows;
+    const summary = (list: Rated[]) => ({
+      avg: list.length ? Math.round((list.reduce((a, r) => a + r.rating, 0) / list.length) * 10) / 10 : null,
+      count: list.length,
+      dist: [5, 4, 3, 2, 1].map(star => ({ star, n: list.filter(r => r.rating === star).length })),
+    });
+    const mine = rated.filter(r => r.mine);
+    const time = (r: Rated) => (r.at ? new Date(r.at).getTime() : 0);
+    return {
+      mine: summary(mine),
+      societies: socs.map(s => {
+        const here = rated.filter(r => r.aid === s.id);
+        return { ...s, all: summary(here), mine: summary(here.filter(r => r.mine)) };
+      }),
+      /** the latest ratings on the manager's own requests */
+      recent: [...mine].sort((a, b) => time(b) - time(a)).slice(0, 10).map(r => ({
+        aid: r.aid, society: socs.find(s => s.id === r.aid)?.short ?? '', ref: 'ISS-' + r.number, title: r.title, category: r.category, rating: r.rating,
+        at: r.at ? new Date(r.at).toISOString() : null,
+      })),
+    };
   });
 
   /* =============== the operator, in the Owner Portal =============== */
@@ -85,7 +135,10 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
       const societies = links.filter(l => l.userId === p.id).map(({ id, name }) => ({
         id, name, primary: primary.get(id) === p.id, shared: links.filter(l => l.id === id).length,
       }));
-      return { ...p, societies, openIssues: societies.reduce((n, s) => n + (open.find(o => o.associationId === s.id)?.n ?? 0), 0) };
+      const openIn = (list: typeof societies) => list.reduce((n, s) => n + (open.find(o => o.associationId === s.id)?.n ?? 0), 0);
+      // a society's open requests belong to its primary manager (the one residents see) — counted there only, so no
+      // request is counted twice; the ones in societies another manager leads are shown apart, as "shared"
+      return { ...p, societies, openIssues: openIn(societies.filter(s => s.primary)), openShared: openIn(societies.filter(s => !s.primary)) };
     }).sort((a, b) => a.name.localeCompare(b.name));
   };
 

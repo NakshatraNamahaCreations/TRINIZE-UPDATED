@@ -227,6 +227,11 @@ describe('the primary property manager, when a society has several', () => {
     expect(here('Lalitha Gowda').primary).toBe(true);
     expect(here('Imran Qureshi').primary).toBe(false);
     expect(await shown()).toBe('Lalitha Gowda');
+    // the society's open requests count once — with her, the primary; for Imran they are "shared", not his own
+    const who = (name: string) => list.find((v: { name: string }) => v.name === name) as { openIssues: number; openShared: number };
+    expect(who('Lalitha Gowda').openIssues).toBeGreaterThan(0);
+    expect(who('Lalitha Gowda').openShared).toBe(0);
+    expect(who('Imran Qureshi').openShared).toBe(who('Lalitha Gowda').openIssues);
     // she has never opened the app: nothing is said about being online
     expect((await t.call('GET', '/v1/manager', { token: resident })).body.manager.online).toBe(false);
 

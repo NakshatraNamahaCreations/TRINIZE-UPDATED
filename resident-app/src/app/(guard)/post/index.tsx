@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Image, KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUI } from '@/components/Overlay';
 import { Btn, Card, EmptyState, Icon, IconTile, Input, Meta, Pill, Row, Segmented, stagger, Txt } from '@/components/ui';
@@ -122,6 +122,19 @@ export default function GuardPost() {
       </View>
       {!!v.selfCheckIn && <View style={s.self}><Icon name="qr-code-outline" size={15} color={C.acc} /><Txt style={{ fontSize: 12.5, color: C.acc, flex: 1 }}>{t('guard.self', { ref: v.ref ?? '' })}</Txt></View>}
       {!!v.flagged && <View style={s.flag}><Icon name="warning" size={15} color={C.bad} /><Txt style={{ fontSize: 12.5, color: C.bad, flex: 1 }}>{t('guard.watch', { reason: v.flagged })}</Txt></View>}
+      {/* a delivery not back out five minutes after it came in: the managers and the rider have been alerted */}
+      {!!v.overdue && v.status === 'Inside' && (
+        <View style={s.flag}>
+          <Icon name="time" size={15} color={C.bad} />
+          <Txt w={600} style={{ fontSize: 12.5, color: C.bad, flex: 1 }}>{t('guard.overdue')}</Txt>
+          {!!v.phone && (
+            <Pressable onPress={() => void Linking.openURL('tel:' + v.phone)} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('guard.callRider')} style={s.call}>
+              <Icon name="call" size={14} color="#fff" />
+              <Txt w={700} style={{ fontSize: 12, color: '#fff' }}>{t('guard.callRider')}</Txt>
+            </Pressable>
+          )}
+        </View>
+      )}
       {tab === 'today' && <Meta style={{ marginTop: 6 }}>{[v.enteredAt && t('guard.inAt', { when: when(v.enteredAt) }), v.exitedAt && t('guard.outAt', { when: when(v.exitedAt) }), v.decidedByName && tx('via', v.decidedVia ?? '') + ' · ' + v.decidedByName, v.note].filter(Boolean).join(' · ')}</Meta>}
       {tab !== 'today' && actions(v)}
     </Card>
@@ -200,6 +213,7 @@ const s = StyleSheet.create({
   wait: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.warnBg, borderRadius: 8, paddingVertical: 7, paddingHorizontal: 9, marginTop: 10 },
   self: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.accBg, borderRadius: 8, paddingVertical: 7, paddingHorizontal: 9, marginTop: 10 },
   flag: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.badBg, borderRadius: 8, paddingVertical: 7, paddingHorizontal: 9, marginTop: 10 },
+  call: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: C.bad, borderRadius: 14, paddingVertical: 5, paddingHorizontal: 10 },
   fab: { position: 'absolute', left: 16, right: 16 },
   alarm: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.bad, borderRadius: 14, padding: 14, marginHorizontal: 14, marginBottom: 10 },
 });

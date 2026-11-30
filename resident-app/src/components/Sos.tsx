@@ -6,7 +6,7 @@ import { Btn, Card, Icon, Input, Meta, Pill, Sect, Txt } from '@/components/ui';
 import { useT } from '@/i18n';
 import { ApiError } from '@/lib/api';
 import { confirm } from '@/lib/confirm';
-import { emergency, KIND_ICON, KINDS, raiseSos, respond, type Emergency, type Kind } from '@/lib/emergency';
+import { emergency, KIND_ICON, KINDS, raiseSos, respond, type Emergency, type Kind, NEARBY_ICON } from '@/lib/emergency';
 import { C } from '@/theme';
 
 /**
@@ -80,6 +80,40 @@ export function Sos({ guard = false }: { guard?: boolean }) {
           </View>
         </Card>
       ))}
+
+      {/* nearby help the society office listed: call it, or get directions in the phone's maps */}
+      {(['hospital', 'police', 'fire'] as const).map(kind => {
+        const places = (e?.nearby ?? []).filter(n => n.kind === kind);
+        if (!places.length) return null;
+        return (
+          <View key={kind}>
+            <Sect title={t(`sos.near.${kind}`)} />
+            {places.map(n => (
+              <Card key={n.name + n.phone}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <View style={[s.nearIc, kind === 'police' && { backgroundColor: C.accBg }]}><Icon name={NEARBY_ICON[kind]} size={17} color={kind === 'police' ? C.acc : C.bad} /></View>
+                  <View style={{ flex: 1 }}>
+                    <Txt w={700} style={{ fontSize: 14 }}>{n.name}</Txt>
+                    {!!n.address && <Meta>{n.address}</Meta>}
+                  </View>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                  <Pressable onPress={() => Linking.openURL('tel:' + n.phone.replace(/[^\d+]/g, ''))} accessibilityRole="button" accessibilityLabel={t('dir.call', { name: n.name })}
+                    style={({ pressed }) => [s.nearBtn, s.nearCall, pressed && { opacity: 0.85 }]}>
+                    <Icon name="call" size={15} color="#fff" />
+                    <Txt w={800} style={{ fontSize: 12.5, color: '#fff' }}>{n.phone}</Txt>
+                  </Pressable>
+                  <Pressable onPress={() => Linking.openURL('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([n.name, n.address].filter(Boolean).join(', ')))}
+                    accessibilityRole="button" accessibilityLabel={`${t('sos.directions')} ${n.name}`} style={({ pressed }) => [s.nearBtn, s.nearMap, pressed && { opacity: 0.85 }]}>
+                    <Icon name="navigate" size={15} color={C.acc} />
+                    <Txt w={800} style={{ fontSize: 12.5, color: C.acc }}>{t('sos.directions')}</Txt>
+                  </Pressable>
+                </View>
+              </Card>
+            ))}
+          </View>
+        );
+      })}
     </>
   );
 }
@@ -87,4 +121,8 @@ export function Sos({ guard = false }: { guard?: boolean }) {
 const s = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
   kind: { flexBasis: '30%', flexGrow: 1, backgroundColor: C.bad, borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
+  nearIc: { width: 34, height: 34, borderRadius: 10, backgroundColor: C.badBg, alignItems: 'center', justifyContent: 'center' },
+  nearBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 40, borderRadius: 10 },
+  nearCall: { backgroundColor: C.good },
+  nearMap: { backgroundColor: '#fff', borderWidth: 1, borderColor: C.accBorder },
 });

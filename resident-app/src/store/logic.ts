@@ -69,7 +69,7 @@ const INSULTS = [
   'gadhav', 'gadhava', 'murkh', 'boka', 'गाढव', 'मूर्ख', 'বোকা',
 ];
 const HARSH = ['thief', 'thieves', 'chor', 'चोर', 'ಕಳ್ಳ', 'kalla', 'scammer', 'scam artist', 'fraud', 'fraudster', 'cheat', 'cheater', 'liar', 'crook', 'goon', 'thug', 'parasite', 'pagal', 'पागल', 'ಹುಚ್ಚ', 'huccha', 'saale', 'donga', 'దొంగ', 'useless', 'nonsense', 'pathetic', 'joke', 'worst', 'lazy', 'damn', 'crap', 'hell', 'disgusting', 'shit', 'sh*t', 'bullshit', 'bloody', 'beggar', 'bhikari', 'भिखारी', 'bekaar', 'bakwas', 'बेकार', 'बकवास', 'ಕೆಲಸಕ್ಕೆ ಬಾರದ'];
-const PEOPLE = /\b(you|he|she|they|him|her|them|his|tum|tu|aap|nee|neenu|neevu|nuvvu|meeru|avan|aval|avanu|avalu|ningal|tumhi|tumi|guards?|watchman|committee|president|secretary|treasurer|admin|manager|staff|people|neighbou?rs?|members?)\b/;
+const PEOPLE = /\b(you|he|she|they|him|her|them|his|tum|tu|aap|nee|neenu|neevu|nuvvu|meeru|avan|aval|avanu|avalu|ningal|tumhi|tumi|guards?|watchman|committee|president|secretary|treasurer|admin|manager|staff|people|neighbou?rs?|members?|plumbers?|electricians?|carpenters?|painters?|cleaners?|maids?|cooks?|drivers?|gardeners?|technicians?|mechanics?|vendors?|contractors?|supervisors?|landlords?|owners?|tenants?|residents?|bhaiya|didi|aunty|uncle)\b/;
 
 export type Safety = { level: 'safe' | 'warn' | 'block'; words: string[] };
 
@@ -134,6 +134,8 @@ export const TONE_META: Record<Tone, [IconName, string]> = {
   Friendly: ['hand-left-outline', 'Warm & casual'],
   Funny: ['happy-outline', 'Light-hearted & humorous'],
   'Short & Clear': ['flash-outline', 'Straight to the point'],
+  Crazy: ['rocket-outline', 'Playful & over the top'],
+  Professional: ['briefcase-outline', 'Formal & business-like'],
 };
 
 /** Takes the heat out but keeps the facts — names, places, numbers stay exactly as written. */
@@ -167,17 +169,23 @@ export function rewrite(text: string, tone: Tone): string {
       if (tone === 'Friendly') return "Hey everyone 👋 — could we please get an update on this? It's been pending a while.";
       if (tone === 'Funny') return 'My patience is running low but my hopes are high 😄 — any update for us?';
       if (tone === 'Short & Clear') return 'Requesting a status update — this has been pending for a while.';
+      if (tone === 'Crazy') return 'Okay neighbours, my patience has left the building 🚀😅 — any update on this? Pretty please! 🙏';
+      if (tone === 'Professional') return 'Dear Committee, this matter is still pending. I would appreciate an update on its status. Regards.';
       return "I'm concerned this hasn't been addressed yet. Could the committee please share an update?";
     }
     const body = endStop(soft.replace(/!+/g, '.'));
     if (tone === 'Friendly') return 'Hey everyone 👋 ' + body + ' Any update would be really appreciated!';
     if (tone === 'Funny') return body.replace(/[.!?]$/, '') + ' — my patience is running low, but my hopes are high 😄 Any update?';
     if (tone === 'Short & Clear') return body.split(/(?<=[.?])\s+/).slice(0, 2).join(' ') + ' Requesting an update.';
+    if (tone === 'Crazy') return 'Okay neighbours, hold on to your chai ☕🚀 ' + body + ' Any update would make my whole week! 🙌';
+    if (tone === 'Professional') return 'Dear Committee, ' + lowerFirst(body) + ' I would appreciate an update on the status and the expected resolution date. Regards.';
     return 'Dear neighbours, ' + lowerFirst(body) + ' Could we please get an update on this? Thank you.';
   }
   if (tone === 'Polite') return 'Dear neighbours, ' + lowerFirst(endStop(seed.replace(/!+/g, '.'))) + ' Thank you for your time and support.';
   if (tone === 'Friendly') return 'Hey everyone 👋 ' + endStop(seed.replace(/!+/g, '!')) + ' Would love your thoughts!';
   if (tone === 'Funny') return seed.replace(/[.!]*$/, '') + ' — asking for a friend who is definitely not me 😄';
+  if (tone === 'Crazy') return 'Okay neighbours, hold on to your chai ☕🚀 ' + endStop(seed.replace(/!+/g, '!')) + ' Who’s with me?! 🎉';
+  if (tone === 'Professional') return 'Dear Committee, ' + lowerFirst(endStop(seed.replace(/!+/g, '.'))) + ' Kindly consider this at your earliest convenience. Regards.';
   return seed.replace(/!+/g, '.').split(/(?<=[.?])\s+/).slice(0, 2).join(' ');
 }
 

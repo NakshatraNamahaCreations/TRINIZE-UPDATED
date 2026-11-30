@@ -162,6 +162,28 @@ export const communityRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =>
     return { kind };
   });
 
+  /**
+   * Who reacted to a post, and with what, and who commented — newest first. Each name carries the person's flat only
+   * if they let it show (Profile → Privacy), the same as on their posts; people the asker blocked are left out.
+   */
+  app.get('/posts/:ref/people', async req => {
+    const r = await me(req);
+    const p = await findPost(r, parse(z.object({ ref: z.string() }), req.params).ref);
+    const hidden = await blockedBy(r.userId);
+    const visible = (id: string | null) => !id || !hidden.includes(id);
+    const reacted = await db.select({ kind: reactions.kind, userId: reactions.userId, name: users.name, unit: flatOf(reactions.userId) })
+      .from(reactions).innerJoin(users, eq(users.id, reactions.userId))
+      .where(eq(reactions.postId, p.id)).orderBy(desc(reactions.createdAt));
+    const commented = await db.select({ userId: replies.authorId, name: users.name, unit: flatOf(replies.authorId), n: sql<number>`count(*)::int`, last: sql<string>`max(${replies.createdAt})` })
+      .from(replies).leftJoin(users, eq(users.id, replies.authorId))
+      .where(and(eq(replies.postId, p.id), eq(replies.state, 'published')))
+      .groupBy(replies.authorId, users.name).orderBy(desc(sql`max(${replies.createdAt})`));
+    return {
+      reactions: reacted.filter(x => visible(x.userId)).map(x => ({ kind: x.kind, name: x.name, unit: x.unit, you: x.userId === r.userId })),
+      comments: commented.filter(x => visible(x.userId)).map(x => ({ name: x.name ?? 'Former resident', unit: x.unit, you: x.userId === r.userId, count: x.n })),
+    };
+  });
+
   /* ---------- report & block ---------- */
   /** One report per item. Goes to the moderation queue; the author is never told who reported. */
   app.post('/reports', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async req => {

@@ -9,8 +9,10 @@ import { notify } from '../lib/community.js';
 import { staffOf, userIdFrom } from '../lib/auth.js';
 import { conflict, notFound, parse } from '../lib/http.js';
 
-const Phone = z.string().regex(/^[6-9]\d{9}$/, 'Mobile numbers have 10 digits and start with 6, 7, 8 or 9');
+/** Indian (10 digits) or international (+country code) — see lib/phone.ts */
+const Phone = PhoneAny;
 import { loadIssue, moveIssue, parseRef, STATUSES } from '../lib/issues.js';
+import { PhoneAny } from '../lib/phone.js';
 
 const Aid = z.object({ aid: z.uuid() });
 const AidRef = Aid.extend({ ref: z.string() });

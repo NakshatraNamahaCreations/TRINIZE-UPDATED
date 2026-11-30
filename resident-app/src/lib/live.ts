@@ -60,6 +60,11 @@ export async function uploadPhoto(uri: string): Promise<string> {
   if (!res?.ok) throw new ApiError(res?.status ?? 0, j?.error?.code ?? 'upload_failed', j?.error?.message ?? 'The photo couldn’t be uploaded. Try again.');
   return j.url as string;
 }
+/** a repair estimate waiting for (or decided by) the resident: an interior repair on their own flat */
+export type IssueEstimate = { amount: number | null; file: string | null; state: 'pending' | 'approved' | 'rejected' };
+export const fetchIssueEstimate = async (ref: string) => (await api<{ estimate?: IssueEstimate }>('GET', `/v1/issues/${ref}`)).estimate ?? null;
+export const decideIssueEstimate = async (ref: string, decision: 'approved' | 'rejected') =>
+  (await api<{ estimate?: IssueEstimate }>('POST', `/v1/issues/${ref}/estimate-approval`, { decision })).estimate ?? null;
 export async function createIssueLive(o: { title: string; desc?: string; cat: string; loc: string; pri: Priority; via: 'chat' | 'form'; photo?: string }): Promise<Issue> {
   const photoUrl = o.photo ? await uploadPhoto(o.photo) : undefined;
   return toIssue(await api<ApiIssue>('POST', '/v1/issues', {

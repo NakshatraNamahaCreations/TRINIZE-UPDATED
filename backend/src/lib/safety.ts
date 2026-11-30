@@ -60,7 +60,7 @@ const INSULTS = [
   'gadhav', 'gadhava', 'murkh', 'boka', 'गाढव', 'मूर्ख', 'বোকা',
 ];
 const HARSH = ['thief', 'thieves', 'chor', 'चोर', 'ಕಳ್ಳ', 'kalla', 'scammer', 'scam artist', 'fraud', 'fraudster', 'cheat', 'cheater', 'liar', 'crook', 'goon', 'thug', 'parasite', 'pagal', 'पागल', 'ಹುಚ್ಚ', 'huccha', 'saale', 'donga', 'దొంగ', 'useless', 'nonsense', 'pathetic', 'joke', 'worst', 'lazy', 'damn', 'crap', 'hell', 'disgusting', 'shit', 'sh*t', 'bullshit', 'bloody', 'beggar', 'bhikari', 'भिखारी', 'bekaar', 'bakwas', 'बेकार', 'बकवास', 'ಕೆಲಸಕ್ಕೆ ಬಾರದ'];
-const PEOPLE = /\b(you|he|she|they|him|her|them|his|tum|tu|aap|nee|neenu|neevu|nuvvu|meeru|avan|aval|avanu|avalu|ningal|tumhi|tumi|guards?|watchman|committee|president|secretary|treasurer|admin|manager|staff|people|neighbou?rs?|members?)\b/;
+const PEOPLE = /\b(you|he|she|they|him|her|them|his|tum|tu|aap|nee|neenu|neevu|nuvvu|meeru|avan|aval|avanu|avalu|ningal|tumhi|tumi|guards?|watchman|committee|president|secretary|treasurer|admin|manager|staff|people|neighbou?rs?|members?|plumbers?|electricians?|carpenters?|painters?|cleaners?|maids?|cooks?|drivers?|gardeners?|technicians?|mechanics?|vendors?|contractors?|supervisors?|landlords?|owners?|tenants?|residents?|bhaiya|didi|aunty|uncle)\b/;
 
 export type Threshold = 'Lenient' | 'Standard' | 'Strict';
 export type Safety = { level: 'safe' | 'warn' | 'block'; words: string[] };

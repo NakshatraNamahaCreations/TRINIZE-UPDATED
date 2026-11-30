@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
+import { KindnessGuard } from '@/components/KindnessGuard';
 import { useUI } from '@/components/Overlay';
-import { Btn, Header, Icon, IconTile, Input, Meta, Pill, Screen, Txt } from '@/components/ui';
+import { Btn, Header, Icon, Input, Meta, Pill, Screen, Txt } from '@/components/ui';
 import type { Tone } from '@/store/data';
 import { LIVE } from '@/lib/api';
 import { rewriteLive } from '@/lib/live2';
@@ -15,7 +16,7 @@ export default function Compose() {
   const router = useRouter();
   const { toast } = useUI();
   const { state, actions } = useStore();
-  const { t, tr } = useT();
+  const { t } = useT();
   const [text, setText] = useState('');
   const [tone, setTone] = useState<Tone | null>(null);
   const [suggestion, setSuggestion] = useState<string | null>(null);
@@ -101,31 +102,9 @@ export default function Compose() {
         </View>
       </Screen>
 
-      <Modal visible={guard !== null} transparent animationType="fade" onRequestClose={() => setGuard(null)} statusBarTranslucent>
-        <View style={s.veil}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setGuard(null)} />
-          {guard && (
-            <View style={s.guard}>
-              <IconTile name="shield-half-outline" size={56} radius={28} style={{ alignSelf: 'center', marginBottom: 10 }}
-                bg={guard.level === 'block' ? C.badBg : C.warnBg} fg={guard.level === 'block' ? C.bad : C.warn} />
-              <Txt w={800} style={{ fontSize: 15, marginBottom: 6, textAlign: 'center' }}>{t('guard.title')}</Txt>
-              <Txt style={{ fontSize: 12.5, color: C.ink2, marginBottom: 14, textAlign: 'center', lineHeight: 19 }}>
-                {tr(guard.words.length > 1 ? 'guard.many' : 'guard.one', {
-                  words: guard.words.slice(0, 3).map((w, i) => <Txt key={w} w={800} style={{ fontSize: 12.5 }}>{i ? ', ' : ''}“{w}”</Txt>),
-                })}
-                {guard.level === 'block' ? t('guard.block') : ''}
-              </Txt>
-              {state.ai.toneRewrite && <Btn icon="sparkles" label={t('guard.rewrite')} onPress={guardRewrite} style={{ backgroundColor: C.ai, borderColor: C.ai, marginBottom: 8 }} />}
-              <Btn variant="ghost" label={t('guard.edit')} onPress={() => setGuard(null)} />
-              {guard.level !== 'block' && (
-                <Pressable onPress={postHeld} style={{ marginTop: 12, alignSelf: 'center' }}>
-                  <Txt w={600} style={{ fontSize: 12, color: C.ink3, textDecorationLine: 'underline' }}>{t('guard.anyway')}</Txt>
-                </Pressable>
-              )}
-            </View>
-          )}
-        </View>
-      </Modal>
+      {/* the same "Hold on! Let's keep it positive" sheet as the assistant chat; posts also keep "post anyway" (held for review) */}
+      <KindnessGuard safety={guard} onEdit={() => setGuard(null)} onRewrite={state.ai.toneRewrite ? guardRewrite : undefined}
+        anyway={{ label: t('guard.anyway'), onPress: postHeld }} />
     </KeyboardAvoidingView>
   );
 }
@@ -136,6 +115,4 @@ const s = StyleSheet.create({
   optSel: { borderColor: C.acc, backgroundColor: C.accBg },
   suggest: { borderWidth: 1, borderStyle: 'dashed', borderColor: '#C7CCF8', backgroundColor: C.aiBg, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, marginVertical: 8 },
   suggestLbl: { fontSize: 12, letterSpacing: 0.6, color: C.ai, marginBottom: 4 },
-  veil: { flex: 1, backgroundColor: 'rgba(6,10,18,.45)', justifyContent: 'center', paddingHorizontal: 18 },
-  guard: { backgroundColor: '#fff', borderRadius: 20, paddingTop: 22, paddingHorizontal: 18, paddingBottom: 18, elevation: 14, shadowColor: '#171331', shadowOpacity: 0.28, shadowRadius: 30, shadowOffset: { width: 0, height: 26 } },
 });

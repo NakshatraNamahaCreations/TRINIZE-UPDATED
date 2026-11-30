@@ -6,7 +6,9 @@ import { useUI } from '@/components/Overlay';
 import { Chip } from '@/components/Sheets';
 import { Btn, Card, EmptyState, Icon, Input, Meta, Pill, Row, Sect, Txt } from '@/components/ui';
 import { useT } from '@/i18n';
-import { ApiError } from '@/lib/api';
+import { API_URL, ApiError } from '@/lib/api';
+import { uploadPhoto } from '@/lib/live';
+import { ImagePicker } from '@/lib/native';
 import {
   addInvoice, addNote, decideEstimate, invoicesFor, messages, move, rupees, sendMessage, setEstimate, setInvoice, ticket, tickets, vendorProgress, vendors, when,
   type Invoice, type Message, type Ticket, type Vendor,
@@ -35,6 +37,10 @@ export default function VpmTicket() {
   const [day, setDay] = useState(0);
   const [slot, setSlot] = useState(1);
   const [estimate, setEst] = useState('');
+  // interior (inside the flat → the flat approves) or exterior (common area → the society approves), and the bill or quote
+  const [scope, setScope] = useState<'unit' | 'common'>('unit');
+  const [estFile, setEstFile] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [bill, setBill] = useState('');
   const [billNote, setBillNote] = useState('');
   const [invs, setInvs] = useState<Invoice[]>([]);
@@ -53,7 +59,7 @@ export default function VpmTicket() {
     messages(aid, ref).then(setMsgs).catch(() => {});
   }, [aid, ref]);
   useEffect(() => {
-    ticket(aid, ref).then(x => { setIt(x); setEst(x.costEstimate ? String(x.costEstimate) : ''); }).catch(e => { if (e instanceof ApiError && e.status === 404) setMissing(true); else fail(e); });
+    ticket(aid, ref).then(x => { setIt(x); setEst(x.costEstimate ? String(x.costEstimate) : ''); setScope(x.scope); setEstFile(x.estimateFile ?? null); }).catch(e => { if (e instanceof ApiError && e.status === 404) setMissing(true); else fail(e); });
     vendors(aid).then(setVlist).catch(() => {});
     side();
   }, [aid, ref, fail, side]);
@@ -85,7 +91,19 @@ export default function VpmTicket() {
   };
   const saveEstimate = () => {
     if (!estimate) { toast(t('mgr.amountReq'), 'alert-circle'); return; }
-    void act(() => setEstimate(aid, ref, Number(estimate)), t('mgr.estimateSaved'));
+    void act(() => setEstimate(aid, ref, Number(estimate), scope, estFile), t('mgr.estimateSaved'));
+  };
+  /** the bill or quotation: a photo of it, uploaded now and saved with the estimate */
+  const attachBill = async () => {
+    if (!ImagePicker) { toast(t('issue.photoUnavailable'), 'image'); return; }
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
+      if (res.canceled) return;
+      setUploading(true);
+      // keep just /files/… — the app adds whichever server address it uses when it shows the photo
+      setEstFile((await uploadPhoto(res.assets[0]!.uri)).replace(/^https?:\/\/[^/]+/, ''));
+    } catch (e) { toast(e instanceof ApiError ? e.message : t('live.failed'), 'alert-circle'); }
+    finally { setUploading(false); }
   };
   const recordBill = async () => {
     const amount = Number(bill);
@@ -240,11 +258,48 @@ export default function VpmTicket() {
 
         <Sect title={t('mgr.money')} />
         <Card>
+          <Txt w={700} style={s.label0}>{t('mgr.workType')}</Txt>
+          <Row style={{ gap: 8, marginBottom: 12 }}>
+            {(['unit', 'common'] as const).map(k => (
+              <Pressable key={k} onPress={() => !closed && setScope(k)} disabled={closed} accessibilityRole="radio" accessibilityState={{ selected: scope === k }}
+                style={[s.scope, scope === k && s.scopeOn]}>
+                <Icon name={k === 'unit' ? 'home' : 'business'} size={16} color={scope === k ? '#fff' : C.acc} />
+                <View style={{ flex: 1 }}>
+                  <Txt w={700} style={{ fontSize: 13, color: scope === k ? '#fff' : C.ink }}>{t(k === 'unit' ? 'mgr.interior' : 'mgr.exterior')}</Txt>
+                  <Txt style={{ fontSize: 11, color: scope === k ? 'rgba(255,255,255,.85)' : C.ink3 }}>{t(k === 'unit' ? 'mgr.interiorB' : 'mgr.exteriorB')}</Txt>
+                </View>
+              </Pressable>
+            ))}
+          </Row>
           <Txt w={700} style={s.label0}>{t('mgr.estimate')}</Txt>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Input value={estimate} onChangeText={v => setEst(v.replace(/[^\d]/g, ''))} placeholder="0" keyboardType="number-pad" maxLength={9} style={{ flex: 1 }} editable={!closed} />
             {!closed && <Btn variant="ghost" label={t('mgr.save')} disabled={busy} onPress={saveEstimate} />}
           </View>
+          <Txt w={700} style={[s.label0, { marginTop: 12 }]}>{t('mgr.billQuote')}</Txt>
+          {estFile ? (
+            <View style={s.billRow}>
+              <Pressable onPress={() => void Linking.openURL(API_URL + estFile)} accessibilityRole="imagebutton" accessibilityLabel={t('mgr.billView')}>
+                <Image source={{ uri: API_URL + estFile }} style={s.billImg} />
+              </Pressable>
+              <View style={{ flex: 1, gap: 6 }}>
+                <Meta>{t('mgr.billAttached')}</Meta>
+                {!closed && (
+                  <Row style={{ gap: 8 }}>
+                    <Btn variant="ghost" label={t('mgr.billReplace')} disabled={busy || uploading} onPress={attachBill} />
+                    <Btn variant="ghost" label={t('mgr.billRemove')} disabled={busy || uploading} onPress={() => setEstFile(null)} />
+                  </Row>
+                )}
+              </View>
+            </View>
+          ) : !closed && (
+            <Btn variant="ghost" icon="camera-outline" label={uploading ? t('mgr.billUploading') : t('mgr.billAttach')} disabled={busy || uploading} onPress={attachBill} />
+          )}
+          <Meta style={{ marginTop: 8 }}>{t(scope === 'unit' ? 'mgr.approverFlat' : 'mgr.approverSociety')}</Meta>
+          {it.ownerApproval === 'pending' && <Meta style={{ color: C.warn, marginTop: 4 }}>{t('mgr.waitFlat')}</Meta>}
+          {it.ownerApproval === 'approved' && <Meta style={{ color: C.good, marginTop: 4 }}>{t('mgr.flatApproved')}</Meta>}
+          {it.ownerApproval === 'rejected' && <Meta style={{ color: C.bad, marginTop: 4 }}>{t('mgr.flatRejected')}</Meta>}
+          {it.approval === 'pending' && <Meta style={{ color: C.warn, marginTop: 4 }}>{t('mgr.waitSociety')}</Meta>}
           {it.approval === 'approved' && <Meta style={{ color: C.good, marginTop: 4 }}>{t('mgr.estApproved')}</Meta>}
           {it.approval === 'rejected' && <Meta style={{ color: C.bad, marginTop: 4 }}>{t('mgr.estRejected')}</Meta>}
           {it.costActual !== null && <Meta style={{ marginTop: 4 }}>{t('mgr.actual', { amount: rupees(it.costActual) })}</Meta>}
@@ -341,4 +396,8 @@ const s = StyleSheet.create({
   send: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.acc, alignItems: 'center', justifyContent: 'center' },
   tl: { paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line },
   internal: { backgroundColor: '#FFFBEF', paddingHorizontal: 8, borderRadius: 8 },
+  scope: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1.5, borderColor: C.accBorder, borderRadius: 12, padding: 10, backgroundColor: '#fff' },
+  scopeOn: { backgroundColor: C.acc, borderColor: C.acc },
+  billRow: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  billImg: { width: 72, height: 72, borderRadius: 10, backgroundColor: C.dimBg },
 });

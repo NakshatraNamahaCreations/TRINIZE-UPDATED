@@ -194,6 +194,36 @@ describe('issues, end to end', () => {
     expect((await call('POST', '/v1/me/impact')).body).toMatchObject({ chats: 0, recentQuestions: [] });
     expect((await t.call('POST', '/v1/me/impact')).status).toBe(401);
   });
+
+  it('lists everything behind each impact number, from the first day', async () => {
+    const { accessToken } = await t.signIn();
+    const call = (m: 'GET' | 'POST', url: string, body?: unknown) => t.call(m, url, { token: accessToken, body });
+    const impact = (await call('POST', '/v1/me/impact')).body;
+    expect(impact).toMatchObject({ total: 1 });
+    expect(impact.since).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    const days = (await call('GET', '/v1/me/history/days')).body;
+    expect(days).toMatchObject({ total: 1, streak: 1, best: 1, since: impact.since, days: [impact.since], today: impact.since });
+
+    const before = (await call('GET', '/v1/me/history/gratitudes')).body;
+    expect((await call('POST', '/v1/gratitudes', { text: 'Thank you for the lovely Diwali lights!', category: 'Kindness', toLabel: 'The whole community' })).status).toBe(201);
+    const grat = (await call('GET', '/v1/me/history/gratitudes')).body;
+    expect(grat.total).toBe(before.total + 1);
+    expect(grat.items[0]).toMatchObject({ text: 'Thank you for the lovely Diwali lights!', to: 'The whole community', category: 'Kindness' });
+
+    await call('POST', '/v1/assistant/chat', { text: 'When is the water tank cleaned?' });
+    await call('POST', '/v1/assistant/chat', { text: 'What are the pool timings?' });
+    const chats = (await call('GET', '/v1/me/history/chats')).body;
+    expect(chats.total).toBe(impact.chats + 2);
+    expect(chats.items[0].text).toBe('What are the pool timings?');
+    expect(chats.more).toBe(false);
+    // the next page starts after the last one shown
+    const older = (await call('GET', `/v1/me/history/chats?before=${encodeURIComponent(chats.items[0].createdAt)}`)).body;
+    expect(older.items.map((x: { text: string }) => x.text)).not.toContain('What are the pool timings?');
+
+    expect((await call('GET', '/v1/me/history/visitors')).status).toBe(400);
+    expect((await t.call('GET', '/v1/me/history/days')).status).toBe(401);
+  });
 });
 
 describe('an update that changes nothing', () => {

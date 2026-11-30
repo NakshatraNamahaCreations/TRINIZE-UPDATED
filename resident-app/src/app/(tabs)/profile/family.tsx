@@ -8,21 +8,24 @@ import { formatPhone, useAuth } from '@/store/auth';
 import { ME, RELATIONS, SOCIETY, type Member, type Relation } from '@/store/data';
 import { useStore } from '@/store/store';
 import { C } from '@/theme';
+import { CountryCode } from '@/components/CountryCode';
+import { cleanLocal, INDIA, localValid, showPhone, toStored } from '@/lib/phone';
 
 function AddMember({ onDone }: { onDone: () => void }) {
   const { t, tx } = useT();
   const { actions } = useStore();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [cc, setCc] = useState(INDIA);
   const [rel, setRel] = useState<Relation>('Spouse');
   const [tried, setTried] = useState(false);
   const nameOk = name.trim().length >= 2;
-  const phoneOk = /^[6-9]\d{9}$/.test(phone);
+  const phoneOk = localValid(cc, phone);
 
   const save = () => {
     setTried(true);
     if (!nameOk || !phoneOk) return;
-    actions.addMember({ name: name.trim(), rel, phone: formatPhone(phone) });
+    actions.addMember({ name: name.trim(), rel, phone: toStored(cc, phone) });
     onDone();
   };
 
@@ -34,7 +37,11 @@ function AddMember({ onDone }: { onDone: () => void }) {
         <Input value={name} onChangeText={setName} autoCapitalize="words" style={tried && !nameOk && s.bad} />
         {tried && !nameOk && <Meta style={s.err}>{t('fam.err.name')}</Meta>}
         <Meta style={s.label}>{t('fam.phone')}</Meta>
-        <Input value={formatPhone(phone)} onChangeText={v => setPhone(v.replace(/\D/g, '').slice(0, 10))} keyboardType="phone-pad" maxLength={11} style={tried && !phoneOk && s.bad} />
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <View style={[s.cc, tried && !phoneOk && s.bad]}><CountryCode value={cc} onChange={c => { setCc(c); setPhone(p => cleanLocal(c, p)); }} /></View>
+          <Input value={cc === INDIA ? formatPhone(phone) : phone} onChangeText={v => setPhone(cleanLocal(cc, v))} keyboardType="phone-pad" maxLength={cc === INDIA ? 11 : 12}
+            accessibilityLabel={t('fam.phone')} style={[{ flex: 1 }, tried && !phoneOk && s.bad]} />
+        </View>
         {tried && !phoneOk && <Meta style={s.err}>{t('fam.err.phone')}</Meta>}
         <Meta style={s.label}>{t('fam.relation')}</Meta>
         <View style={s.chips}>
@@ -79,7 +86,7 @@ export default function Family() {
                 <Txt w={700} style={{ fontSize: 12.5 }}>{m.name}</Txt>
                 {m.you && <Pill tone="acc">{t('common.you')}</Pill>}
               </View>
-              <Meta>{tx('rel', m.rel)} · {m.you ? (phone ? '+91 ' + formatPhone(phone) : '—') : '+91 ' + m.phone}</Meta>
+              <Meta>{tx('rel', m.rel)} · {m.you ? (phone ? showPhone(phone) : '—') : showPhone(m.phone) || '—'}</Meta>
               {m.pending && <Pill tone="warn">{t('fam.pending')}</Pill>}
             </View>
             {!m.you && (
@@ -107,5 +114,6 @@ const s = StyleSheet.create({
   label: { color: C.ink2, marginTop: 6 },
   err: { color: C.bad },
   bad: { borderColor: C.bad },
+  cc: { borderWidth: 1, borderColor: C.line, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 9, backgroundColor: '#fff', alignSelf: 'stretch', justifyContent: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
 });

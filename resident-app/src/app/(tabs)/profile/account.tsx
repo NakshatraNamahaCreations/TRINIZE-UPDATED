@@ -4,10 +4,11 @@ import { InfoRow } from '@/components/Settings';
 import { Btn, Card, Header, IconTile, Meta, Screen, Sect, Txt } from '@/components/ui';
 import { confirm } from '@/lib/confirm';
 import { useT } from '@/i18n';
-import { formatPhone, useAuth } from '@/store/auth';
+import { useAuth } from '@/store/auth';
 import { ME } from '@/store/data';
 import { useStore } from '@/store/store';
 import { C } from '@/theme';
+import { showPhone } from '@/lib/phone';
 
 export default function Account() {
   const { t } = useT();
@@ -43,7 +44,7 @@ export default function Account() {
 
       <Sect title={t('acc.verification')} />
       <Card delay={60} style={{ paddingVertical: 2 }}>
-        <InfoRow label={t('acc.phone')} value={phone ? '+91 ' + formatPhone(phone) : '—'} />
+        <InfoRow label={t('acc.phone')} value={phone ? showPhone(phone) : '—'} />
         <InfoRow label={t('acc.phoneOk')} value="OTP" ok />
         <InfoRow label={t('acc.unit')} value={ME.unit} />
         <InfoRow label={t('acc.unitOk')} value={ME.flat} ok />

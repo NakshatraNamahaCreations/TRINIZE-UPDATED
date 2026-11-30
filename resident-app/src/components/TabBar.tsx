@@ -1,4 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
+import { usePathname } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { useEffect, useState } from 'react';
 import { Animated, Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
@@ -22,6 +23,9 @@ const ITEMS: Record<string, TabMeta> = {
   profile: { ic: ['person-circle-outline', 'person-circle'], label: 'tab.profile' },
 };
 
+/** the screens the bar is shown on: Home, Assistant, My Issues and Profile themselves */
+const MAIN = ['/', '/assistant', '/issues', '/profile'];
+
 /** Home · Assistant · (+) · My Issues · Profile — the "+" opens the Create sheet instead of a route. */
 export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
@@ -31,6 +35,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const openMine = store.issues.filter(i => i.mine && isOpen(i)).length;
   const keyboard = useKeyboardVisible();
   const createRef = useTourTarget('create');
+  const pathname = usePathname();
 
   const [spin] = useState(() => new Animated.Value(0));
   useEffect(() => {
@@ -38,6 +43,9 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   }, [sheet, spin]);
 
   if (keyboard) return null;
+  // the bar belongs to the four main screens; an inner page (Settings → Notifications, a gate pass, an issue…) has its
+  // own back arrow, so the bar steps aside — only the phone's own gesture area is kept clear at the bottom
+  if (!MAIN.includes(pathname)) return <View style={{ height: insets.bottom, backgroundColor: C.bg }} />;
 
   const tab = (index: number) => {
     const route = state.routes[index];

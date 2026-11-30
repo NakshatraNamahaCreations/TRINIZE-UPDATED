@@ -28,8 +28,10 @@ const readRail = () => { try { return localStorage.getItem(RAIL_KEY) === '1'; } 
 
 /** Signed-out visitors go to /login and come back to where they were heading. */
 function RequireAuth() {
-  const { session } = useAuth();
+  const { session, restoring } = useAuth();
   const location = useLocation();
+  // connected: wait to hear whether the browser still has a session (the cookie) before sending anyone to sign in
+  if (restoring) return <div role="status" style={{ display: 'grid', placeItems: 'center', minHeight: '100vh', color: 'var(--ink3)', fontSize: 14 }}>Opening the Operator console…</div>;
   if (!session) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   return <Outlet />;
 }

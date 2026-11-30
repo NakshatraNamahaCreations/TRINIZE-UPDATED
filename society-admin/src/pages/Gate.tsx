@@ -1,5 +1,5 @@
 import { confirmBox, promptBox } from '../lib/dialog';
-import { CheckCircle, Door, DoorOpen, Eye, HandWaving, IdentificationBadge, Package, Prohibit, QrCode, SignIn, Siren, ArrowsLeftRight, Check, Trash, X } from '@phosphor-icons/react';
+import { CheckCircle, Door, DoorOpen, Eye, HandWaving, IdentificationBadge, Package, Prohibit, QrCode, SignIn, Siren, ArrowsLeftRight, Check, Timer, Trash, X } from '@phosphor-icons/react';
 import qrcode from 'qrcode-generator';
 import { TableCard, type PageQuery } from '../components/TableCard';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -154,6 +154,14 @@ export function Gate() {
           <button className="a-btn" onClick={() => setTab('sos')}>See the alert{openAlerts === 1 ? '' : 's'}</button>
         </div>
       )}
+      {/* deliveries let in more than five minutes ago that haven't come back out: the managers and the rider have been alerted */}
+      {!!sum?.overdue_deliveries && tab === 'register' && (
+        <div className="card" style={{ display: 'flex', gap: 12, alignItems: 'center', borderColor: 'var(--bad)', background: 'var(--bad-bg)', marginBottom: 14 }}>
+          <Timer size={22} color="var(--bad)" weight="fill" />
+          <b style={{ flex: 1 }}>{sum.overdue_deliveries} deliver{sum.overdue_deliveries === 1 ? 'y' : 'ies'} inside more than 5 minutes and not back at the gate</b>
+          <button className="a-btn" onClick={() => setFilter({ kind: 'delivery', status: 'Inside' })}>Show {sum.overdue_deliveries === 1 ? 'it' : 'them'}</button>
+        </div>
+      )}
       <div className="toolbar" style={{ gap: 6 }}>
         {([['register', 'Register'], ['guards', `Guards (${team.length})`], ['watch', `Block & watch list (${watch.length})`], ['qr', `Visitor QR (${codes.length})`], ['sos', `Emergency alerts${openAlerts ? ` (${openAlerts})` : ''}`]] as [Tab, string][]).map(([k, l]) => (
           <button key={k} className={'a-btn' + (tab === k ? '' : ' ghost')} onClick={() => setTab(k)}>{l}</button>
@@ -182,6 +190,7 @@ export function Gate() {
                         <div style={{ fontSize: 12, color: 'var(--ink3)' }}>{[v.partner && v.name !== v.partner && v.name, v.phone, v.vehicle, v.people > 1 && `${v.people} people`, v.purpose].filter(Boolean).join(' · ') || '—'}</div>
                         {v.selfCheckIn && <div style={{ fontSize: 12, color: 'var(--acc)' }}>Self check-in by QR · code {v.ref}</div>}
                         {v.flagged && <div style={{ fontSize: 12, color: 'var(--bad)' }}>Watch list: {v.flagged}</div>}
+                        {v.overdue && v.status === 'Inside' && <div style={{ fontSize: 12, color: 'var(--bad)', fontWeight: 600 }}>Not back at the gate — inside over 5 minutes</div>}
                         {(v.photoUrl || v.proofUrl) && <div style={{ fontSize: 12 }}>{v.photoUrl && <a href={v.photoUrl} target="_blank" rel="noreferrer">Photo</a>}{v.photoUrl && v.proofUrl && ' · '}{v.proofUrl && <a href={v.proofUrl} target="_blank" rel="noreferrer">Delivery proof</a>}</div>}
                       </td>
                       <td data-l="Flat" className="num">{v.unit ?? 'Society'}</td>

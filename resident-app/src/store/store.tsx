@@ -5,7 +5,7 @@ import { useT, type Key } from '@/i18n';
 import { ApiError, LIVE } from '@/lib/api';
 import { registerStoreRefresh } from '@/lib/refresh';
 import { confirm } from '@/lib/confirm';
-import { addMemberLive, blockPerson, createPost, createReply, deleteAccountLive, deletePost, deleteReply, fetchCommunity, fetchPost, readAllNotifsLive, readNotifLive, removeMemberLive, reportItem, saveSettings, sendGratitudeLive, SERVER_NOTIF_BASE, setReaction, suggestLive, unblockPerson } from '@/lib/live2';
+import { addMemberLive, blockPerson, createPost, createReply, deleteAccountLive, deletePost, deleteReply, fetchCommunity, fetchPost, rateAnswerLive, readAllNotifsLive, readNotifLive, removeMemberLive, reportItem, saveSettings, sendGratitudeLive, SERVER_NOTIF_BASE, setReaction, suggestLive, unblockPerson } from '@/lib/live2';
 import { ackLive, addIssueUpdateLive, askAssistant, clearAssistantHistory, confirmIssueLive, createCommonIssueLive, createIssueLive, fetchAnnouncements, fetchEvents, fetchIssues, fetchPolls, logAssistantTurns, reopenIssueLive, type HistoryTurn, rsvpLive, unrsvpLive, voteLive } from '@/lib/live';
 import { cancelEventReminder, scheduleEventReminder } from '@/lib/notify';
 import { deleteStore, loadStore, saveStore } from '@/lib/persist';
@@ -53,7 +53,7 @@ function useActions(update: (fn: (d: Draft<State>) => void) => void, ref: { curr
             setTimeout(() => onFlagged?.({ level: verdict.level, words: verdict.words }), 0);
             return;
           }
-          d.chat.log.push({ who: 'ai', text: r.text, src: r.source, chips: r.chips ?? ['Report an issue'], calls: r.calls, link: r.link, offer: r.offer, sos: r.sos });
+          d.chat.log.push({ who: 'ai', text: r.text, src: r.source, chips: r.chips ?? ['Report an issue'], calls: r.calls, link: r.link, offer: r.offer, sos: r.sos, ask: text });
           d.tried.ask = true;
           // the server keeps the question (unless assistant history is off), so the impact figures move with it
           if (d.settings.privacy.aiHistory && d.me.chats !== null) { d.me.chats++; d.me.pastChats = [text, ...d.me.pastChats].slice(0, 4); }
@@ -446,6 +446,13 @@ function useActions(update: (fn: (d: Draft<State>) => void) => void, ref: { curr
       update(d => { d.settings.privacy[key] = next; });
       if (LIVE) saveSettings({ privacy: { [key]: next } }).catch(e => { update(d => { d.settings.privacy[key] = !next; }); fail(e); });
     },
+    /** 👍/👎 on the assistant's answer at `index` — sent to the office with the question and answer, never the resident's name */
+    rateAnswer(index: number, rating: 'up' | 'down') {
+      const m = ref.current.chat.log[index];
+      if (!m || m.who !== 'ai' || !m.ask || m.rated) return;
+      update(d => { const x = d.chat.log[index]; if (x?.who === 'ai') x.rated = rating; });
+      if (LIVE) rateAnswerLive({ question: m.ask, answer: m.text, source: m.src ?? null, rating }).catch(() => {});
+    },
     clearChat() {
       // "removes every message" — earlier sessions too, so Helpful chats drops to 0 with it
       if (LIVE) clearAssistantHistory().catch(() => {}); // the server's copy goes too
@@ -668,8 +675,10 @@ export function StoreProvider({ initial = firstState, children }: { initial?: St
         discussions: com.discussions ? com.discussions.map(p => { const old = s.discussions.find(x => x.id === p.id); return old?.thread ? { ...p, thread: old.thread } : p; }) : s.discussions,
         gratitudes: com.gratitudes ?? s.gratitudes, settings: com.settings ?? s.settings, family: com.family ?? s.family, suggestions: com.suggestions ?? s.suggestions, blocked: com.blocked ?? s.blocked,
         directory: com.directory ?? s.directory, who: com.who,
+        // the society's own rewrite settings: a tone the admin switched off disappears from the composer
+        ai: com.ai ? { ...s.ai, toneRewrite: com.ai.toneRewrite, tones: { ...s.ai.tones, ...com.ai.tones } } : s.ai,
         // the resident's own figures: days the app was opened, streaks, and questions put to the assistant
-        me: com.impact ? { days: com.impact.days, streak: com.impact.streak, best: com.impact.best, last14: com.impact.last14, chats: com.impact.chats, pastChats: com.impact.recentQuestions } : s.me,
+        me: com.impact ? { days: com.impact.days, streak: com.impact.streak, best: com.impact.best, last14: com.impact.last14, chats: com.impact.chats, pastChats: com.impact.recentQuestions, total: com.impact.total ?? null, since: com.impact.since ?? null } : s.me,
         // the server's notifications, plus the ones this phone raised itself ("ISS-1044 created") since signing in
         notifs: com.notifs ? [...s.notifs.filter(n => n.id >= 7 && n.id < SERVER_NOTIF_BASE), ...com.notifs] : s.notifs,
         modqueue: [], audit: [],

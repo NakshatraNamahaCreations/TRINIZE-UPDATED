@@ -5,7 +5,8 @@ import { associations, invoices, knowledgeDocs, opsActivity, staffRoles, subscri
    Fictional, like the rest of the seed, and dated relative to today. */
 
 const day = (n: number) => new Date(Date.now() + n * 864e5);
-const month = (back: number) => { const d = new Date(); d.setMonth(d.getMonth() - back); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+// from the 1st of this month, so stepping back never overflows (on the 30th, "February 30" was 2 March and March came twice)
+const month = (back: number) => { const n = new Date(); const d = new Date(n.getFullYear(), n.getMonth() - back, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 
 export async function seedKnowledge(db: DB, aid: string) {
   await db.insert(knowledgeDocs).values([

@@ -22,6 +22,8 @@ export type Ticket = {
   reporter: string | null; unit: string | null; vendor: string | null; scope: 'unit' | 'common'; asset: string | null;
   vendorState: VendorState | null; scheduledAt: string | null; costEstimate: number | null; costActual: number | null;
   approval: 'none' | 'pending' | 'approved' | 'rejected'; accessNote: string | null; escalated: boolean; rating: number | null;
+  /** the flat's yes or no on an interior repair's estimate, and the bill or quote behind it (/files/…) */
+  ownerApproval: 'none' | 'pending' | 'approved' | 'rejected'; estimateFile: string | null;
   slaDueAt: string; slaState: 'ok' | 'over' | 'met'; createdAt: string;
   timeline: { status: Status; note: string | null; at: string }[];
   updates: { text: string; photoUrl: string | null; at: string }[];
@@ -32,7 +34,9 @@ export type Message = { id: string; from: 'resident' | 'staff' | 'vendor'; by: s
 export type Invoice = { id: string; issue: string; vendor: string; amount: number; note: string; status: 'Pending' | 'Approved' | 'Paid' | 'Rejected' };
 
 /** `week`: hours on site this week across all societies (null before the visit tables exist); `band`: the weekly target */
-export const vpmMe = () => api<{ user: { name: string }; societies: Society[]; attention: Attention[]; week?: { hours: number; visits: number } | null; band?: { min: number; max: number } }>('GET', '/v1/vpm/me');
+/** a delivery let in more than five minutes ago that hasn't come back out of the gate */
+export type GateAlert = { id: string; aid: string; society: string; name: string; partner: string | null; deliveryType: string | null; phone: string | null; unit: string | null; gate: string | null; enteredAt: string };
+export const vpmMe = () => api<{ user: { name: string; phone?: string | null }; societies: Society[]; attention: Attention[]; week?: { hours: number; visits: number } | null; band?: { min: number; max: number }; gateAlerts?: GateAlert[] }>('GET', '/v1/vpm/me');
 const A = (aid: string) => `/v1/admin/${aid}`;
 
 export const tickets = (aid: string) => api<Ticket[]>('GET', `${A(aid)}/issues`);
@@ -42,7 +46,9 @@ export const move = (aid: string, ref: string, to: Status, o: { note?: string; v
   api<Ticket>('POST', `${A(aid)}/issues/${ref}/status`, { to, ...o });
 export const vendorProgress = (aid: string, ref: string, state: Exclude<VendorState, 'Assigned'>, o: { note?: string; scheduledAt?: string } = {}) =>
   api<Ticket>('POST', `${A(aid)}/issues/${ref}/vendor-progress`, { state, ...o });
-export const setEstimate = (aid: string, ref: string, amount: number) => api<Ticket>('PUT', `${A(aid)}/issues/${ref}/estimate`, { amount });
+/** scope: interior (inside the flat, the flat approves) or exterior (common area, the society approves); file: the bill photo's path */
+export const setEstimate = (aid: string, ref: string, amount: number, scope?: 'unit' | 'common', file?: string | null) =>
+  api<Ticket>('PUT', `${A(aid)}/issues/${ref}/estimate`, { amount, scope, file });
 export const decideEstimate = (aid: string, ref: string, decision: 'approved' | 'rejected') => api<Ticket>('POST', `${A(aid)}/issues/${ref}/approval`, { decision });
 export const addNote = (aid: string, ref: string, text: string) => api<Ticket>('POST', `${A(aid)}/issues/${ref}/notes`, { text });
 export const messages = (aid: string, ref: string) => api<Message[]>('GET', `${A(aid)}/issues/${ref}/messages`);
@@ -138,3 +144,13 @@ export const sendNotice = (aid: string, n: { title: string; body: string; import
     type: 'Announcement', title: n.title, body: n.body, priority: n.important ? 'Important' : 'Normal', channels: ['portal', 'push'],
     audience: n.towers ? { kind: 'towers', towers: n.towers } : { kind: 'all' }, requiresAck: n.important, action: 'send',
   });
+
+/* ---------- the manager's ratings: residents' stars on resolved requests ---------- */
+export type RatingSum = { avg: number | null; count: number; dist: { star: number; n: number }[] };
+export type MyRatings = {
+  /** requests this manager worked on (a step on the timeline is theirs) */
+  mine: RatingSum;
+  societies: { id: string; name: string; short: string; all: RatingSum; mine: RatingSum }[];
+  recent: { aid: string; society: string; ref: string; title: string; category: string; rating: number; at: string | null }[];
+};
+export const myRatings = () => api<MyRatings>('GET', '/v1/vpm/ratings');

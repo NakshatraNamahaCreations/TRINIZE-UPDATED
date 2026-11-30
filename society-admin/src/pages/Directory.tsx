@@ -1,5 +1,5 @@
 import { confirmBox } from '../lib/dialog';
-import { AddressBook, ArrowDown, ArrowUp, DownloadSimple, type Icon as IconType, PencilSimple, Phone, Plus, Siren, Trash, UsersThree, Wrench } from '@phosphor-icons/react';
+import { AddressBook, ArrowDown, ArrowUp, DownloadSimple, type Icon as IconType, PencilSimple, Phone, Plus, Siren, Trash, UsersThree, Wrench, FireTruck, Hospital, PoliceCar } from '@phosphor-icons/react';
 import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '../components/toast-context';
 import { Avatar, Empty, PageHead, PanelHead, Stat } from '../components/ui';
@@ -10,8 +10,14 @@ const GROUPS: { key: DirGroup; title: string; sub: string; icon: IconType; tone:
   { key: 'committee', title: 'Managing committee', sub: 'Who residents can reach on the committee', icon: UsersThree, tone: 'acc', role: 'e.g. President, Secretary', name: 'e.g. Col. Vikram Nair' },
   { key: 'emergency', title: 'Emergency', sub: 'Also the numbers on the app’s Emergency screen — keep security first', icon: Siren, tone: 'bad', role: 'e.g. Main gate, 24×7', name: 'e.g. Security Office' },
   { key: 'vendors', title: 'Approved vendors', sub: 'Trusted services residents may call directly', icon: Wrench, tone: 'good', role: 'e.g. Plumbing · approved', name: 'e.g. Sunrise Plumbing Co.' },
+  // nearby help: shown on the app's Emergency screen with a call button and directions
+  { key: 'hospital', title: 'Nearby hospitals', sub: 'On the app’s Emergency screen — 24×7 casualty first', icon: Hospital, tone: 'bad', role: 'e.g. Whitefield Main Rd · 2 km · 24×7 casualty', name: 'e.g. Manipal Hospital Whitefield' },
+  { key: 'police', title: 'Nearby police stations', sub: 'On the app’s Emergency screen', icon: PoliceCar, tone: 'acc', role: 'e.g. ITPL Main Rd · 1.5 km', name: 'e.g. Whitefield Police Station' },
+  { key: 'fire', title: 'Nearby fire stations', sub: 'On the app’s Emergency screen', icon: FireTruck, tone: 'bad', role: 'e.g. Hope Farm Junction · 3 km', name: 'e.g. Whitefield Fire Station' },
 ];
 const BLANK = { group: 'committee' as DirGroup, name: '', role: '', phone: '' };
+/** groups whose note is an address: residents get directions to it */
+const NEARBY: DirGroup[] = ['hospital', 'police', 'fire'];
 
 /** The residents' Directory, kept by the office: the committee, the emergency numbers and the approved vendors. */
 export function Directory() {
@@ -27,7 +33,7 @@ export function Directory() {
 
   if (!LIVE) return (
     <>
-      <PageHead title="Directory" sub="The contacts residents see in the app: the committee, emergency numbers and approved vendors." />
+      <PageHead title="Directory" sub="The contacts residents see in the app: the committee, emergency numbers, approved vendors, and the nearby hospitals, police and fire stations on the Emergency screen." />
       <div className="panel"><Empty icon={AddressBook} title="Available when connected to the server" body="The demo console shows a built-in directory. Connect it to the Trinize API to manage your own." /></div>
     </>
   );
@@ -68,7 +74,7 @@ export function Directory() {
         <div className="form-grid">
           <label className="fld">Group<select className="a-in" value={form.group} disabled={!!editing} onChange={e => set({ group: e.target.value as DirGroup })}>{GROUPS.map(g => <option key={g.key} value={g.key}>{g.title}</option>)}</select></label>
           <label className="fld">Name<input className="a-in" value={form.name} maxLength={80} onChange={e => set({ name: e.target.value })} placeholder={meta.name} /></label>
-          <label className="fld">Role or note<input className="a-in" value={form.role} maxLength={60} onChange={e => set({ role: e.target.value })} placeholder={meta.role} /></label>
+          <label className="fld">{NEARBY.includes(form.group) ? 'Address or landmark' : 'Role or note'}<input className="a-in" value={form.role} maxLength={NEARBY.includes(form.group) ? 120 : 60} onChange={e => set({ role: e.target.value })} placeholder={meta.role} /></label>
           <label className="fld">Phone<input className="a-in num" value={form.phone} maxLength={24} onChange={e => set({ phone: e.target.value })} placeholder="+91 98450 12345" /></label>
         </div>
         <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>

@@ -11,8 +11,10 @@ import { eraseAccount } from '../lib/erase.js';
 import { residentOf, userIdFrom } from '../lib/auth.js';
 import { DEFAULT_NOTIF, DEFAULT_PRIVACY } from '../lib/community.js';
 import { conflict, forbidden, notFound, parse } from '../lib/http.js';
+import { PhoneAny } from '../lib/phone.js';
 
-const Phone = z.string().regex(/^[6-9]\d{9}$/, 'Mobile numbers have 10 digits and start with 6, 7, 8 or 9');
+/** Indian (10 digits) or international (+country code) — see lib/phone.ts */
+const Phone = PhoneAny;
 const Flags = z.record(z.string(), z.boolean());
 
 export const accountRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app => {

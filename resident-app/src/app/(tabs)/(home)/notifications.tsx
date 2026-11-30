@@ -1,6 +1,6 @@
 import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Card, EmptyState, Header, IconTile, Meta, Screen, Segmented, stagger, Txt } from '@/components/ui';
 import { useT } from '@/i18n';
 import type { NotifTarget } from '@/store/data';
@@ -23,7 +23,6 @@ export default function Notifications() {
       <Segmented items={[['all', t('notif.all')], ['unread', t('notif.unread')], ['issues', t('notif.issues')], ['community', t('notif.community')]]} value={tab} onChange={setTab} />
       <View style={s.bar}>
         <Meta>{t('notif.count', { n: unreadCount(state) })}</Meta>
-        <Pressable onPress={actions.markAllRead} hitSlop={8}><Txt w={700} style={{ fontSize: 12, color: C.acc }}>{t('notif.markAll')}</Txt></Pressable>
       </View>
       {!list.length && <EmptyState icon="notifications-off-outline" title={t('notif.empty.t')} body={t('notif.empty.b')} />}
       {list.map((n, i) => (

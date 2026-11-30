@@ -9,6 +9,15 @@ import { conflict, forbidden, notFound, parse } from '../lib/http.js';
 
 const Id = z.object({ id: z.uuid() });
 
+/** From the set of days the app was opened (0 = today, 1 = yesterday…): the run that reaches today, and the longest run on record. */
+function streaks(on: Set<number>) {
+  let streak = 0;
+  while (on.has(streak)) streak++;
+  let best = 0, run = 0, prev = -2;
+  for (const a of [...on].sort((x, y) => x - y)) { run = a === prev + 1 ? run + 1 : 1; best = Math.max(best, run); prev = a; }
+  return { streak, best };
+}
+
 export const residentRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app => {
   const me = async (req: FastifyRequest) => residentOf(db, await userIdFrom(req, config.JWT_SECRET));
 
@@ -29,20 +38,55 @@ export const residentRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
     const rows = await db.select({ day: sql<string>`${activeDays.day}::text`, ago: sql<number>`((now() at time zone 'Asia/Kolkata')::date - ${activeDays.day})::int` })
       .from(activeDays).where(eq(activeDays.userId, r.userId)).orderBy(desc(activeDays.day)).limit(400);
     const on = new Set(rows.map(x => x.ago)); // 0 = today, 1 = yesterday…
-    let streak = 0;
-    while (on.has(streak)) streak++;
-    // the longest unbroken run on record
-    let best = 0, run = 0, prev = -2;
-    for (const a of [...on].sort((x, y) => x - y)) { run = a === prev + 1 ? run + 1 : 1; best = Math.max(best, run); prev = a; }
+    const { streak, best } = streaks(on);
     const asked = await db.select({ text: chatMessages.text }).from(chatMessages).where(and(eq(chatMessages.userId, r.userId), eq(chatMessages.role, 'user'), eq(chatMessages.flow, false))).orderBy(desc(chatMessages.createdAt)).limit(4);
     const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(chatMessages).where(and(eq(chatMessages.userId, r.userId), eq(chatMessages.role, 'user'), eq(chatMessages.flow, false)));
     const [g] = await db.select({ n: sql<number>`count(*)::int` }).from(gratitudes).where(eq(gratitudes.fromId, r.userId));
+    // every day on record, from the first one: "days active" counts from the start
+    const [all] = await db.select({ n: sql<number>`count(*)::int`, since: sql<string | null>`min(${activeDays.day})::text` }).from(activeDays).where(eq(activeDays.userId, r.userId));
     return {
       days: rows.filter(x => x.ago < 90).length, streak, best,
+      total: all?.n ?? 0, since: all?.since ?? null,
       /** the last 14 days, oldest first: was the app opened that day */
       last14: Array.from({ length: 14 }, (_, i) => on.has(13 - i)),
       chats: c?.n ?? 0, recentQuestions: asked.map(x => x.text), gratitudes: g?.n ?? 0,
     };
+  });
+
+  /**
+   * Everything behind one impact number, from the resident's first day: the notes they sent, the questions they
+   * asked the assistant (newest first, a page at a time — `before` is the last one shown), or every day they opened the app.
+   */
+  app.get('/me/history/:kind', async req => {
+    const r = await me(req);
+    const { kind } = parse(z.object({ kind: z.enum(['gratitudes', 'chats', 'days']) }), req.params);
+    const { before } = parse(z.object({ before: z.coerce.date().optional() }), req.query);
+    const PAGE = 50;
+    const page = <T>(rows: T[], total: number) => ({ total, more: rows.length > PAGE, items: rows.slice(0, PAGE) });
+
+    if (kind === 'gratitudes') {
+      // only notes that were delivered — one held for review never reached anyone
+      const mine = and(eq(gratitudes.fromId, r.userId), eq(gratitudes.associationId, r.associationId), eq(gratitudes.state, 'sent'));
+      const rows = await db.select({ id: gratitudes.id, text: gratitudes.text, to: gratitudes.toLabel, category: gratitudes.category, createdAt: gratitudes.createdAt })
+        .from(gratitudes).where(before ? and(mine, lt(gratitudes.createdAt, before)) : mine).orderBy(desc(gratitudes.createdAt)).limit(PAGE + 1);
+      const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(gratitudes).where(mine);
+      return page(rows, c?.n ?? 0);
+    }
+
+    if (kind === 'chats') {
+      // the questions the resident typed; the guided issue-report turns are not questions
+      const mine = and(eq(chatMessages.userId, r.userId), eq(chatMessages.role, 'user'), eq(chatMessages.flow, false));
+      const rows = await db.select({ id: chatMessages.id, text: chatMessages.text, createdAt: chatMessages.createdAt })
+        .from(chatMessages).where(before ? and(mine, lt(chatMessages.createdAt, before)) : mine).orderBy(desc(chatMessages.createdAt)).limit(PAGE + 1);
+      const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(chatMessages).where(mine);
+      return page(rows, c?.n ?? 0);
+    }
+
+    // days: India days, oldest first, with today's date from the same clock so the calendar ends on the right day
+    const rows = await db.select({ day: sql<string>`${activeDays.day}::text`, ago: sql<number>`((now() at time zone 'Asia/Kolkata')::date - ${activeDays.day})::int` })
+      .from(activeDays).where(eq(activeDays.userId, r.userId)).orderBy(asc(activeDays.day)).limit(4000);
+    const { streak, best } = streaks(new Set(rows.map(x => x.ago)));
+    return { today: new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10), since: rows[0]?.day ?? null, total: rows.length, streak, best, days: rows.map(x => x.day) };
   });
 
   /* ---------- notices ---------- */

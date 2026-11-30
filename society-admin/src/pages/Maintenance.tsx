@@ -159,8 +159,9 @@ export function Maintenance() {
       ) : <Empty icon={Receipt} title="No invoices yet" body="Record a vendor’s bill on the issue when the job is done." />)}
 
       {tab === 'report' && rep && (
-        <div style={{ display: 'grid', gap: 14, gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
-          <ReportTable icon={Wrench} title="Vendor performance" head={['Vendor', 'Jobs', 'Done', 'Avg hours', 'Rating', 'Spent']}
+        // the vendor table has six columns: it gets the full width; the three short tables share the row below
+        <div style={{ display: 'grid', gap: 14, gridTemplateColumns: 'repeat(auto-fit, minmax(max(280px, calc((100% - 28px) / 3)), 1fr))' }}>
+          <ReportTable wide icon={Wrench} title="Vendor performance" head={['Vendor', 'Jobs', 'Done', 'Avg hours', 'Rating', 'Spent']}
             rows={rep.byVendor.map(v => [v.vendor, v.jobs, v.completed, v.avg_hours ?? '—', v.rating ?? '—', rupees(v.spent)])} />
           <ReportTable icon={ChartBar} title="By category" head={['Category', 'Requests', 'Still open']} rows={rep.byCategory.map(c => [c.category, c.total, c.open])} />
           <ReportTable icon={ChartBar} title="Where the problems are" head={['Place', 'Requests']} rows={rep.byPlace.map(p => [p.place, p.total])} />
@@ -182,17 +183,20 @@ export function Maintenance() {
   );
 }
 
-function ReportTable({ icon: Icon, title, head, rows }: { icon: typeof Wrench; title: string; head: string[]; rows: (string | number)[][] }) {
+/** `wide`: spans the whole row. minWidth 0 lets the card shrink inside the grid; a table still too wide scrolls inside it */
+function ReportTable({ icon: Icon, title, head, rows, wide }: { icon: typeof Wrench; title: string; head: string[]; rows: (string | number)[][]; wide?: boolean }) {
   return (
-    <div className="card">
-      <h3 className="d-h" style={{ marginTop: 0 }}><Icon size={17} />{title}</h3>
+    <div className="card" style={{ minWidth: 0, ...(wide ? { gridColumn: '1 / -1' } : {}) }}>
+      <h3 className="d-h" style={{ marginTop: 0, paddingTop: 0, borderTop: 'none' }}><Icon size={17} />{title}</h3>
       {rows.length ? (
-        <table className="a-tbl">
-          <tbody>
-            <tr>{head.map(h => <th key={h}>{h}</th>)}</tr>
-            {rows.map((r, i) => <tr key={i}>{r.map((c, k) => <td key={k} className={k ? 'num' : undefined}>{c}</td>)}</tr>)}
-          </tbody>
-        </table>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="a-tbl compact">
+            <tbody>
+              <tr>{head.map((h, k) => <th key={h} style={k ? { textAlign: 'right' } : undefined}>{h}</th>)}</tr>
+              {rows.map((r, i) => <tr key={i}>{r.map((c, k) => <td key={k} className={k ? 'num' : undefined} style={k ? { textAlign: 'right' } : undefined}>{c}</td>)}</tr>)}
+            </tbody>
+          </table>
+        </div>
       ) : <div style={{ fontSize: 13, color: 'var(--ink3)' }}>Nothing in the last 30 days.</div>}
     </div>
   );

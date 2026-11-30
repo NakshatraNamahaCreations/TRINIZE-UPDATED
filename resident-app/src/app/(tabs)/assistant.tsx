@@ -9,7 +9,7 @@ import { KindnessGuard } from '@/components/KindnessGuard';
 import { askOffice, fetchAssistantHistory, type HistoryItem } from '@/lib/live';
 import { rewriteLive } from '@/lib/live2';
 import { ImagePicker } from '@/lib/native';
-import type { IssueDraft, Tone } from '@/store/data';
+import { ME, type IssueDraft, type Tone } from '@/store/data';
 import { CHIP_FORM, CHIP_PHOTO, rewrite, type Safety } from '@/store/logic';
 import { useStore } from '@/store/store';
 import { C, font } from '@/theme';
@@ -211,11 +211,30 @@ export default function Assistant() {
           return (
             <View key={i} style={{ gap: 8 }}>
               <View style={[s.msg, s.ai]}>
-                <Txt style={{ fontSize: 13, lineHeight: 19 }}>{m.text}</Txt>
+                {/* the greeting is written for whoever is signed in, in their language (an older phone may still hold the demo "Hi Ananya!") */}
+                <Txt style={{ fontSize: 13, lineHeight: 19 }}>{m.welcome || (i === 0 && m.text.startsWith('Hi Ananya! I')) ? t('ai.welcome', { name: ME.first ? ' ' + ME.first : '' }) : m.text}</Txt>
                 {m.src && (
                   <View style={s.src}>
                     <Icon name="document-text-outline" size={13} color={C.ink3} style={{ marginTop: 1 }} />
                     <Txt style={{ fontSize: 12, color: C.ink3, flex: 1 }}>{tr('ai.source', { src: <Txt w={700} style={{ fontSize: 12, color: C.ai }}>{m.src}</Txt> })}</Txt>
+                  </View>
+                )}
+                {/* a server answer can be rated once; the office sees the rating, the question and the answer — not who rated it */}
+                {!!m.ask && (
+                  <View style={s.rate}>
+                    {m.rated ? (
+                      <Txt style={{ fontSize: 11.5, color: C.ink3, flex: 1 }}>{t('ai.rated')}</Txt>
+                    ) : (
+                      <>
+                        <Txt style={{ fontSize: 11.5, color: C.ink3, flex: 1 }}>{t('ai.helpful')}</Txt>
+                        {(['up', 'down'] as const).map(r => (
+                          <Pressable key={r} onPress={() => actions.rateAnswer(i, r)} hitSlop={8} accessibilityRole="button" accessibilityLabel={t(r === 'up' ? 'ai.rateUp' : 'ai.rateDown')}
+                            style={({ pressed }) => [s.rateBtn, pressed && { backgroundColor: C.aiBg }]}>
+                            <Icon name={r === 'up' ? 'thumbs-up-outline' : 'thumbs-down-outline'} size={15} color={C.ink2} />
+                          </Pressable>
+                        ))}
+                      </>
+                    )}
                   </View>
                 )}
               </View>
@@ -292,6 +311,8 @@ const s = StyleSheet.create({
   ai: { backgroundColor: '#fff', borderWidth: 1, borderColor: C.line, borderBottomLeftRadius: 6, alignSelf: 'flex-start' },
   me: { backgroundColor: C.ai, borderBottomRightRadius: 6, alignSelf: 'flex-end' },
   src: { flexDirection: 'row', gap: 5, marginTop: 7, paddingTop: 7, borderTopWidth: 1, borderStyle: 'dashed', borderTopColor: C.line },
+  rate: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, paddingTop: 7, borderTopWidth: 1, borderTopColor: C.line },
+  rateBtn: { width: 30, height: 30, borderRadius: 15, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: C.ink3 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   earlierBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', backgroundColor: C.aiBg, borderRadius: 999, paddingHorizontal: 14, minHeight: 36 },

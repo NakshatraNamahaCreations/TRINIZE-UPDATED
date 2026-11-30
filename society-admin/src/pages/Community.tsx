@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowRight, ArrowUp, ChartLineUp, ChatsCircle, CheckCircle, Handshake, Heart, type Icon as IconType, ListChecks, Robot, ShieldCheck, ShieldWarning, Smiley, UsersThree, Warning } from '@phosphor-icons/react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { PositivityChart, WeekBars, WeekLegend } from '../components/Charts';
+import { PositivityChart, ToneDonut, WeekBars, WeekLegend } from '../components/Charts';
 import { Avatar, Empty, PageHead, PanelHead, Pill } from '../components/ui';
 import { ApiError, LIVE } from '../lib/api';
 import { sevTone } from '../lib/format';
@@ -24,6 +24,7 @@ const DEMO: CommunityInsights = {
     { id: 'd3', ref: 'MOD-87', kind: 'Discussion post', category: 'Spam / marketplace', severity: 'Low', state: 'done', createdAt: new Date(Date.now() - 60 * 60_000).toISOString(), by: 'Deepak R' },
   ],
   givers: [{ id: 'g1', name: 'Aarav Mehta', n: 24 }, { id: 'g2', name: 'Neha Iyer', n: 21 }, { id: 'g3', name: 'Rohit Kumar', n: 19 }],
+  tones: [{ tone: 'Polite', n: 60 }, { tone: 'Friendly', n: 25 }, { tone: 'Funny', n: 9 }, { tone: 'Professional', n: 4 }, { tone: 'Crazy', n: 2 }],
 };
 
 const ago = (iso: string) => {
@@ -99,7 +100,7 @@ export function Community() {
         ))}
       </div>
 
-      <div className="grid2">
+      <div className="grid2 even">
         <div className="panel">
           <PanelHead icon={ChartLineUp} title="Community positivity trend" sub="Share of posts, replies and thanks that passed the safety check · last 7 months" tone="good"
             right={positive.now !== null && positive.prev !== null && positive.now >= positive.prev ? <Pill tone="good">Growing</Pill> : undefined} />
@@ -132,7 +133,11 @@ export function Community() {
         </div>
       </div>
 
-      <div className="grid3">
+      <div className="grid2 even">
+        <div className="panel">
+          <PanelHead icon={ChatsCircle} title="Message tone usage" sub="Tones residents asked the assistant to rewrite in · last 30 days" />
+          <ToneDonut tones={data.tones} />
+        </div>
         <div className="panel">
           <PanelHead icon={Heart} title="Top gratitude givers" sub="Thanks sent · last 30 days — counts only, notes stay private" tone="bad" />
           {data.givers.length ? (
@@ -150,6 +155,9 @@ export function Community() {
             </ul>
           ) : <div className="d-none">No thanks sent in the last 30 days.</div>}
         </div>
+      </div>
+
+      <div className="grid2 even">
         <div className="panel">
           <PanelHead icon={ListChecks} title="Reported vs resolved" sub="Flags and reports against decisions · last 7 days" />
           <WeekLegend />

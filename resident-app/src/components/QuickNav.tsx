@@ -1,6 +1,6 @@
 import { useRouter, type Href } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Animated, Keyboard, PanResponder, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, Keyboard, PanResponder, Pressable, StyleSheet, useWindowDimensions, View, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, Txt, type IconName } from './ui';
 import { useT, type Key } from '@/i18n';
@@ -23,6 +23,13 @@ const ITEMS: Item[] = [
 // docked: about half of the button tucks behind the screen's edge, so it never covers what's on the screen (N-10)
 const SIZE = 54, DOCK = 24, MOVED = 6;
 const leftX = () => -DOCK, rightX = (w: number) => w - SIZE + DOCK;
+/** did that happen in the last moment? (a spin that ended a split second ago) */
+const justNow = (at: number) => Date.now() - at < 350;
+/** the angle between two neighbouring items on the wheel; a spin always comes to rest on one of these */
+const STEP = 360 / ITEMS.length;
+/** degrees → a rotate transform, both ways (the items turn back by as much as the wheel turns, so labels stay upright) */
+const turn = (v: Animated.Value, sign: 1 | -1) =>
+  v.interpolate({ inputRange: [-3600, 3600], outputRange: [`${-3600 * sign}deg`, `${3600 * sign}deg`], extrapolate: 'extend' });
 
 /**
  * A floating quick-menu button for the resident app. It sits at the right edge, can be dragged anywhere
@@ -58,9 +65,27 @@ export function QuickNav() {
     return () => { show.remove(); hide.remove(); };
   }, []);
 
+  // the wheel's turn, in degrees; `spin.at` mirrors it so a drag can carry on from wherever it rests
+  const [rot] = useState(() => new Animated.Value(0));
+  const [spin] = useState(() => ({ at: 0, last: 0, lastT: 0, vel: 0, cx: W / 2, cy: H / 2, still: false, spunAt: 0 }));
+  const disc = useRef<ViewInstance>(null);
+  useEffect(() => {
+    const id = rot.addListener(({ value }) => { spin.at = value; });
+    let alive = true;
+    AccessibilityInfo.isReduceMotionEnabled().then(v => { if (alive) spin.still = v; }).catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', v => { spin.still = v; });
+    return () => { rot.removeListener(id); alive = false; sub.remove(); };
+  }, [rot, spin]);
+
   useEffect(() => {
     Animated.spring(menu, { toValue: open ? 1 : 0, useNativeDriver: true, friction: 7, tension: 70 }).start();
-  }, [open, menu]);
+    if (!open) return;
+    // opening: the items roll in round the rim and settle in their places
+    rot.stopAnimation();
+    if (spin.still) { rot.setValue(0); return; }
+    rot.setValue(-STEP * 3);
+    Animated.timing(rot, { toValue: 0, duration: 650, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [open, menu, rot, spin]);
 
   // put it back where the resident left it last time, clamped to this screen
   useEffect(() => {
@@ -95,7 +120,50 @@ export function QuickNav() {
     onPanResponderTerminate: () => { pos.flattenOffset(); Animated.spring(pos, { toValue: { x: geo.x, y: geo.y }, useNativeDriver: false }).start(); },
   }));
 
-  const go = (to: Href) => { setOpen(false); router.navigate(to); };
+  // spin the wheel with a finger: drag round the circle and it turns; let go and it carries on a little, then
+  // comes to rest with an item at the top. A short tap is left alone, so it still opens the item under the finger.
+  const [wheel] = useState(() => {
+    const angle = (x: number, y: number) => (Math.atan2(y - spin.cy, x - spin.cx) * 180) / Math.PI;
+    const rest = () => Animated.spring(rot, { toValue: Math.round(spin.at / STEP) * STEP, useNativeDriver: true, friction: 8, tension: 60 }).start();
+    // "Capture": once the finger moves, the wheel takes the gesture even when it started on an item's button —
+    // otherwise the button keeps it and letting go opens that item instead of spinning
+    const moved = (g: { dx: number; dy: number }) => Math.abs(g.dx) + Math.abs(g.dy) > MOVED;
+    return PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_, g) => moved(g),
+      onMoveShouldSetPanResponder: (_, g) => moved(g),
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: e => {
+        spin.spunAt = Date.now();
+        rot.stopAnimation();
+        spin.last = angle(e.nativeEvent.pageX, e.nativeEvent.pageY);
+        spin.lastT = Date.now();
+        spin.vel = 0;
+      },
+      onPanResponderMove: e => {
+        const a = angle(e.nativeEvent.pageX, e.nativeEvent.pageY), now = Date.now();
+        let d = a - spin.last;
+        if (d > 180) d -= 360; else if (d < -180) d += 360; // crossing the left side, where the angle flips sign
+        spin.last = a;
+        rot.setValue(spin.at + d);
+        spin.vel = d / Math.max(1, now - spin.lastT); // degrees per millisecond
+        spin.lastT = now;
+      },
+      onPanResponderRelease: () => {
+        spin.spunAt = Date.now(); // the finger lifting off an item after a spin is not a tap on it
+        // a flick keeps turning and slows down; then it settles on the nearest item
+        if (Math.abs(spin.vel) > 0.05 && !spin.still) Animated.decay(rot, { velocity: spin.vel, deceleration: 0.996, useNativeDriver: true }).start(rest);
+        else rest();
+      },
+      onPanResponderTerminate: rest,
+    });
+  });
+
+  const go = (to: Href) => {
+    // some platforms still hand the item its press when a spin ends on top of it: ignore that one
+    if (justNow(spin.spunAt)) return;
+    setOpen(false);
+    router.navigate(to);
+  };
 
   // the circle: items evenly round the rim, the close button in the middle
   const D = Math.min(W - 36, 330), R = D / 2 - 50, ITEM_W = 76;
@@ -104,17 +172,24 @@ export function QuickNav() {
       {open && (
         <View style={[StyleSheet.absoluteFill, s.layer]}>
           <Pressable style={[StyleSheet.absoluteFill, s.backdrop]} onPress={() => setOpen(false)} accessibilityLabel={t('fab.close')} />
-          <Animated.View style={[s.disc, { width: D, height: D, borderRadius: D / 2, left: (W - D) / 2, top: (H - D) / 2, opacity: menu, transform: [{ scale: menu.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) }] }]}>
-            {ITEMS.map((it, i) => {
-              const a = (-90 + (i * 360) / ITEMS.length) * (Math.PI / 180);
-              return (
-                <Pressable key={it.l} onPress={() => go(it.to)} accessibilityRole="button" accessibilityLabel={t(it.l)}
-                  style={({ pressed }) => [s.item, { width: ITEM_W, left: D / 2 + R * Math.cos(a) - ITEM_W / 2, top: D / 2 + R * Math.sin(a) - 32 }, pressed && { transform: [{ scale: 0.92 }] }]}>
-                  <View style={[s.itemIc, { backgroundColor: it.bg }]}><Icon name={it.ic} size={21} color={it.fg} /></View>
-                  <Txt w={700} style={s.itemL} numberOfLines={2}>{t(it.l)}</Txt>
-                </Pressable>
-              );
-            })}
+          <Animated.View {...wheel.panHandlers}
+            // the wheel turns about its middle; measured on screen so a finger's angle is taken from the right spot
+            ref={disc} onLayout={() => disc.current?.measureInWindow((x, y, w, h) => { spin.cx = x + w / 2; spin.cy = y + h / 2; })}
+            style={[s.disc, { width: D, height: D, borderRadius: D / 2, left: (W - D) / 2, top: (H - D) / 2, opacity: menu, transform: [{ scale: menu.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) }] }]}>
+            <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ rotate: turn(rot, 1) }] }]}>
+              {ITEMS.map((it, i) => {
+                const a = (-90 + i * STEP) * (Math.PI / 180);
+                return (
+                  <Animated.View key={it.l} style={[s.item, { width: ITEM_W, left: D / 2 + R * Math.cos(a) - ITEM_W / 2, top: D / 2 + R * Math.sin(a) - 32, transform: [{ rotate: turn(rot, -1) }] }]}>
+                    <Pressable onPress={() => go(it.to)} accessibilityRole="button" accessibilityLabel={t(it.l)}
+                      style={({ pressed }) => [{ alignItems: 'center', gap: 4 }, pressed && { transform: [{ scale: 0.92 }] }]}>
+                      <View style={[s.itemIc, { backgroundColor: it.bg }]}><Icon name={it.ic} size={21} color={it.fg} /></View>
+                      <Txt w={700} style={s.itemL} numberOfLines={2}>{t(it.l)}</Txt>
+                    </Pressable>
+                  </Animated.View>
+                );
+              })}
+            </Animated.View>
             <Pressable onPress={() => setOpen(false)} accessibilityRole="button" accessibilityLabel={t('fab.close')} style={[s.close, { left: D / 2 - 28, top: D / 2 - 28 }]}>
               <Icon name="close" size={26} color="#fff" />
             </Pressable>

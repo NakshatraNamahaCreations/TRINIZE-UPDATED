@@ -141,7 +141,7 @@ export function Dashboard() {
         </p>
       </div>
 
-      <div className="grid3">
+      <div className="grid3 even">
         <div className="panel">
           <PanelHead icon={CalendarCheck} title="Upcoming events" sub="RSVPs against capacity" tone="good" right={<button className="a-btn ghost xs" onClick={() => nav('/events-polls')}>All</button>} />
           {state.events.length ? (

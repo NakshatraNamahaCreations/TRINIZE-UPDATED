@@ -6,6 +6,7 @@ import { associations, refreshTokens, staffRoles, users, type StaffRole } from '
 import { forgetAccess, SECTION_KEYS, SECTIONS, sectionsOf, type Section } from '../lib/access.js';
 import { audit } from '../lib/audit.js';
 import { staffOf, userIdFrom } from '../lib/auth.js';
+import { endAllSignIns } from '../lib/sessions.js';
 import { hashPassword } from '../lib/crypto.js';
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js';
 
@@ -115,6 +116,7 @@ export const staffRoutes = ({ config, db }: Deps): FastifyPluginAsync => async a
     const { password } = parse(z.object({ password: Password }), req.body);
     const cur = await one(aid, id, s.userId);
     await db.update(users).set({ passwordHash: await hashPassword(password), totpEnabled: false, totpSecret: null }).where(eq(users.id, cur.userId));
+    await endAllSignIns(db, cur.userId, 'password_reset'); // whoever was signed in as them is signed out
     if (!cur.you) await signOutEverywhere(cur.userId);
     await audit(db, aid, s.userId, s.name, `reset the console password of ${cur.name}`);
     return { ok: true };

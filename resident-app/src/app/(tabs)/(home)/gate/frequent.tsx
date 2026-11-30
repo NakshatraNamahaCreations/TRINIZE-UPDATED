@@ -1,6 +1,6 @@
 import { useFocusEffect } from '@/lib/refresh';
 import { useCallback, useState } from 'react';
-import { KeyboardAvoidingView, Pressable, Switch, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, View } from 'react-native';
 import { Chips, Label } from '@/components/Chips';
 import { useUI } from '@/components/Overlay';
 import { Btn, Card, EmptyState, Header, Icon, IconTile, Input, Meta, Pill, Screen, Sect, stagger, Txt } from '@/components/ui';
@@ -12,6 +12,8 @@ import { formatPhone } from '@/store/auth';
 import { C } from '@/theme';
 
 const TYPES: Exclude<VisitorType, 'Emergency'>[] = ['Staff', 'Guest', 'Cab', 'Vendor', 'Delivery'];
+/** "Let them in without asking me" is hidden for now; new frequent visitors keep the setting's old default (on) */
+const AUTO_APPROVE = true;
 
 /** People my flat sees often — the maid, the driver, a tutor. The guard finds them by phone number. */
 export default function FrequentVisitors() {
@@ -22,7 +24,6 @@ export default function FrequentVisitors() {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [type, setType] = useState<(typeof TYPES)[number]>('Staff');
-  const [auto, setAuto] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const fail = useCallback((e: unknown) => toast(e instanceof ApiError ? e.message : t('live.failed'), 'alert-circle'), [toast, t]);
@@ -34,7 +35,7 @@ export default function FrequentVisitors() {
     if (!/^[6-9]\d{9}$/.test(phone)) { toast(t('gate.new.badPhone'), 'alert-circle'); return; }
     setBusy(true);
     try {
-      await saveFrequent({ name: name.trim(), phone, visitorType: type, autoApprove: auto });
+      await saveFrequent({ name: name.trim(), phone, visitorType: type, autoApprove: AUTO_APPROVE });
       setName(''); setPhone(''); setAdding(false);
       toast(t('gate.savedFrequent'), 'checkmark-circle');
       load();
@@ -76,13 +77,6 @@ export default function FrequentVisitors() {
             <Input value={phone} onChangeText={v => setPhone(v.replace(/\D/g, '').slice(0, 10))} keyboardType="number-pad" placeholder={t('gate.new.phonePh')} accessibilityLabel={t('gate.fr.phone')} />
             <Label>{t('gate.new.who')}</Label>
             <Chips items={TYPES.map(k => [k, tx('vtype', k)] as const)} value={type} onChange={setType} />
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 16 }}>
-              <View style={{ flex: 1 }}>
-                <Txt w={700} style={{ fontSize: 13 }}>{t('gate.fr.autoT')}</Txt>
-                <Meta>{t('gate.fr.autoB')}</Meta>
-              </View>
-              <Switch value={auto} onValueChange={setAuto} trackColor={{ true: C.acc, false: C.line }} accessibilityLabel={t('gate.fr.autoT')} />
-            </View>
             <Btn full label={t('gate.fr.save')} onPress={add} disabled={busy} style={{ marginTop: 16 }} />
             <Btn full variant="ghost" label={t('common.cancel')} onPress={() => setAdding(false)} style={{ marginTop: 8 }} />
           </View>

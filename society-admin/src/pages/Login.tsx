@@ -15,7 +15,7 @@ const FEATURES = [
 ];
 
 export function Login() {
-  const { user, signIn } = useAuth();
+  const { user, signIn, notice } = useAuth();
   const toast = useToast();
   const nav = useNavigate();
   const loc = useLocation();
@@ -87,6 +87,7 @@ export function Login() {
           <p className="lede">{LIVE ? 'Sign in to your society’s admin console.' : `Sign in to the ${SOCIETY.name} admin console.`}</p>
 
           {error && <div className="alert" role="alert"><WarningCircle size={16} />{error}</div>}
+          {!error && notice && <div className="alert" role="status"><WarningCircle size={16} />{notice}</div>}
 
           <label className="field">
             <span>Email</span>
@@ -111,7 +112,10 @@ export function Login() {
             {pwErr && <em>{pwErr}</em>}
           </label>
 
-          <label className="chk"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />Keep me signed in on this device</label>
+          {/* connected, the session can't outlive 30 minutes without activity, so there is nothing to "keep" */}
+          {LIVE
+            ? <p style={{ fontSize: 12.5, color: 'var(--ink3)', margin: '0 0 8px' }}>For your security, you are signed out after 30 minutes without activity.</p>
+            : <label className="chk"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />Keep me signed in on this device</label>}
 
           <button className="a-btn lg" type="submit" disabled={busy}>
             {busy ? <><CircleNotch size={16} className="spin" />Signing in…</> : <>Sign in<ArrowRight size={16} /></>}

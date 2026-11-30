@@ -283,13 +283,13 @@ describe('inspections', () => {
     expect(done.comparison).toMatchObject({ ref: 'INS-102', worse: 4, better: 0 });
     expect(done.comparison.changes.find((c: { item: string }) => c.item === 'Sink & taps')).toMatchObject({ before: 'Good', after: 'Poor', worse: true, afterPhoto: P + 'tap1.jpg' });
 
-    // two findings become two work orders; the costly one waits for the committee
+    // two findings become two work orders; the one with an estimate is interior work, so it waits for the flat's yes
     const tap = item(done, 'Bathroom', 'Sink & taps'), socket = item(done, 'Living room', 'Electrical points'), wall = item(done, 'Living room', 'Walls');
     const made = (await A('POST', `/inspections/${out.id}/work-orders`, { items: [{ id: tap.id }, { id: socket.id, estimate: 9000 }, { id: wall.id }] })).body;
     expect(made.created).toHaveLength(2); // the wall was Good: nothing to fix
     const tapOrder = item(made.inspection, 'Bathroom', 'Sink & taps').workOrder!, socketOrder = item(made.inspection, 'Living room', 'Electrical points').workOrder!;
     expect(tapOrder).toMatchObject({ status: 'Submitted', approval: 'none' });
-    expect(socketOrder).toMatchObject({ approval: 'pending' });
+    expect((await A('GET', `/issues/${socketOrder.ref}`)).body).toMatchObject({ approval: 'none', ownerApproval: 'pending', costEstimate: 9000 });
     const iss = (await A('GET', `/issues/${tapOrder.ref}`)).body;
     expect(iss).toMatchObject({ title: 'Sink & taps — Bathroom', category: 'Plumbing', priority: 'Medium', unit: 'T4-1108', location: 'Tower 4, Flat 1108' });
     expect(iss.updates.map((u: { photoUrl: string }) => u.photoUrl)).toEqual([P + 'tap1.jpg', P + 'tap2.jpg']); // the evidence travels with the job

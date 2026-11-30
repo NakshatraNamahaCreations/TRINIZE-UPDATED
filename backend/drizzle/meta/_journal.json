@@ -183,6 +183,34 @@
       "when": 1795763623722,
       "tag": "0025_visit_cycle",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796015388242,
+      "tag": "0026_staff_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796022844089,
+      "tag": "0027_community_hub",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796036088438,
+      "tag": "0028_gate_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796042243439,
+      "tag": "0029_estimate_bill",
+      "breakpoints": true
     }
   ]
 }

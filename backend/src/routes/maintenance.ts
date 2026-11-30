@@ -104,8 +104,12 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
   app.put('/admin/:aid/issues/:ref/estimate', async req => {
     const { aid, s } = await staff(req, ['admin', 'operator']);
     const i = await find(aid, parse(AidRef, req.params).ref);
-    const { amount } = parse(z.object({ amount: z.number().int().min(0).max(100_000_000) }), req.body);
-    await applyEstimate(db, aid, i, amount, s);
+    // scope: interior (inside the flat) or exterior (common area); file: the bill or quote, an uploaded photo's /files/ path
+    const { amount, scope, file } = parse(z.object({
+      amount: z.number().int().min(0).max(100_000_000), scope: z.enum(['unit', 'common']).optional(),
+      file: z.string().regex(/^\/files\/[\w.-]+$/, 'Attach the bill as an uploaded photo.').nullable().optional(),
+    }), req.body);
+    await applyEstimate(db, aid, i, amount, s, { scope, file });
     return loadIssue(db, aid, i.number, { internal: true });
   });
 
@@ -191,7 +195,7 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
     if (b.state === 'Scheduled' && !b.scheduledAt) throw badRequest('time_required', 'Say when the visit is scheduled.');
     if (i.approval === 'pending' && b.state !== 'Accepted') throw conflict('approval_pending', 'The estimate is waiting for approval.');
     if (i.ownerApproval === 'pending' && b.state !== 'Accepted') throw conflict('owner_approval_pending', 'The estimate is waiting for the flat owner’s approval.');
-    if (i.approval === 'rejected') throw conflict('approval_rejected', 'The estimate for this repair was rejected. Revise it first.');
+    if (i.approval === 'rejected' || i.ownerApproval === 'rejected') throw conflict('approval_rejected', 'The estimate for this repair was rejected. Revise it first.');
     const [v] = await db.select({ name: vendors.name }).from(vendors).where(eq(vendors.id, i.vendorId));
     const done = b.state === 'Completed';
     const status = done ? 'Resolved' as const : i.status === 'Assigned' || i.status === 'On Hold' ? 'In Progress' as const : i.status;

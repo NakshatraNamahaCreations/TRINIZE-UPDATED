@@ -10,6 +10,8 @@ import { FadeIn, Icon, Txt, type IconName } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
 import { formatPhone, useAuth } from '@/store/auth';
 import { C, font, GRAD } from '@/theme';
+import { CountryCode } from '@/components/CountryCode';
+import { cleanLocal, INDIA, localValid, showPhone, toStored } from '@/lib/phone';
 
 /** Feature chips floating in the hero — [icon, label, left %, top px, float phase] */
 const FLOATS: [IconName, Key, `${number}%`, number, number][] = [
@@ -26,6 +28,8 @@ export default function Login() {
   const { toast } = useUI();
   const { t, tr } = useT();
   const [phone, setPhone] = useState('');
+  // the country code in front of the number: India unless the resident picks another
+  const [cc, setCc] = useState(INDIA);
   /** why the server refused this number (not registered, awaiting verification…) — stays under the field until the number changes */
   const [refused, setRefused] = useState<{ phone: string; why: string } | null>(null);
   const why = refused?.phone === phone ? refused.why : '';
@@ -33,8 +37,8 @@ export default function Login() {
   const [sending, setSending] = useState(false);
   const scroll = useRef<ScrollViewInstance>(null);
   const [kb, setKb] = useState(() => Keyboard.isVisible());
-  const valid = /^[6-9]\d{9}$/.test(phone);
-  const showError = phone.length === 10 && !valid;
+  const valid = localValid(cc, phone);
+  const showError = cc === INDIA && phone.length === 10 && !valid;
 
   const [float] = useState(() => new Animated.Value(0));
   const [enter] = useState(() => new Animated.Value(0));
@@ -56,11 +60,11 @@ export default function Login() {
   async function submit() {
     if (!valid || sending) return;
     setSending(true);
-    const r = await requestOtp(phone);
+    const r = await requestOtp(toStored(cc, phone));
     setSending(false);
     // the server says why (not registered, too many codes, offline) — stay here and show it
     if (!r.ok) { const msg = r.message ?? t('login.failed'); setRefused({ phone, why: msg }); toast(msg, 'alert-circle'); return; }
-    toast(t('login.sent', { phone: formatPhone(phone) }), 'chatbubble-ellipses');
+    toast(t('login.sent', { phone: showPhone(toStored(cc, phone)) }), 'chatbubble-ellipses');
     router.push('/otp');
   }
 
@@ -120,20 +124,17 @@ export default function Login() {
 
           <Txt w={700} style={s.label}>{t('login.label')}</Txt>
           <View style={[s.field, focused && s.fieldFocus, showError && s.fieldError]}>
-            <View style={s.cc}>
-              <Txt style={{ fontSize: 16 }}>🇮🇳</Txt>
-              <Txt w={700} style={{ fontSize: 15 }}>+91</Txt>
-            </View>
+            <CountryCode value={cc} onChange={c => { setCc(c); setPhone(p => cleanLocal(c, p)); }} style={s.cc} />
             <TextInput
-              value={formatPhone(phone)}
-              onChangeText={t => setPhone(t.replace(/\D/g, '').slice(0, 10))}
+              value={cc === INDIA ? formatPhone(phone) : phone}
+              onChangeText={t => setPhone(cleanLocal(cc, t))}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
               onSubmitEditing={submit}
               keyboardType="phone-pad"
               textContentType="telephoneNumber"
               autoComplete="tel"
-              maxLength={11}
+              maxLength={cc === INDIA ? 11 : 12}
               returnKeyType="done"
               accessibilityLabel={t('login.label')}
               style={s.input}

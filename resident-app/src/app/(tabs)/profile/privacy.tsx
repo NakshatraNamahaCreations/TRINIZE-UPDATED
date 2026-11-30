@@ -11,6 +11,7 @@ import { useAuth } from '@/store/auth';
 import { ME } from '@/store/data';
 import { useStore } from '@/store/store';
 import { C } from '@/theme';
+import { showPhone } from '@/lib/phone';
 
 export default function Privacy() {
   const { t } = useT();
@@ -23,7 +24,7 @@ export default function Privacy() {
   const exportData = async () => {
     const mine = {
       exported: new Date().toISOString(),
-      resident: { name: ME.name, unit: ME.unit, phone: '+91 ' + phone },
+      resident: { name: ME.name, unit: ME.unit, phone: showPhone(phone) },
       issues: state.issues.filter(i => i.mine).map(({ internal: _internal, ...i }) => i),
       posts: state.discussions.filter(d => d.by === ME.name).map(({ thread: _thread, ...d }) => d),
       replies: state.discussions.flatMap(d => (d.thread ?? []).filter(r => r.by === ME.name).map(r => ({ post: d.id, ...r }))),

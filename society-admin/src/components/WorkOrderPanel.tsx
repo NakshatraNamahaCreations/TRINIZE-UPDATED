@@ -1,6 +1,6 @@
 import { ChatsCircle, CurrencyInr, Pause, Play, SealCheck } from '@phosphor-icons/react';
 import { useCallback, useEffect, useState } from 'react';
-import { api, ApiError } from '../lib/api';
+import { api, API_URL, ApiError } from '../lib/api';
 import { association } from '../lib/live';
 import { decideEstimate, moveTo, recordInvoice, rupees, sendMessage, setEstimate, threads, vendorProgress, when, workOrder, type Msg, type WorkOrder } from '../lib/maintenance';
 import { useStore } from '../store/context';
@@ -75,6 +75,7 @@ export function WorkOrderPanel({ issueRef }: { issueRef: string }) {
       <div className="d-row"><span>Type</span><b>{wo.scope === 'common' ? 'Common area' + (wo.asset ? ' · ' + wo.asset : '') : 'Resident’s flat'}</b></div>
       {wo.vendor && <div className="d-row"><span>Vendor progress</span><b>{wo.vendorState ?? 'Assigned'}{wo.scheduledAt ? ' · visit ' + when(wo.scheduledAt) : ''}</b></div>}
       {wo.accessNote && <div className="d-row"><span>Entry instructions</span><b>{wo.accessNote}</b></div>}
+      <div className="d-row"><span>Work</span><b>{wo.scope === 'unit' ? 'Interior · inside the flat — the flat’s resident approves' : 'Exterior · common area — the society approves'}</b></div>
       <div className="d-row">
         <span>Estimate</span>
         <b style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -84,6 +85,20 @@ export function WorkOrderPanel({ issueRef }: { issueRef: string }) {
           {wo.costEstimate !== null ? rupees(wo.costEstimate) : 'Not set'}
         </b>
       </div>
+      {wo.ownerApproval !== 'none' && (
+        <div className="d-row"><span>Flat’s approval</span><b>
+          {wo.ownerApproval === 'pending' && <Pill tone="warn">Waiting for the resident</Pill>}
+          {wo.ownerApproval === 'approved' && <Pill tone="good">Resident approved</Pill>}
+          {wo.ownerApproval === 'rejected' && <Pill tone="bad">Resident rejected</Pill>}
+        </b></div>
+      )}
+      {wo.estimateFile && (
+        <div className="d-row"><span>Bill or quotation</span>
+          <b><a href={API_URL + wo.estimateFile} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <img src={API_URL + wo.estimateFile} alt="Bill attached to the estimate" style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--line)' }} />Open
+          </a></b>
+        </div>
+      )}
       {wo.costActual !== null && <div className="d-row"><span>Actual cost (approved invoices)</span><b>{rupees(wo.costActual)}</b></div>}
       {wo.rating !== null && <div className="d-row"><span>Resident’s rating</span><b>{wo.rating} / 5</b></div>}
 

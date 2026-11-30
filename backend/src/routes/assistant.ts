@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
-import { aiSettings, AUTO_HOLD, announcements, bills, chatMessages, contacts, documents, events, issues, knowledgeDocs, payments, polls, units, userSettings, visits, type StaffRole } from '../db/schema.js';
+import { aiSettings, answerFeedback, AUTO_HOLD, toneUses, announcements, bills, chatMessages, contacts, documents, events, issues, knowledgeDocs, payments, polls, units, userSettings, visits, type StaffRole } from '../db/schema.js';
 import { answerKey, shareable, storeAnswer, storedAnswer } from '../lib/answers.js';
 import { audit } from '../lib/audit.js';
 import { factDocs, FACTS, FACTS_TITLE, factValue, type FactKey } from '../lib/facts.js';
@@ -13,7 +13,16 @@ import { billStatus, dueOf, rupees, unitBalances } from '../lib/finance.js';
 import { forbidden, notFound, parse } from '../lib/http.js';
 import { checkSafety } from '../lib/safety.js';
 
-const TONES = ['Polite', 'Friendly', 'Funny', 'Short & Clear'] as const;
+const TONES = ['Polite', 'Friendly', 'Funny', 'Short & Clear', 'Crazy', 'Professional'] as const;
+/** what each tone means, for the AI rewrite — a bare name like "Crazy" is too vague to write to */
+const TONE_GUIDE: Record<(typeof TONES)[number], string> = {
+  Polite: 'Polite: kind, respectful and courteous',
+  Friendly: 'Friendly: warm and casual, like a good neighbour',
+  Funny: 'Funny: light-hearted, never at anyone’s expense',
+  'Short & Clear': 'Short & Clear: straight to the point, one or two sentences',
+  Crazy: 'Crazy: playful and over the top, full of energy, with an emoji or two — still kind, never mocking anyone',
+  Professional: 'Professional: formal and business-like, as in a note to the managing committee',
+};
 const NOT_FOUND = 'I couldn’t find that in the approved community information, so I won’t guess. You can rephrase, or ask the society office.';
 const CHIPS = ['Report an issue', 'When is the water shutdown?', 'What are the pool timings?'];
 /** `link` opens the screen that holds the answer; `offer` lets the resident pass an unanswered question to the office in one tap */
@@ -29,7 +38,9 @@ export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginA
   const me = async (req: FastifyRequest) => residentOf(db, await userIdFrom(req, config.JWT_SECRET));
   const settings = async (aid: string) => {
     const [s] = await db.select().from(aiSettings).where(eq(aiSettings.associationId, aid));
-    return s ?? { associationId: aid, qna: true, issueCreate: true, toneRewrite: true, summaries: true, tones: Object.fromEntries(TONES.map(t => [t, true])), autoHold: 'Medium & above' as const };
+    // a tone added after the society saved its settings starts switched on
+    const tones = { ...Object.fromEntries(TONES.map(t => [t, true])), ...s?.tones } as Record<string, boolean>;
+    return s ? { ...s, tones } : { associationId: aid, qna: true, issueCreate: true, toneRewrite: true, summaries: true, tones, autoHold: 'Medium & above' as const };
   };
   const keepsHistory = async (userId: string) => {
     const [s] = await db.select({ privacy: userSettings.privacy }).from(userSettings).where(eq(userSettings.userId, userId));
@@ -122,7 +133,7 @@ export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginA
   app.post('/assistant/chat', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async req => {
     const r = await me(req);
     const { text } = parse(z.object({ text: z.string().trim().min(1).max(2000) }), req.body);
-    quota.take('chat', r.userId); // each resident's own allowance: a few a minute, a daily cap
+    await quota.take('chat', r.userId); // each resident's own allowance: a few a minute, a daily cap
     const cfg = await settings(r.associationId);
     const remember = await keepsHistory(r.userId);
     const done = async (reply: Reply) => {
@@ -258,9 +269,18 @@ export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginA
     const b = parse(z.object({ text: z.string().trim().min(3).max(4000), tone: z.enum(TONES) }), req.body);
     const cfg = await settings(r.associationId);
     if (!cfg.toneRewrite || cfg.tones[b.tone] === false) throw forbidden('This tone is switched off by your society admin.');
-    quota.take('rewrite', r.userId);
-    const text = (ai.enabled ? await ai.rewrite(b.text, b.tone) : null) ?? ruleRewrite(b.text, b.tone);
+    await quota.take('rewrite', r.userId);
+    const text = (ai.enabled ? await ai.rewrite(b.text, TONE_GUIDE[b.tone]) : null) ?? ruleRewrite(b.text, b.tone);
+    // which tones residents reach for — the Community hub's "message tone usage"; never the text itself
+    await db.insert(toneUses).values({ associationId: r.associationId, userId: r.userId, tone: b.tone }).catch(() => {});
     return { text, tone: b.tone };
+  });
+
+  /** the rewrite options this resident's society offers — the app shows only the tones switched on */
+  app.get('/assistant/settings', async req => {
+    const r = await me(req);
+    const cfg = await settings(r.associationId);
+    return { toneRewrite: cfg.toneRewrite, tones: Object.fromEntries(TONES.map(t => [t, cfg.tones[t] !== false])) };
   });
 
   /* ---------- society admin: AI controls and the knowledge library ---------- */
@@ -269,6 +289,34 @@ export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginA
     const { aid } = parse(Aid, req.params);
     return { aid, s: await staffOf(db, await userIdFrom(req, config.JWT_SECRET), aid, roles) };
   };
+
+  /* ---------- feedback: residents rate the assistant's answers ---------- */
+  /** 👍/👎 on one answer. The question and answer are kept so the office can see what went wrong — never the resident's name. */
+  app.post('/answer-feedback', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const r = await me(req);
+    const b = parse(z.object({
+      question: z.string().trim().min(1).max(2000), answer: z.string().trim().min(1).max(4000),
+      source: z.string().trim().max(300).nullish(), rating: z.enum(['up', 'down']),
+    }), req.body);
+    await db.insert(answerFeedback).values({ associationId: r.associationId, userId: r.userId, question: b.question, answer: b.answer, source: b.source ?? null, rating: b.rating });
+    return reply.status(201).send({ ok: true });
+  });
+
+  /** the console's Feedback page: how helpful the answers are, and the ones residents marked unhelpful */
+  app.get('/admin/:aid/answer-feedback', async req => {
+    const { aid } = await staff(req, ['admin', 'committee', 'moderator', 'operator']);
+    const { rating, days } = parse(z.object({ rating: z.enum(['up', 'down']).optional(), days: z.coerce.number().int().min(1).max(365).default(30) }), req.query);
+    const since = new Date(Date.now() - days * 86_400_000);
+    const [sum] = await db.select({
+      up: sql<number>`count(*) filter (where ${answerFeedback.rating} = 'up')::int`,
+      down: sql<number>`count(*) filter (where ${answerFeedback.rating} = 'down')::int`,
+    }).from(answerFeedback).where(and(eq(answerFeedback.associationId, aid), gte(answerFeedback.createdAt, since)));
+    const items = await db.select({ id: answerFeedback.id, question: answerFeedback.question, answer: answerFeedback.answer, source: answerFeedback.source, rating: answerFeedback.rating, createdAt: answerFeedback.createdAt })
+      .from(answerFeedback)
+      .where(and(eq(answerFeedback.associationId, aid), gte(answerFeedback.createdAt, since), rating ? eq(answerFeedback.rating, rating) : undefined))
+      .orderBy(desc(answerFeedback.createdAt)).limit(200);
+    return { days, up: sum?.up ?? 0, down: sum?.down ?? 0, items };
+  });
 
   app.get('/admin/:aid/ai-settings', async req => {
     const { aid } = await staff(req, ['admin', 'committee', 'moderator', 'operator']);

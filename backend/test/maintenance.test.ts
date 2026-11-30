@@ -31,10 +31,18 @@ describe('a repair, from request to paid invoice', () => {
     plumberId = list.find((v: { name: string }) => v.name === 'Sunrise Plumbing Co.').id;
 
     await t.call('POST', `${A()}/issues/${ref}/status`, { token: admin, body: { to: 'Acknowledged' } });
-    // ₹1,200 is under the society's ₹5,000 limit → no approval needed
-    expect((await t.call('PUT', `${A()}/issues/${ref}/estimate`, { token: admin, body: { amount: 1200 } })).body.approval).toBe('none');
+    // every estimate waits for a yes: interior work (inside the flat) waits for the flat, not the committee
+    expect((await t.call('PUT', `${A()}/issues/${ref}/estimate`, { token: admin, body: { amount: 1200, file: '/files/bill-1.jpg' } })).body).toMatchObject({ approval: 'none', ownerApproval: 'pending', scope: 'unit', estimateFile: '/files/bill-1.jpg' });
+    // the resident who raised it sees that estimate and its bill — and nothing else about money — and answers it once
+    const seen = (await t.call('GET', `/v1/issues/${ref}`, { token: resident })).body;
+    expect(seen).toMatchObject({ estimate: { amount: 1200, file: '/files/bill-1.jpg', state: 'pending' } });
+    expect(seen.costEstimate).toBeUndefined();
+    expect((await t.call('PUT', `${A()}/issues/${ref}/estimate`, { token: admin, body: { amount: 1, file: 'https://elsewhere.example/x.jpg' } })).status).toBe(400); // only an uploaded photo
+    expect((await t.call('POST', `/v1/issues/${ref}/estimate-approval`, { token: resident, body: { decision: 'rejected' } })).body.estimate).toMatchObject({ state: 'rejected' });
+    expect((await t.call('POST', `/v1/issues/${ref}/estimate-approval`, { token: resident, body: { decision: 'approved' } })).body.error.code).toBe('nothing_to_approve');
     // revised to ₹18,000 → the committee has to approve before work starts
-    expect((await t.call('PUT', `${A()}/issues/${ref}/estimate`, { token: admin, body: { amount: 18000 } })).body.approval).toBe('pending');
+    // marked exterior (common area), the same estimate goes to the society instead
+    expect((await t.call('PUT', `${A()}/issues/${ref}/estimate`, { token: admin, body: { amount: 18000, scope: 'common' } })).body).toMatchObject({ approval: 'pending', ownerApproval: 'none', scope: 'common' });
     await t.call('POST', `${A()}/issues/${ref}/status`, { token: admin, body: { to: 'Assigned', vendorId: plumberId, accessNote: 'Call before coming; key with security' } });
     expect((await t.call('POST', `${A()}/issues/${ref}/status`, { token: admin, body: { to: 'In Progress' } })).body.error.code).toBe('approval_pending');
     // the vendor may confirm they'll take it, but nothing is scheduled until the money is approved

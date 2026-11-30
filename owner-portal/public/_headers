@@ -1,0 +1,11 @@
+# Security headers for every page of the console (QA S-01, CSP). vite.config.js reads the CSP line below so that
+# `vite preview` is checked against the same policy. The API host appears in connect-src and img-src: the console
+# calls it directly, and uploaded files are served from it. Styles allow 'unsafe-inline' for React's style attributes.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://trinizeapi.nakshatranamahacreations.in; connect-src 'self' https://trinizeapi.nakshatranamahacreations.in; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self' blob:; manifest-src 'self'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Cross-Origin-Opener-Policy: same-origin

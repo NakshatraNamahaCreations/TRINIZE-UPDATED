@@ -8,6 +8,8 @@ import { residentOf, userIdFrom } from '../lib/auth.js';
 import { conflict, forbidden, parse } from '../lib/http.js';
 import { CATEGORIES, createIssue, loadIssue, parseRef, ref } from '../lib/issues.js';
 import { announceNew } from './maintenance.js';
+import { notify } from '../lib/community.js';
+import { staffOfSociety } from '../lib/maintenance.js';
 
 const Ref = z.object({ ref: z.string() });
 /** photos must be files this API stored — never arbitrary URLs */
@@ -86,5 +88,24 @@ export const issueRoutes = ({ config, db }: Deps): FastifyPluginAsync => async a
     if (!['Resolved', 'Closed'].includes(i.status)) throw conflict('not_resolved', 'You can rate an issue once it’s resolved.');
     await db.update(issues).set({ rating: stars }).where(eq(issues.id, i.id));
     return { rated: stars };
+  });
+
+  /**
+   * The resident who raised an interior repair says yes or no to its estimate (an owner who didn't raise it uses the
+   * owner screens). Work can't be scheduled until it's a yes; a no sends it back to the manager to revise.
+   */
+  app.post('/:ref/estimate-approval', async req => {
+    const { r, i } = await mineOrThrow(req);
+    const { decision } = parse(z.object({ decision: z.enum(['approved', 'rejected']) }), req.body);
+    // only the request still waiting changes, so two taps (or an owner deciding at the same moment) settle it once
+    const [done] = await db.update(issues).set({ ownerApproval: decision, lastActivityAt: new Date() })
+      .where(and(eq(issues.id, i.id), eq(issues.ownerApproval, 'pending'))).returning({ id: issues.id });
+    if (!done) throw conflict('nothing_to_approve', 'This estimate isn’t waiting for your approval.');
+    await audit(db, r.associationId, r.userId, r.name, `estimate ${decision} by the resident on ${ref(i.number)} (₹${i.costEstimate ?? 0})`);
+    await notify(db, await staffOfSociety(db, r.associationId, ['admin']), {
+      kind: 'issues', title: `Estimate ${decision === 'approved' ? 'approved' : 'rejected'}: ${ref(i.number)}`,
+      body: `${r.name} ${decision === 'approved' ? 'approved' : 'rejected'} ₹${(i.costEstimate ?? 0).toLocaleString('en-IN')} · ${i.title}`, href: '/issues/' + ref(i.number),
+    });
+    return loadIssue(db, r.associationId, i.number, { viewerId: r.userId });
   });
 };

@@ -9,8 +9,9 @@ import { Icon, Txt } from '@/components/ui';
 import { useT } from '@/i18n';
 import { LIVE } from '@/lib/api';
 import { DEMO } from '@/lib/flags';
-import { DEMO_OTP, formatPhone, OTP_LENGTH, RESEND_SECONDS, useAuth } from '@/store/auth';
+import { DEMO_OTP, OTP_LENGTH, RESEND_SECONDS, useAuth } from '@/store/auth';
 import { C, GRAD } from '@/theme';
+import { showPhone } from '@/lib/phone';
 
 type Phase = 'idle' | 'checking' | 'error' | 'success';
 
@@ -150,7 +151,7 @@ export default function Otp() {
         <Txt w={800} style={[s.title, kb && { marginTop: 12, fontSize: 20 }]}>{t(phase === 'success' ? 'otp.verified' : 'otp.title')}</Txt>
         <Txt style={s.desc}>
           {t('otp.desc')}{'\n'}
-          <Txt w={700} style={{ color: C.ink, fontSize: 13.5 }}>+91 {formatPhone(phone)}</Txt>
+          <Txt w={700} style={{ color: C.ink, fontSize: 13.5 }}>{showPhone(phone)}</Txt>
           {'  '}
           <Txt w={700} style={s.link} onPress={() => router.back()}>{t('otp.change')}</Txt>
         </Txt>

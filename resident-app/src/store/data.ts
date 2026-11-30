@@ -3,7 +3,7 @@ import type { IconName } from '@/components/Icon';
 import { LIVE } from '@/lib/api';
 import { ddm, dm, fullDate, iso, longDate, stamp, weekday } from './dates';
 
-export type Tone = 'Polite' | 'Friendly' | 'Funny' | 'Short & Clear';
+export type Tone = 'Polite' | 'Friendly' | 'Funny' | 'Short & Clear' | 'Crazy' | 'Professional';
 export type Priority = 'Low' | 'Medium' | 'High' | 'Emergency';
 export type IssueStatus = 'Submitted' | 'Acknowledged' | 'Assigned' | 'In Progress' | 'On Hold' | 'Resolved' | 'Closed';
 export type NotifTarget = 'home' | 'issues' | 'polls' | 'events';
@@ -63,14 +63,17 @@ export type Notif = {
 };
 export type Gratitude = { by: string; to: string; cat: string; text: string; when: string };
 export const RELATIONS = ['Spouse', 'Parent', 'Child', 'Sibling', 'Tenant', 'Other'] as const;
-export type Relation = 'Owner' | (typeof RELATIONS)[number];
+/** 'Family': how the server records a household member who isn't the owner or a tenant (shown, never picked) */
+export type Relation = 'Owner' | 'Family' | (typeof RELATIONS)[number];
 /** `you` is the signed-in resident; `pending` until the admin office verifies a newly added member */
 export type Member = { id: string; name: string; rel: Relation; phone: string; you?: boolean; pending?: boolean };
 export type NotifPrefs = Record<'announcements' | 'events' | 'polls' | 'discussions' | 'gratitude' | 'issues' | 'quiet', boolean> & { promos?: boolean };
 export type PrivacyPrefs = Record<'showFlat' | 'showPhone' | 'aiHistory', boolean>;
 export type IssueDraft = { title: string; desc: string; cat: string; loc: string; pri: Priority; photo?: string };
 export type ChatMsg =
-  | { who: 'ai'; text: string; src?: string | null; chips?: string[]; calls?: [label: string, phone: string][]; link?: { label: string; href: string }; offer?: 'ask_office'; sos?: boolean }
+  | { who: 'ai'; text: string; src?: string | null; chips?: string[]; calls?: [label: string, phone: string][]; link?: { label: string; href: string }; offer?: 'ask_office'; sos?: boolean; welcome?: boolean;
+      /** a server answer: the question it answered (so it can be rated), and the resident's rating once given */
+      ask?: string; rated?: 'up' | 'down' }
   | { who: 'me'; text: string }
   | { who: 'preview'; draft: IssueDraft };
 export type ChatMode = 'idle' | 'issue.desc' | 'issue.loc' | 'issue.urg' | 'issue.photo' | 'issue.preview';
@@ -95,7 +98,8 @@ export const WELCOME_CHIPS = ['When is the water shutdown?', 'What are the pool 
 export const initialChat = (): Chat => ({
   log: [{
     who: 'ai',
-    text: "Hi Ananya! I'm your Community Assistant. I answer only from approved community documents and live records — and I never post or create anything without your confirmation. How can I help?",
+    welcome: true, // shown in the reader's language, with the signed-in resident's own name (see assistant.tsx)
+    text: "Hi! I'm your Community Assistant. I answer only from approved community documents and live records — and I never post or create anything without your confirmation. How can I help?",
     chips: WELCOME_CHIPS,
   }],
   mode: 'idle', draft: {}, busy: false, creating: false, startedAt: new Date().toISOString(),
@@ -112,7 +116,7 @@ export const initialState = {
   /** society-admin controlled switches; the resident app obeys them */
   ai: {
     qna: true, issueCreate: true, toneRewrite: true, summaries: true,
-    tones: { Polite: true, Friendly: true, Funny: true, 'Short & Clear': true } as Record<Tone, boolean>,
+    tones: { Polite: true, Friendly: true, Funny: true, 'Short & Clear': true, Crazy: true, Professional: true } as Record<Tone, boolean>,
     threshold: 'Standard' as 'Lenient' | 'Standard' | 'Strict',
   },
   announcements: [
@@ -223,6 +227,8 @@ export const initialState = {
     streak: 6, best: 12, last14: [1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1].map(Boolean),
     /** connected: the server's count of questions asked (pastChats is then the newest few, newest first) */
     chats: null as number | null,
+    /** connected: every day the app was opened, from the first one ("since" is that first day, YYYY-MM-DD) */
+    total: null as number | null, since: null as string | null,
   },
   /** connected: who is signed in, kept so the right name and flat show before the server answers (and offline) */
   who: null as { me: typeof ME; society: typeof SOCIETY } | null,
@@ -251,7 +257,7 @@ export type State = typeof initialState;
 export const emptyState: State = {
   ...initialState, announcements: [], discussions: [], events: [], pastEvents: [], suggestions: [], polls: [], issues: [], notifs: [], gratitudes: [], family: [],
   directory: { committee: [], emergency: [], vendors: [] },
-  me: { days: 0, pastChats: [], streak: 0, best: 0, last14: Array.from({ length: 14 }, () => false), chats: 0 },
+  me: { days: 0, pastChats: [], streak: 0, best: 0, last14: Array.from({ length: 14 }, () => false), chats: 0, total: 0, since: null },
 };
 export const firstState: State = LIVE ? emptyState : initialState;
 
@@ -264,6 +270,7 @@ export function myStats(s: State) {
   return {
     gratitudes: s.gratitudes.filter(g => g.by === ME.name).length,
     chats: s.me.chats ?? s.me.pastChats.length + asked,
-    days: s.me.days,
+    // from the first day the app was opened (the demo, and a server without the total, count the last 90 days)
+    days: s.me.total ?? s.me.days,
   };
 }

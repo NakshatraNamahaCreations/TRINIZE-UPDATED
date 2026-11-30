@@ -160,7 +160,7 @@ function Billing({ fail, done, version, bump }: P) {
     <>
       <div className="card">
         <b>Generate bills</b>
-        <div style={{ ...grid, marginTop: 8 }}>
+        <div className="form-grid" style={{ ...grid, marginTop: 8 }}>
           <label>Billing month<input className="a-in" type="month" value={run.period} onChange={e => { setRun({ ...run, period: e.target.value }); setPre(null); }} /></label>
           <label>Charge<select className="a-in" value={run.chargeType} onChange={e => { setRun({ ...run, chargeType: e.target.value }); setPre(null); }}>{CHARGE_TYPES.map(c => <option key={c}>{c}</option>)}</select></label>
           <label>How it is worked out<select className="a-in" value={run.method} onChange={e => { setRun({ ...run, method: e.target.value as fin.Run['method'] }); setPre(null); }}>
@@ -192,7 +192,7 @@ function Billing({ fail, done, version, bump }: P) {
 
       <div className="card" style={{ marginTop: 14 }}>
         <b>Bill one flat</b><div style={small}>A one-off charge on a single flat — a penalty, a repair contribution, a move-in fee. It joins that flat’s dues like any other bill.</div>
-        <form onSubmit={billFlat} style={{ ...grid, marginTop: 8 }}>
+        <form onSubmit={billFlat} className="form-grid" style={{ ...grid, marginTop: 8 }}>
           <label>Flat<select className="a-in" value={one.unitId} onChange={e => setOne({ ...one, unitId: e.target.value })}><option value="">Choose…</option>{flats.map(f => <option key={f.id} value={f.id}>{f.code}{f.owner ? ' · ' + f.owner : ''}</option>)}</select></label>
           <label>Charge<select className="a-in" value={one.chargeType} onChange={e => setOne({ ...one, chargeType: e.target.value })}>{CHARGE_TYPES.map(c => <option key={c}>{c}</option>)}</select></label>
           <label>Amount (₹)<input className="a-in" inputMode="numeric" value={one.amount} onChange={e => setOne({ ...one, amount: e.target.value })} /></label>
@@ -269,7 +269,7 @@ function Payments({ fail, done, version, bump }: P) {
   const after = (p: Promise<fin.Receipt>, msg: string) => p.then(r => { done(msg, r.number); setOpen(r); bump(); }).catch(fail);
   return (
     <>
-      <form onSubmit={submit} className="card" style={grid}>
+      <form onSubmit={submit} className="card form-grid" style={grid}>
         <label>Flat<select className="a-in" value={f.unitId} onChange={e => setF({ ...f, unitId: e.target.value, amount: String(Math.max(0, flats.find(x => x.id === e.target.value)?.balance ?? 0) || '') })}>
           <option value="">Choose…</option>{flats.map(x => <option key={x.id} value={x.id}>{x.code}{x.owner ? ' · ' + x.owner : ''}{x.balance > 0 ? ' · owes ' + rupees(x.balance) : ''}</option>)}
         </select></label>
@@ -372,7 +372,7 @@ function Expenses({ fail, done, version, bump }: P) {
   const act = (p: Promise<fin.Expense>, msg: string) => p.then(x => { done(msg, `${x.number} · ${rupees(x.amount)}`); bump(); }).catch(fail);
   return (
     <>
-      <form onSubmit={submit} className="card" style={grid}>
+      <form onSubmit={submit} className="card form-grid" style={grid}>
         <label>Paid to<input className="a-in" value={f.payee} onChange={e => setF({ ...f, payee: e.target.value })} placeholder="Vendor, staff or shop" /></label>
         <label>Expense head<select className="a-in" value={f.accountId} onChange={e => setF({ ...f, accountId: e.target.value })}><option value="">Choose…</option>{heads.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
         <label>Amount (₹)<input className="a-in" inputMode="numeric" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} /></label>
@@ -472,7 +472,7 @@ function Reports({ fail }: P) {
   const money = (h: string) => !/^(Date|Month|Mode|Code|Head|Flat|Section|Account|Payee|Description|Reference|Status|How|When|Who|What|Voucher|Ledger|Narration|From|Days|Open|Bills|Receipts)/.test(h);
   return (
     <>
-      <div className="card no-print" style={grid}>
+      <div className="card no-print form-grid" style={grid}>
         <label>Report<select className="a-in" value={name} onChange={e => setName(e.target.value)}>{REPORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         <label>From<input className="a-in" type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>To<input className="a-in" type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
@@ -519,7 +519,7 @@ function Setup({ fail, done, version, bump }: P) {
     <div style={{ display: 'grid', gap: 14 }}>
       {s && (
         <div className="card"><b>Rules for dues</b>
-          <div style={{ ...grid, marginTop: 8 }}>
+          <div className="form-grid" style={{ ...grid, marginTop: 8 }}>
             <label>Part payments<select className="a-in" value={s.allowPartial ? 'y' : 'n'} onChange={e => save({ allowPartial: e.target.value === 'y' })}><option value="y">Accepted</option><option value="n">Full amount only</option></select></label>
             <label>Late fee<select className="a-in" value={s.lateFee.kind} onChange={e => save({ lateFee: { ...s.lateFee, kind: e.target.value as fin.Settings['lateFee']['kind'] } })}><option value="none">None</option><option value="flat">Fixed amount</option><option value="percent">Percent of what is due</option></select></label>
             {s.lateFee.kind !== 'none' && <label>{s.lateFee.kind === 'flat' ? 'Fee (₹)' : 'Fee (%)'}<input className="a-in" defaultValue={s.lateFee.value} onBlur={e => save({ lateFee: { ...s.lateFee, value: Number(e.target.value) || 0 } })} /></label>}
@@ -536,7 +536,7 @@ function Setup({ fail, done, version, bump }: P) {
           {chart.map(x => <tr key={x.id}><td className="num">{x.code}</td><td>{x.name}</td><td>{x.kind}</td><td className="num" style={{ textAlign: 'right' }}>{x.balance ? rupees(x.balance) : ''}</td>
             <td style={{ textAlign: 'right' }}><IconBtn icon={PencilSimple} label="Rename" onClick={async () => { const n = (await promptBox(`Rename account ${x.code}`, x.name))?.trim(); if (n && n !== x.name) void act(fin.renameAccount(x.id, n), 'Account renamed'); }} /></td></tr>)}
         </tbody></table></div>
-        <form onSubmit={e => { e.preventDefault(); void act(fin.addAccount(a), 'Account added'); }} style={{ ...grid, marginTop: 10 }}>
+        <form onSubmit={e => { e.preventDefault(); void act(fin.addAccount(a), 'Account added'); }} className="form-grid" style={{ ...grid, marginTop: 10 }}>
           <label>Code<input className="a-in" value={a.code} onChange={e => setA({ ...a, code: e.target.value.replace(/\D/g, '').slice(0, 4) })} placeholder="4 digits" /></label>
           <label>Name<input className="a-in" value={a.name} onChange={e => setA({ ...a, name: e.target.value })} /></label>
           <label>Kind<select className="a-in" value={a.kind} onChange={e => setA({ ...a, kind: e.target.value as fin.Account['kind'] })}>{['income', 'expense', 'asset', 'liability', 'equity'].map(k => <option key={k}>{k}</option>)}</select></label>
@@ -544,7 +544,7 @@ function Setup({ fail, done, version, bump }: P) {
         </form>
       </div>
       <div className="card"><b>Journal entry</b><div style={small}>For adjustments nothing else covers. The two sides are always equal.</div>
-        <form onSubmit={postJ} style={{ ...grid, marginTop: 8 }}>
+        <form onSubmit={postJ} className="form-grid" style={{ ...grid, marginTop: 8 }}>
           <label>Date<input className="a-in" type="date" value={j.date} onChange={e => setJ({ ...j, date: e.target.value })} /></label>
           <label>Debit<select className="a-in" value={j.debit} onChange={e => setJ({ ...j, debit: e.target.value })}><option value="">Choose…</option>{chart.filter(c => c.role !== 'receivable').map(c => <option key={c.id} value={c.id}>{c.code} {c.name}</option>)}</select></label>
           <label>Credit<select className="a-in" value={j.credit} onChange={e => setJ({ ...j, credit: e.target.value })}><option value="">Choose…</option>{chart.filter(c => c.role !== 'receivable').map(c => <option key={c.id} value={c.id}>{c.code} {c.name}</option>)}</select></label>
@@ -563,7 +563,7 @@ function Setup({ fail, done, version, bump }: P) {
       </div>
       <div className="card"><b>Auditor access</b><div style={small}>A read-only login to the books. An auditor sees accounting and nothing else.</div>
         {aud.map(x => <div key={x.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '6px 0', fontSize: 13 }}><span>{x.name} · {x.email}</span><button className="a-btn ghost" onClick={() => act(fin.removeAuditor(x.id), 'Access removed')}>Remove</button></div>)}
-        <form onSubmit={e => { e.preventDefault(); void act(fin.addAuditor(u).then(() => setU({ name: '', email: '', password: '' })), 'Auditor login created'); }} style={{ ...grid, marginTop: 8 }}>
+        <form onSubmit={e => { e.preventDefault(); void act(fin.addAuditor(u).then(() => setU({ name: '', email: '', password: '' })), 'Auditor login created'); }} className="form-grid" style={{ ...grid, marginTop: 8 }}>
           <label>Name<input className="a-in" value={u.name} onChange={e => setU({ ...u, name: e.target.value })} /></label>
           <label>Email<input className="a-in" type="email" value={u.email} onChange={e => setU({ ...u, email: e.target.value })} /></label>
           <label>Password<input className="a-in" value={u.password} onChange={e => setU({ ...u, password: e.target.value })} placeholder="At least 8 characters" autoComplete="off" /></label>

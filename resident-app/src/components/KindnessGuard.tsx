@@ -11,13 +11,15 @@ import { C } from '@/theme';
  * "Hold on! Let's keep it positive" — the Community Bot's bottom sheet, shown when something the resident
  * typed trips the safety check, before it is sent. It only suggests: nothing is sent or changed until they choose.
  */
-export function KindnessGuard({ safety, onRewrite, onEdit }: {
+export function KindnessGuard({ safety, onRewrite, onEdit, anyway }: {
   /** the check's verdict; null hides the sheet */
   safety: Safety | null;
   /** omitted when the society has switched tone rewrite off */
   onRewrite?: () => void;
   /** close the sheet and hand the text back to the resident */
   onEdit: () => void;
+  /** a quiet third choice under the buttons (posts: "Post anyway — held for review"); never offered for blocked text */
+  anyway?: { label: string; onPress: () => void };
 }) {
   const { t } = useT();
   const insets = useSafeAreaInsets();
@@ -48,6 +50,11 @@ export function KindnessGuard({ safety, onRewrite, onEdit }: {
           <Pressable onPress={onEdit} accessibilityRole="button" style={({ pressed }) => [s.btn, s.ghost, pressed && { opacity: 0.85 }]}>
             <Txt w={800} style={{ fontSize: 14, color: C.ink }}>{t('guard.edit')}</Txt>
           </Pressable>
+          {anyway && safety?.level !== 'block' && (
+            <Pressable onPress={anyway.onPress} accessibilityRole="button" hitSlop={8} style={{ marginTop: 14 }}>
+              <Txt w={600} style={{ fontSize: 12.5, color: C.ink3, textDecorationLine: 'underline' }}>{anyway.label}</Txt>
+            </Pressable>
+          )}
         </View>
       </View>
     </Modal>

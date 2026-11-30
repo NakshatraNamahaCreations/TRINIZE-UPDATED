@@ -199,3 +199,53 @@ export function WeekBars({ week }: { week: { day: string; reported: number; reso
     </div>
   );
 }
+
+/** one fixed colour per tone, so a tone looks the same on every visit */
+const TONE_COLOR: Record<string, string> = {
+  Polite: '#3B6EF0', Friendly: '#F59E0B', Funny: '#12A36B', 'Short & Clear': '#8B5CF6', Crazy: '#EC4899', Professional: '#0EA5E9',
+};
+
+/** Message tone usage: a ring split by how often each tone was picked, the most used in the middle, a legend beside it. */
+export function ToneDonut({ tones }: { tones: { tone: string; n: number }[] }) {
+  const { show, hide, el } = useTip();
+  const total = tones.reduce((a, t) => a + t.n, 0);
+  if (!total) return <Empty icon={CheckCircle} title="No rewrites yet" body="When residents ask the assistant to rewrite a message, the tones they pick show here." />;
+  const R = 54, SW = 18, C = 2 * Math.PI * R;
+  // each slice starts where the ones before it end
+  const arcs = tones.map((t, i) => ({
+    ...t,
+    len: (t.n / total) * C,
+    from: (tones.slice(0, i).reduce((a, x) => a + x.n, 0) / total) * C,
+    pct: Math.round((t.n / total) * 100),
+    color: TONE_COLOR[t.tone] ?? '#94A3B8',
+  }));
+  const top = arcs[0]!;
+  return (
+    <div onPointerLeave={hide} style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
+      <svg viewBox="0 0 140 140" width="140" height="140" role="img" aria-label={`Message tone usage: ${arcs.map(a => `${a.tone} ${a.pct}%`).join(', ')}`}>
+        <circle cx="70" cy="70" r={R} fill="none" stroke="var(--line)" strokeWidth={SW} />
+        {arcs.map(a => (
+          <circle key={a.tone} cx="70" cy="70" r={R} fill="none" stroke={a.color} strokeWidth={SW}
+            // a 1.5px gap between slices so neighbouring tones stay apart
+            strokeDasharray={`${Math.max(0, a.len - (arcs.length > 1 ? 1.5 : 0))} ${C}`} strokeDashoffset={-a.from}
+            transform="rotate(-90 70 70)" style={{ cursor: 'pointer' }}
+            onPointerMove={show(`${a.tone} · ${a.n} rewrite${a.n === 1 ? '' : 's'} · ${a.pct}%`)} onPointerDown={show(`${a.tone} · ${a.n} · ${a.pct}%`)} />
+        ))}
+        <text x="70" y="68" textAnchor="middle" fontSize="20" fontWeight="800" fill="var(--ink)" className="num">{top.pct}%</text>
+        <text x="70" y="86" textAnchor="middle" fontSize="10" fill="var(--ink3)">{top.tone}</text>
+      </svg>
+      <ul style={{ listStyle: 'none', display: 'grid', gap: 7, flex: 1, minWidth: 150 }}>
+        {arcs.map(a => (
+          <li key={a.tone} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: 'var(--ink2)' }}>
+            <i style={{ width: 10, height: 10, borderRadius: 3, background: a.color, flex: '0 0 auto' }} />
+            <span style={{ flex: 1 }}>{a.tone}</span>
+            <b className="num" style={{ color: 'var(--ink)' }}>{a.pct}%</b>
+            <span className="num" style={{ color: 'var(--ink3)', width: 34, textAlign: 'right' }}>{a.n}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="foot num" style={{ flexBasis: '100%' }}>{total} rewrite{total === 1 ? '' : 's'} in the last 30 days · counts only — the messages themselves are never kept</div>
+      {el}
+    </div>
+  );
+}

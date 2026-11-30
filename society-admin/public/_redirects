@@ -1,1 +1,5 @@
+# sign-in only: the API answers at this console's own address, so its session cookie is first-party (QA S-01)
+/v1/auth/*  https://trinizeapi.nakshatranamahacreations.in/v1/auth/:splat  200
+
+# single-page app: every other route is served by index.html
 /*    /index.html   200

@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused, useRouter } from 'expo-router';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, Image, Keyboard, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance, type StyleProp, type ViewStyle } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AccessibilityInfo, Animated, Easing, Image, Keyboard, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance, type StyleProp, type ViewStyle } from 'react-native';
 import { AnnouncementCard } from '@/components/AnnouncementCard';
 import { GateHome } from '@/components/GateHome';
 import { ManagerHome } from '@/components/ManagerHome';
@@ -33,6 +33,55 @@ const GUIDELINES: { l: Key; ic: IconName; bg: string; fg: string }[] = [
 ];
 
 const APressable = Animated.createAnimatedComponent(Pressable);
+
+/** the phone's "reduce motion" accessibility setting */
+function useReduceMotion() {
+  const [still, setStill] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    AccessibilityInfo.isReduceMotionEnabled().then(v => { if (alive) setStill(v); }).catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setStill);
+    return () => { alive = false; sub.remove(); };
+  }, []);
+  return still;
+}
+
+/**
+ * A Community-moments cover that scrolls through the album's photos: they sit side by side in a strip that slides
+ * left one photo every few seconds. After the last photo the strip shows a copy of the first and quietly jumps back
+ * to the real first one, so the loop never runs backwards. Every photo stays mounted — nothing is swapped, so nothing
+ * flickers. Each card starts at its own moment (`delay`) so the row doesn't move all at once. Still while Home isn't
+ * showing or when the phone asks for reduced motion.
+ */
+function MomentCover({ uris, active, delay }: { uris: string[]; active: boolean; delay: number }) {
+  const [w, setW] = useState(0); // the cover's own width, measured — the card's border makes it a little under 148
+  const [x] = useState(() => new Animated.Value(0));
+  const still = useReduceMotion();
+  const play = active && !still && uris.length > 1 && w > 0;
+  useEffect(() => {
+    if (!play) return;
+    const run = { i: 0, timer: undefined as ReturnType<typeof setTimeout> | undefined, on: true };
+    const step = () => {
+      run.i += 1;
+      Animated.timing(x, { toValue: -run.i * w, duration: 650, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }).start(({ finished }) => {
+        if (!finished || !run.on) return;
+        // the copy of the first photo is showing: move to the real first one — they look the same, so no jump is seen
+        if (run.i === uris.length) { run.i = 0; x.setValue(0); }
+        run.timer = setTimeout(step, 3000);
+      });
+    };
+    run.timer = setTimeout(step, 2500 + delay);
+    return () => { run.on = false; clearTimeout(run.timer); x.stopAnimation(); x.setValue(0); };
+  }, [play, uris.length, w, delay, x]);
+  const strip = uris.length > 1 ? [...uris, uris[0]!] : uris;
+  return (
+    <View style={StyleSheet.absoluteFill} onLayout={e => setW(e.nativeEvent.layout.width)}>
+      <Animated.View style={{ flexDirection: 'row', width: (w || 148) * strip.length, height: '100%', transform: [{ translateX: x }] }}>
+        {strip.map((u, k) => <Image key={k} source={{ uri: u }} style={{ width: w || 148, height: '100%' }} resizeMode="cover" />)}
+      </Animated.View>
+    </View>
+  );
+}
 
 /** "Grow Together" hero art — a young sprout on a soft mound, its leaves swaying gently. */
 function Sprout() {
@@ -102,6 +151,9 @@ export default function Home() {
   const { t, tx } = useT();
   const { albums } = useAlbums();
   const scroll = useRef<ScrollViewInstance>(null);
+  // each Community-moments cover plays its album's photos: the cover first, then up to 6 in all
+  const covers = useMemo(() => new Map(albums.map(a => [a.id,
+    [...new Set([a.cover, ...a.photos.map(p => p.uri)].filter((u): u is string => !!u))].slice(0, 6)])), [albums]);
 
   // sign-in lands here while the code keyboard is still closing; as the window grows back the list
   // could be left part-way down with the greeting cut off — hold it at the top for the first moments
@@ -162,7 +214,7 @@ export default function Home() {
       <Sect title={t('home.impact')} />
       <View style={s.impact}>
         {impact.map(([focus, ic, n, l, bg, fg], i) => (
-          <Tile key={l} delay={120 + stagger(i, 70)} style={s.im} label={t(l)} onPress={() => router.push({ pathname: '/impact', params: { focus } })}>
+          <Tile key={l} delay={120 + stagger(i, 70)} style={s.im} label={t(l)} onPress={() => router.push({ pathname: '/activity', params: { kind: focus } })}>
             <IconTile name={ic} size={30} radius={15} bg={bg} fg={fg} />
             <CountUp value={n} style={{ fontSize: 16, marginTop: 4 }} />
             <Txt w={700} numberOfLines={2} style={{ fontSize: 12, color: C.ink2, textAlign: 'center' }}>{t(l)}</Txt>
@@ -228,7 +280,7 @@ export default function Home() {
               <View style={s.moment}>
                 {m.cover ? (
                   <View style={s.momentArt}>
-                    <Image source={{ uri: m.cover }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                    <MomentCover uris={covers.get(m.id) ?? [m.cover]} active={focused} delay={i * 900} />
                     <View />
                     <View style={s.momentCount}>
                       <Icon name="images-outline" size={11} color="#fff" />

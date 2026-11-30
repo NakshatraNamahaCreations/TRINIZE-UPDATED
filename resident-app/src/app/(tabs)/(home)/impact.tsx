@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { useUI } from '@/components/Overlay';
 import { Btn, Card, CountUp, FadeIn, Header, Icon, IconTile, Meta, Screen, Txt, type IconName } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
@@ -72,11 +72,12 @@ export default function Impact() {
             <Txt w={700} style={{ color: '#fff', fontSize: 13.5, lineHeight: 20 }}>{t('impact.hero', { society: SOCIETY.short })}</Txt>
             <View style={s.heroStats}>
               {stats.map(([k, ic, n, label]) => (
-                <View key={k} style={[s.heroStat, focus === k && s.heroStatOn]}>
+                <Pressable key={k} accessibilityRole="button" accessibilityLabel={t(label)} onPress={() => router.push({ pathname: '/activity', params: { kind: k } })}
+                  style={({ pressed }) => [s.heroStat, focus === k && s.heroStatOn, pressed && { opacity: 0.8 }]}>
                   <Icon name={ic} size={16} color="#fff" />
                   <CountUp value={n} style={{ fontSize: 18, color: '#fff' }} />
                   <Txt w={600} style={{ fontSize: 11, color: 'rgba(255,255,255,.92)', textAlign: 'center' }}>{t(label)}</Txt>
-                </View>
+                </Pressable>
               ))}
             </View>
           </LinearGradient>

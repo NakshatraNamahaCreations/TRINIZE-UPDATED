@@ -14,9 +14,13 @@ export type Visit = {
   proofUrl: string | null; keptAt: string | null; collectedAt: string | null; collectedBy: string | null; note: string; createdAt: string; unit: string | null;
   /** the visitor scanned a gate QR sticker and typed the entry themselves */
   selfCheckIn: boolean; ref: string | null;
+  /** a delivery still inside five minutes after it was let in — the managers and the delivery person have been alerted */
+  overdue?: boolean;
 };
 export type Summary = {
   entries_today: number; inside_now: number; waiting: number; parcels_at_gate: number; rejected_today: number; deliveries_today: number; expected: number;
+  /** deliveries inside more than five minutes (missing on a server not yet updated) */
+  overdue_deliveries?: number;
   byType: { type: string; n: number }[];
 };
 export type Guard = { id: string; name: string; phone: string; gate: string | null };

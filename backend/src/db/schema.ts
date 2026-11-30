@@ -56,6 +56,9 @@ export * from './schema14.js';
 export * from './schema15.js';
 export * from './schema16.js';
 export * from './schema17.js';
+export * from './schema18.js';
+export * from './schema19.js';
+export * from './schema20.js';
 
 /* ---------- people ---------- */
 export const units = pgTable('units', {
@@ -216,7 +219,8 @@ export const votes = pgTable('votes', {
 export const contacts = pgTable('contacts', {
   id: id(),
   associationId: assoc(),
-  group: text('group').$type<'committee' | 'emergency' | 'vendors'>().notNull(),
+  /** hospital, police, fire: nearby help the office lists for the app's Emergency screen; `role` holds the address or landmark */
+  group: text('group').$type<'committee' | 'emergency' | 'vendors' | 'hospital' | 'police' | 'fire'>().notNull(),
   name: text('name').notNull(),
   role: text('role').notNull(),
   phone: text('phone').notNull(),
@@ -265,6 +269,8 @@ export const issues = pgTable('issues', {
   /** rupees */
   costEstimate: integer('cost_estimate'),
   costActual: integer('cost_actual'),
+  /** the bill or quotation behind the estimate: an uploaded photo's path (/files/…) */
+  estimateFile: text('estimate_file'),
   approval: text('approval').$type<ApprovalState>().notNull().default('none'),
   approvalBy: uuid('approval_by').references(() => users.id, { onDelete: 'set null' }),
   /** a repair on a flat, above the society's owner limit, also waits for the flat's owner */

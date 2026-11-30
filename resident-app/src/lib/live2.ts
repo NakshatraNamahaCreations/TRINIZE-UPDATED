@@ -58,6 +58,12 @@ export const deletePost = (ref: string) => api('DELETE', `/v1/posts/${ref}`);
 export const createReply = async (ref: string, text: string) => toReply(await api<ApiReply>('POST', `/v1/posts/${ref}/replies`, { text }));
 export const deleteReply = (id: string) => api('DELETE', `/v1/replies/${id}`);
 export const setReaction = (ref: string, kind: string | null) => api('PUT', `/v1/posts/${ref}/reaction`, { kind });
+/** who reacted to a post (and with what) and who commented — flats only where people chose to show them */
+export type PostPeople = {
+  reactions: { kind: string; name: string; unit: string | null; you: boolean }[];
+  comments: { name: string; unit: string | null; you: boolean; count: number }[];
+};
+export const fetchPostPeople = (ref: string) => api<PostPeople>('GET', `/v1/posts/${ref}/people`);
 export const reportItem = (kind: 'post' | 'reply', id: string) => api('POST', '/v1/reports', { targetType: kind, targetId: kind === 'post' ? postIds.get(id) ?? id : id });
 
 export async function fetchBlocked(): Promise<string[]> {
@@ -123,10 +129,10 @@ export const saveSettings = (patch: { notif?: Partial<NotifPrefs>; privacy?: Par
 
 /* ---------- household ---------- */
 type ApiMember = { id: string; name: string; phone: string | null; role: 'Owner' | 'Tenant' | 'Family'; status: 'active' | 'pending'; you: boolean };
-const toMember = (m: ApiMember): Member => ({ id: m.id, name: m.name, rel: m.role === 'Owner' ? 'Owner' : m.role === 'Tenant' ? 'Tenant' : 'Other', phone: m.phone ? m.phone.slice(0, 5) + ' ' + m.phone.slice(5) : '', you: m.you, pending: m.status === 'pending' });
+const toMember = (m: ApiMember): Member => ({ id: m.id, name: m.name, rel: m.role === 'Owner' ? 'Owner' : m.role === 'Tenant' ? 'Tenant' : 'Family', phone: m.phone ?? '', you: m.you, pending: m.status === 'pending' });
 export const fetchFamily = async () => (await api<ApiMember[]>('GET', '/v1/family')).map(toMember);
 export const addMemberLive = async (m: Pick<Member, 'name' | 'rel' | 'phone'>) =>
-  toMember(await api<ApiMember>('POST', '/v1/family', { name: m.name, phone: m.phone.replace(/\D/g, ''), role: m.rel === 'Tenant' ? 'Tenant' : 'Family' }));
+  toMember(await api<ApiMember>('POST', '/v1/family', { name: m.name, phone: (m.phone.trim().startsWith('+') ? '+' : '') + m.phone.replace(/\D/g, ''), role: m.rel === 'Tenant' ? 'Tenant' : 'Family' }));
 export const removeMemberLive = (id: string) => api('DELETE', `/v1/family/${id}`);
 
 /* ---------- event ideas ---------- */
@@ -146,11 +152,25 @@ export async function fetchDirectory() {
 
 /* ---------- composer & account ---------- */
 export const rewriteLive = async (text: string, tone: Tone) => (await api<{ text: string }>('POST', '/v1/assistant/rewrite', { text, tone })).text;
+/** the rewrite options the society offers: tone rewrite on or off, and which tones (the admin switches them in AI controls) */
+export const fetchAiSettings = () => api<{ toneRewrite: boolean; tones: Partial<Record<Tone, boolean>> }>('GET', '/v1/assistant/settings');
+/** a resident's 👍/👎 on one of the assistant's answers */
+export const rateAnswerLive = (b: { question: string; answer: string; source?: string | null; rating: 'up' | 'down' }) => api('POST', '/v1/answer-feedback', b);
 export const exportLive = () => api<Record<string, unknown>>('GET', '/v1/me/export');
 export const deleteAccountLive = () => api('DELETE', '/v1/me');
 export const isMe = (id: string) => id === myId;
 
-export type Impact = { days: number; streak: number; best: number; last14: boolean[]; chats: number; recentQuestions: string[] };
+export type Impact = { days: number; streak: number; best: number; last14: boolean[]; chats: number; recentQuestions: string[]; total?: number; since?: string | null };
+
+/* ---------- everything behind one impact number, from the first day ---------- */
+export type HistoryPage<T> = { total: number; more: boolean; items: T[] };
+export type SentNote = { id: string; text: string; to: string; category: string; createdAt: string };
+export type AskedQuestion = { id: string; text: string; createdAt: string };
+export type ActiveDays = { today: string; since: string | null; total: number; streak: number; best: number; days: string[] };
+const older = (before?: string) => (before ? `?before=${encodeURIComponent(before)}` : '');
+export const fetchSentNotes = (before?: string) => api<HistoryPage<SentNote>>('GET', '/v1/me/history/gratitudes' + older(before));
+export const fetchAskedQuestions = (before?: string) => api<HistoryPage<AskedQuestion>>('GET', '/v1/me/history/chats' + older(before));
+export const fetchActiveDays = () => api<ActiveDays>('GET', '/v1/me/history/days');
 
 /** one part of the community sync failing leaves that part as it was, instead of failing all of them (QA A-01) */
 const soft = <T,>(name: string, p: Promise<T>): Promise<T | undefined> =>
@@ -159,11 +179,12 @@ const soft = <T,>(name: string, p: Promise<T>): Promise<T | undefined> =>
 /** The community side, in one go — joins fetchAll() from live.ts on every sync. Each part is kept separate: undefined = didn't load. */
 export async function fetchCommunity() {
   await fetchMe(); // first: "mine" checks across the screens compare against ME
-  const [discussions, gratitudes, notifs, settings, family, suggestions, directory, blocked, impact] = await Promise.all([
+  const [discussions, gratitudes, notifs, settings, family, suggestions, directory, blocked, impact, ai] = await Promise.all([
     soft('posts', fetchPosts()), soft('gratitudes', fetchGratitudes()), soft('notifications', fetchNotifs()), soft('settings', fetchSettings()),
     soft('family', fetchFamily()), soft('suggestions', fetchSuggestions()), soft('directory', fetchDirectory()), soft('blocked', fetchBlocked()),
     // asking also marks today as a day the app was opened
     api<Impact>('POST', '/v1/me/impact').catch(() => null),
+    soft('ai settings', fetchAiSettings()),
   ]);
-  return { discussions, gratitudes, notifs, settings, family, suggestions, directory, blocked, impact, who: { me: { ...ME }, society: { ...SOCIETY } } };
+  return { discussions, gratitudes, notifs, settings, family, suggestions, directory, blocked, impact, ai, who: { me: { ...ME }, society: { ...SOCIETY } } };
 }

@@ -4,6 +4,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
 import { associations, DELIVERY_TYPES, gateStickers, unitMembers, units, visits, watchlist } from '../db/schema.js';
+import { deliveryOverdue } from '../lib/overstay.js';
 import { expireSelfCheckins, SELF_CHECKIN_TTL_MS, selfCheckinExpiresAt, selfCheckinLapsed } from '../lib/checkin-expiry.js';
 import { checkinPage } from '../lib/checkin-page.js';
 import { notify } from '../lib/community.js';
@@ -56,6 +57,8 @@ export const checkinRoutes = ({ db }: Deps): FastifyPluginAsync => async app => 
     // how long the flat still has to answer — as a duration, so a phone with the wrong time still counts down correctly
     expiresInMs: v.status === 'Pending' ? Math.max(0, selfCheckinExpiresAt(v).getTime() - Date.now()) : null, name: v.name, visitorType: v.visitorType, unit, society, gate: v.gate, people: v.people, vehicle: v.vehicle,
     createdAt: v.createdAt, decidedAt: v.decidedAt, enteredAt: v.enteredAt,
+    // a delivery is expected back at the gate within five minutes: the page keeps listening, and asks them to come back after that
+    delivery: v.kind === 'delivery', overdue: deliveryOverdue(v),
   });
 
   /** a ticket is for the visit it was made for: it stops answering a day later */

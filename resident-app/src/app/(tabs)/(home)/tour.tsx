@@ -7,6 +7,9 @@ import { ME, SOCIETY, type TryKey } from '@/store/data';
 import { TRY_TOTAL, useStore } from '@/store/store';
 import { C } from '@/theme';
 
+/** the resident's own initials for the avatar: "Karthik Iyer" → "KI" */
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('') || '?';
+
 /** title/sub live in the dictionaries as tour.<key>.t / tour.<key>.s */
 const STEPS: TryKey[] = ['ask', 'issue', 'guard', 'tone', 'rsvp', 'vote', 'gratitude'];
 
@@ -33,10 +36,10 @@ export default function Tour() {
   return (
     <Screen header={<Header title={t('tour.title')} back="/profile" />}>
       <Card style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-        <View style={s.av}><Txt w={800} style={{ color: C.ai }}>AI</Txt></View>
+        <View style={s.av}><Txt w={800} style={{ color: C.ai }}>{initials(ME.name)}</Txt></View>
         <View style={{ flex: 1 }}>
           <Txt w={700}>{t('tour.you', { name: ME.name })}</Txt>
-          <Meta>{t('role.Owner')} · {ME.flat} · {SOCIETY.name}</Meta>
+          <Meta>{t(`role.${ME.role}` as Key)} · {ME.flat} · {SOCIETY.name}</Meta>
         </View>
       </Card>
       <View style={{ paddingHorizontal: 16, paddingTop: 6 }}>

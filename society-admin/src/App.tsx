@@ -26,6 +26,7 @@ import { Owners } from './pages/Owners';
 import { UsersUnits } from './pages/UsersUnits';
 import { Communication } from './pages/Communication';
 import { Community } from './pages/Community';
+import { Feedback } from './pages/Feedback';
 import { Gate } from './pages/Gate';
 import { Maintenance } from './pages/Maintenance';
 import { Gallery } from './pages/Gallery';
@@ -99,6 +100,7 @@ export default function App() {
                   <Route path="directory" element={<Directory />} />
                   <Route path="team" element={<Team />} />
                   <Route path="ai" element={<AIControls />} />
+                  <Route path="feedback" element={<Feedback />} />
                   <Route path="ai-usage" element={<AiUsage />} />
                   <Route path="audit" element={<AuditLog />} />
                   <Route path="support" element={<Support />} />

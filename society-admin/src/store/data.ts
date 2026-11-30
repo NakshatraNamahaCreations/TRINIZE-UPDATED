@@ -1,6 +1,6 @@
 /* Demo records for Prestige Lakeside Habitat — all names, numbers and messages are fictional. */
 
-export type Tone = 'Polite' | 'Friendly' | 'Funny' | 'Short & Clear';
+export type Tone = 'Polite' | 'Friendly' | 'Funny' | 'Short & Clear' | 'Crazy' | 'Professional';
 export type Priority = 'Low' | 'Medium' | 'High' | 'Emergency';
 export type IssueStatus = 'Submitted' | 'Acknowledged' | 'Assigned' | 'In Progress' | 'On Hold' | 'Resolved' | 'Closed';
 export type ModAction = 'Allowed' | 'Warned author' | 'Rewrite suggested' | 'Hidden';
@@ -37,7 +37,7 @@ export const DEMO_RESIDENT = 'Ananya Iyer';
 export const initialState = () => ({
   ai: {
     qna: true, issueCreate: true, toneRewrite: true, summaries: true,
-    tones: { Polite: true, Friendly: true, Funny: true, 'Short & Clear': true } as Record<Tone, boolean>,
+    tones: { Polite: true, Friendly: true, Funny: true, 'Short & Clear': true, Crazy: true, Professional: true } as Record<Tone, boolean>,
     threshold: 'Standard' as 'Lenient' | 'Standard' | 'Strict',
     autoHold: 'Medium & above' as 'Medium & above' | 'High severity',
     docs: [

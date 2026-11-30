@@ -4,7 +4,7 @@ import { LIVE } from '@/lib/api';
 import { StyleSheet, View } from 'react-native';
 import { NavRow } from '@/components/Settings';
 import { Btn, Card, Header, Meta, Screen, Sect, Txt } from '@/components/ui';
-import { LANGS, useT } from '@/i18n';
+import { LANGS, useT, type Key } from '@/i18n';
 import { confirm } from '@/lib/confirm';
 import { dues, rupees } from '@/lib/dues';
 import { DEMO } from '@/lib/flags';
@@ -13,6 +13,10 @@ import { formatPhone, useAuth } from '@/store/auth';
 import { ME, SOCIETY } from '@/store/data';
 import { TRY_TOTAL, useStore } from '@/store/store';
 import { C } from '@/theme';
+import { showPhone } from '@/lib/phone';
+
+/** the resident's own initials for the avatar: "Karthik Iyer" → "KI" */
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]!.toUpperCase()).join('') || '?';
 
 export default function Profile() {
   const router = useRouter();
@@ -29,10 +33,10 @@ export default function Profile() {
   return (
     <Screen header={<Header title={t('profile.title')} />}>
       <Card style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-        <View style={s.av}><Txt w={800} style={{ color: C.ai, fontSize: 18 }}>AI</Txt></View>
+        <View style={s.av}><Txt w={800} style={{ color: C.ai, fontSize: 18 }}>{initials(ME.name)}</Txt></View>
         <View style={{ flex: 1 }}>
           <Txt w={700} style={{ fontSize: 15 }}>{ME.name}</Txt>
-          <Meta>{t('role.Owner')} · {ME.flat}{'\n'}{SOCIETY.name}, {SOCIETY.city}{phone ? '\n+91 ' + formatPhone(phone) : ''}</Meta>
+          <Meta>{t(`role.${ME.role}` as Key)} · {ME.flat}{'\n'}{SOCIETY.name}, {SOCIETY.city}{phone ? '\n' + showPhone(phone) : ''}</Meta>
         </View>
       </Card>
 
@@ -46,7 +50,7 @@ export default function Profile() {
       <Sect title={t('profile.prefs')} />
       <Card delay={120} style={{ paddingVertical: 4 }}>
         <NavRow icon="wallet-outline" title={t('dues.title')} sub={owed === null ? undefined : owed ? t('dues.home.due', { amount: rupees(owed) }) : t('dues.home.clear')} onPress={() => router.push('/dues')} />
-        {LIVE && <NavRow icon="business-outline" title={t('own.title')} sub={t('own.entry.s')} onPress={() => router.push('/owner')} />}
+        {LIVE && ME.role === 'Owner' && <NavRow icon="business-outline" title={t('own.title')} sub={t('own.entry.s')} onPress={() => router.push('/owner')} />}
         {LIVE && <NavRow icon="clipboard-outline" title={t('ins.mine')} sub={t('ins.mine.s')} onPress={() => router.push('/inspections')} />}
         <NavRow icon="chatbubbles-outline" title={t('profile.messages')} sub={t('profile.messages.s')} onPress={() => router.push('/messages')} />
         <NavRow icon="globe-outline" title={t('profile.lang')} sub={LANGS.find(l => l.code === lang)?.native} onPress={() => router.push('/profile/language')} />

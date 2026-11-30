@@ -1,4 +1,5 @@
 import type { Config } from '../config.js';
+import { showPhone, smsNumber } from './phone.js';
 
 /** Where one-time codes go. Swapped by SMS_PROVIDER; the rest of the API never knows which. */
 export interface SmsProvider {
@@ -8,7 +9,7 @@ export interface SmsProvider {
 /** development: the code is printed in the server log */
 class ConsoleSms implements SmsProvider {
   async sendOtp(phone: string, code: string) {
-    console.log(`[sms] OTP for +91 ${phone}: ${code}`);
+    console.log(`[sms] OTP for ${showPhone(phone)}: ${code}`);
   }
 }
 
@@ -31,7 +32,7 @@ class Msg91Sms implements SmsProvider {
   constructor(private authKey: string, private templateId: string) {}
   async sendOtp(phone: string, code: string) {
     const res = await fetch('https://control.msg91.com/api/v5/otp?' + new URLSearchParams({
-      template_id: this.templateId, mobile: '91' + phone, otp: code,
+      template_id: this.templateId, mobile: smsNumber(phone), otp: code,
     }), { method: 'POST', headers: { authkey: this.authKey, 'content-type': 'application/json' } });
     if (!res.ok) throw new Error(`MSG91 responded ${res.status}`);
   }

@@ -83,7 +83,7 @@ export async function loadIssue(db: DB | Tx, associationId: string, number: numb
     status: issues.status, via: issues.via, slaDueAt: issues.slaDueAt, rating: issues.rating, createdAt: issues.createdAt, reporterId: issues.reporterId,
     reporter: users.name, unit: units.code, vendor: vendors.name, vendorId: issues.vendorId,
     scope: issues.scope, asset: issues.asset, vendorState: issues.vendorState, scheduledAt: issues.scheduledAt, dueAt: issues.dueAt,
-    costEstimate: issues.costEstimate, costActual: issues.costActual, approval: issues.approval, ownerApproval: issues.ownerApproval, accessNote: issues.accessNote, escalatedAt: issues.escalatedAt,
+    costEstimate: issues.costEstimate, costActual: issues.costActual, estimateFile: issues.estimateFile, approval: issues.approval, ownerApproval: issues.ownerApproval, accessNote: issues.accessNote, escalatedAt: issues.escalatedAt,
   }).from(issues)
     .leftJoin(users, eq(users.id, issues.reporterId)).leftJoin(units, eq(units.id, issues.unitId)).leftJoin(vendors, eq(vendors.id, issues.vendorId))
     .where(and(eq(issues.associationId, associationId), eq(issues.number, number)));
@@ -97,8 +97,10 @@ export async function loadIssue(db: DB | Tx, associationId: string, number: numb
       .where(eq(issueNotes.issueId, i.id)).orderBy(asc(issueNotes.createdAt))
     : undefined;
   // money and entry instructions are the office's and the vendor's business — residents get the rest
-  const { id: _id, reporterId, costEstimate, costActual, accessNote, escalatedAt, ...shared } = i;
-  const rest = opts.internal ? { ...shared, costEstimate, costActual, accessNote, escalated: !!escalatedAt } : shared;
+  const { id: _id, reporterId, costEstimate, costActual, estimateFile, accessNote, escalatedAt, ...shared } = i;
+  // a repair inside the flat waits for the flat's yes: the resident sees that estimate and its bill, nothing else about money
+  const forResident = i.ownerApproval !== 'none' ? { estimate: { amount: costEstimate, file: estimateFile, state: i.ownerApproval } } : {};
+  const rest = opts.internal ? { ...shared, costEstimate, costActual, estimateFile, accessNote, escalated: !!escalatedAt } : { ...shared, ...forResident };
   return {
     id: i.id, ref: ref(i.number), ...rest,
     mine: opts.viewerId ? reporterId === opts.viewerId : undefined,

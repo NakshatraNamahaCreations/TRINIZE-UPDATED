@@ -118,9 +118,9 @@ describe('owner portal', () => {
     expect((await O('POST', `/requests/${issue.ref}/comment`, { text: 'Tenant is home after 6 pm.' })).status).toBe(201);
     const notes = (await A('GET', `/issues/${issue.ref}`)).body.internalNotes.map((n: { text: string }) => n.text);
     expect(notes).toEqual(['Owner approved the estimate of ₹12,000 — Please use branded tiles', 'Owner: Tenant is home after 6 pm.']);
-    // a small repair doesn't trouble the owner
+    // every estimate on the flat waits for its yes, however small
     await A('PUT', `/issues/${issue.ref}/estimate`, { amount: 900 });
-    expect((await O('GET', `/requests/${issue.ref}`)).body.ownerApproval).toBe('none');
+    expect((await O('GET', `/requests/${issue.ref}`)).body.ownerApproval).toBe('pending');
   });
 
   it('the office decides what owners see', async () => {

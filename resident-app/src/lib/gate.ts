@@ -20,6 +20,8 @@ export type Visit = {
   unit: string | null; unitLabel: string | null;
   /** the visitor scanned the gate's QR sticker and typed this themselves; `ref` is the code their phone shows */
   selfCheckIn?: boolean; ref?: string | null;
+  /** a delivery still inside five minutes after it was let in — the managers and the delivery person have been alerted */
+  overdue?: boolean;
   /** the resident's copies only */
   passCode?: string | null; collectCode?: string | null;
   /** set by the gate when the number is on the block list */

@@ -20,7 +20,7 @@ const PAGE: Record<string, string> = {
   '/assistant': 'assistant', '/issues': 'issues', '/maintenance': 'maintenance', '/inspections': 'inspections', '/visits': 'issues',
   '/gate': 'gate', '/accounts': 'accounts', '/owners': 'owners', '/moderation': 'moderation', '/community': 'moderation',
   '/communication': 'communication', '/announcements': 'announcements', '/events-polls': 'events', '/gallery': 'gallery',
-  '/residents': 'users', '/flats': 'users', '/users': 'users', '/directory': 'directory', '/ai': 'ai', '/ai-usage': 'ai', '/audit': 'audit',
+  '/residents': 'users', '/flats': 'users', '/users': 'users', '/directory': 'directory', '/ai': 'ai', '/feedback': 'ai', '/ai-usage': 'ai', '/audit': 'audit',
 };
 const sectionOf = (path: string) => Object.entries(PAGE).find(([to]) => path.startsWith(to))?.[1];
 

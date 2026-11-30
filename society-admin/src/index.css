@@ -510,6 +510,11 @@ table.a-tbl th.sl,table.a-tbl td.sl{width:62px;color:var(--ink3);white-space:now
 .form-grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));align-items:end}
 .form-grid .full{grid-column:1 / -1}
 .form-grid select.a-in{width:100%}
+/* a field never pushes into the next column (a long option made the select wider than its cell); the label sits above its box */
+.form-grid>*{min-width:0}
+.form-grid>label{display:flex;flex-direction:column;gap:4px}
+/* text boxes, dropdowns and date pickers the same height, so a row of fields and their labels line up */
+.form-grid input.a-in:not([type=checkbox]):not([type=radio]),.form-grid select.a-in{height:36px}
 .count{font-size:11px;color:var(--ink3);font-weight:500;text-align:right}
 .preview{border:1px solid var(--line);border-radius:var(--r-sm);padding:12px 14px;background:var(--panel2);margin:10px 0}
 .preview .lbl{margin-bottom:8px}
@@ -527,6 +532,9 @@ table.a-tbl th.sl,table.a-tbl td.sl{width:62px;color:var(--ink3);white-space:now
 .snap b{display:block;font-size:20px;font-weight:800;letter-spacing:-.03em;line-height:1.2}
 .snap span{font-size:11.5px;color:var(--ink2)}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+/* a row of panels that all grow to the tallest one, so a short panel leaves no blank gap under it */
+.grid2.even,.grid3.even{align-items:stretch}
+.grid2.even>.panel,.grid3.even>.panel{display:flex;flex-direction:column}
 @media(max-width:1100px){.grid3{grid-template-columns:1fr}}
 @media(max-width:640px){
   .kv{grid-template-columns:1fr}

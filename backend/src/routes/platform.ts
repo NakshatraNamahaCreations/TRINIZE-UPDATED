@@ -3,7 +3,8 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
 import { associations, opsActivity, refreshTokens, staffRoles, subscriptions, supportTickets, ticketReplies, users } from '../db/schema.js';
-import { staffOf, userIdFrom } from '../lib/auth.js';
+import { sessionIdOf, staffOf, userIdFrom } from '../lib/auth.js';
+import { endAllSignIns } from '../lib/sessions.js';
 import { hashPassword, verifyPassword } from '../lib/crypto.js';
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js';
 import { MODULES } from '../lib/ops.js';
@@ -128,6 +129,7 @@ export const platformRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
     const target = (await operators()).find(o => o.id === id);
     if (!target) throw notFound('That super admin');
     await db.update(users).set({ passwordHash: await hashPassword(password), totpEnabled: false, totpSecret: null }).where(eq(users.id, id));
+    await endAllSignIns(db, id, 'password_reset'); // whoever was signed in as them is signed out
     await db.update(refreshTokens).set({ revokedAt: new Date() }).where(and(eq(refreshTokens.userId, id), isNull(refreshTokens.revokedAt)));
     await log(op.name, `reset the password of ${target.name}`);
     return { ok: true };
@@ -153,6 +155,8 @@ export const platformRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
     if (!u?.passwordHash || !(await verifyPassword(b.current, u.passwordHash))) throw forbidden('Your current password isn’t right.');
     if (b.current === b.next) throw badRequest('same_password', 'Choose a password different from the current one.');
     await db.update(users).set({ passwordHash: await hashPassword(b.next) }).where(eq(users.id, userId));
+    // every other sign-in ends; this console stays signed in
+    await endAllSignIns(db, userId, 'password_changed', await sessionIdOf(req, config.JWT_SECRET));
     return { ok: true };
   });
 

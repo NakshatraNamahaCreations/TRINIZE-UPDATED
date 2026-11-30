@@ -280,8 +280,9 @@ export const checkinPage = (nonce: string) => `<!doctype html>
   };
   var CLOSED = ['done', '•', 'This visit is closed', 'Scan the QR code again for a new visit.'];
   var LIVE = { Pending: 1, Approved: 1 };
+  var OVERDUE = ['no', '⏱', 'Please return to the gate', 'You were let in more than 5 minutes ago. Please finish your delivery and check out at the gate — security and the society office have been told.'];
   function draw(v) {
-    var w = VIEW[v.status] || CLOSED;
+    var w = v.status === 'Inside' && v.overdue ? OVERDUE : VIEW[v.status] || CLOSED;
     $('state').className = 'state ' + w[0];
     $('mark').textContent = w[1]; $('mark').className = 'mark' + (v.status === 'Pending' ? ' pulse' : '');
     $('title').textContent = w[2]; $('text').textContent = w[3];
@@ -306,7 +307,8 @@ export const checkinPage = (nonce: string) => `<!doctype html>
       if (!s && !asked) { asked = true; api('GET', '/v1/checkin-status/' + ticket).then(track).catch(function () { /* the poll comes round */ }); }
     };
     tick(); clockTimer = setInterval(tick, 1000);
-    return v.status in LIVE;
+    // a delivery inside is still listening: past five minutes the page asks them to come back to the gate
+    return v.status in LIVE || (v.status === 'Inside' && !!v.delivery && !v.overdue);
   }
   /* The answer arrives over a WebSocket the moment it is given. Asking again on a timer stays as the net
      under it: quick while there is no connection (old browser, blocked network), slow once there is. */

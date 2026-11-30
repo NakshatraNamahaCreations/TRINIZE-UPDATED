@@ -1,5 +1,5 @@
 import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
 import { otpCodes, refreshTokens, staffRoles, unitMembers, units, users, vendors } from '../db/schema.js';
@@ -7,9 +7,12 @@ import { jwtVerify, SignJWT } from 'jose';
 import { blockedError, isBlocked, issueSession, rotateRefresh, userIdFrom } from '../lib/auth.js';
 import { newSecret, otpauthUrl, verifyCode } from '../lib/totp.js';
 import { hashOtp, safeEqual, sha256, sixDigits, verifyPassword } from '../lib/crypto.js';
-import { badRequest, HttpError, notFound, parse, unauthorized } from '../lib/http.js';
+import { badRequest, forbidden, HttpError, notFound, parse, unauthorized } from '../lib/http.js';
+import { clearSessionCookie, consoleOf, cookieName, endStaffSessionByToken, IDLE_MINUTES, readCookie, refreshStaffSession, setSessionCookie, startStaffSession, type Scope } from '../lib/sessions.js';
+import { PhoneAny } from '../lib/phone.js';
 
-const Phone = z.string().regex(/^[6-9]\d{9}$/, 'Mobile numbers have 10 digits and start with 6, 7, 8 or 9');
+/** Indian (10 digits) or international (+country code) — see lib/phone.ts */
+const Phone = PhoneAny;
 const OTP_TTL_S = 300;
 const RESEND_S = 30;
 const MAX_PER_HOUR = 5;
@@ -17,6 +20,34 @@ const MAX_ATTEMPTS = 5;
 
 export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => async app => {
   const key = new TextEncoder().encode(config.JWT_SECRET);
+
+  /* ---------- the consoles' cookie sessions (lib/sessions.ts) ---------- */
+  // Secure everywhere but a developer's own machine over plain http
+  const secure = config.NODE_ENV !== 'test' && !/^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(config.PUBLIC_URL);
+  const origins = config.CORS_ORIGINS.split(',').map(o => o.trim()).filter(Boolean);
+  // CSRF: a cookie request must come from a listed console (or carry no Origin at all — not a browser)
+  const originOk = (req: FastifyRequest) => { const o = req.headers.origin; return !o || origins.includes(o); };
+  const rolesOf = (userId: string) => db.select({ role: staffRoles.role, associationId: staffRoles.associationId, title: staffRoles.title }).from(staffRoles).where(eq(staffRoles.userId, userId));
+  type Roles = Awaited<ReturnType<typeof rolesOf>>;
+  /** a session is only started for the console that the account can use */
+  const fits = (scope: Scope, roles: Roles) => (scope === 'ops' ? roles.some(r => r.role === 'operator') : roles.some(r => r.associationId));
+  const NOT_FIT: Record<Scope, string> = {
+    ops: 'That login isn’t a Trinize operator account. Society admins sign in at the society console.',
+    admin: 'This account doesn’t manage a society. Operators sign in to the Operator console.',
+  };
+  const consoleSession = async (reply: FastifyReply, scope: Scope, user: { id: string; name: string; email: string | null }, roles: Roles) => {
+    const s = await startStaffSession(db, config.JWT_SECRET, user.id, scope);
+    setSessionCookie(reply, scope, s.token, secure);
+    // no refresh token in the body: it is in the HttpOnly cookie, out of reach of the page
+    return { accessToken: s.accessToken, expiresIn: s.expiresIn, idleMinutes: IDLE_MINUTES, user: { id: user.id, name: user.name, email: user.email }, roles };
+  };
+  /** which way this console request signs in; refuses the old way once STAFF_LEGACY_TOKENS=off */
+  const modeOf = (req: FastifyRequest): Scope | null => {
+    const scope = consoleOf(req);
+    if (scope && !originOk(req)) throw forbidden('This request didn’t come from a Trinize console.');
+    if (!scope && config.STAFF_LEGACY_TOKENS === 'off') throw badRequest('console_update', 'Reload the page — signing in needs the latest version of the console.');
+    return scope;
+  };
 
   /**
    * A number may sign in to the app only while it belongs somewhere: a verified home, a guard's post,
@@ -76,46 +107,87 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
     return { ...(await issueSession(db, config.JWT_SECRET, user.id)), user };
   });
 
-  app.post('/refresh', async req => {
+  app.post('/refresh', async (req, reply) => {
+    const scope = consoleOf(req);
+    if (scope && !(req.body as { refreshToken?: unknown } | undefined)?.refreshToken) {
+      // a console: the session token comes from its HttpOnly cookie
+      if (!originOk(req)) throw forbidden('This request didn’t come from a Trinize console.');
+      const token = readCookie(req, cookieName(scope));
+      if (!token) throw new HttpError(401, 'no_session', 'Not signed in.');
+      try {
+        const r = await refreshStaffSession(db, config.JWT_SECRET, token, scope);
+        if (r.token) setSessionCookie(reply, scope, r.token, secure);
+        const [user] = await db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(and(eq(users.id, r.userId), isNull(users.deletedAt)));
+        const roles = await rolesOf(r.userId);
+        // removed from the team, or the account closed, since signing in
+        if (!user || !fits(scope, roles)) throw new HttpError(401, 'session_ended', 'Your access has changed. Sign in again.');
+        return { accessToken: r.accessToken, expiresIn: r.expiresIn, idleMinutes: IDLE_MINUTES, user, roles };
+      } catch (e) {
+        if (e instanceof HttpError && e.status === 401) clearSessionCookie(reply, scope, secure);
+        throw e;
+      }
+    }
+    // the phone app: the refresh token is in the body, as before
     const { refreshToken } = parse(z.object({ refreshToken: z.string().min(20) }), req.body);
     return rotateRefresh(db, config.JWT_SECRET, refreshToken);
   });
 
   /** Sign out this device. Idempotent. */
   app.post('/logout', async (req, reply) => {
+    const scope = consoleOf(req);
+    if (scope && !(req.body as { refreshToken?: unknown } | undefined)?.refreshToken) {
+      if (!originOk(req)) throw forbidden('This request didn’t come from a Trinize console.');
+      const token = readCookie(req, cookieName(scope));
+      if (token) await endStaffSessionByToken(db, token);
+      clearSessionCookie(reply, scope, secure); // always, so the browser drops it even if the server had already ended it
+      return reply.status(204).send();
+    }
     const { refreshToken } = parse(z.object({ refreshToken: z.string().min(20) }), req.body);
     await db.update(refreshTokens).set({ revokedAt: new Date() }).where(and(eq(refreshTokens.tokenHash, sha256(refreshToken)), isNull(refreshTokens.revokedAt)));
     return reply.status(204).send();
   });
 
-  /** Society Admin / Owner Portal sign-in. (2FA is planned for launch hardening.) */
-  app.post('/staff/login', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async req => {
+  /**
+   * Society Admin / Operator console sign-in. A console sends `x-trinize-console: admin | ops` and gets its session as an
+   * HttpOnly cookie; without the header (until STAFF_LEGACY_TOKENS=off) the tokens come back in the body as before.
+   */
+  app.post('/staff/login', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const scope = modeOf(req);
     const { email, password } = parse(z.object({ email: z.email(), password: z.string().min(1) }), req.body);
     const [user] = await db.select().from(users).where(and(eq(users.email, email.toLowerCase()), isNull(users.deletedAt)));
     if (!user || !(await verifyPassword(password, user.passwordHash))) throw unauthorized('Email or password is incorrect.');
-    const roles = await db.select({ role: staffRoles.role, associationId: staffRoles.associationId, title: staffRoles.title }).from(staffRoles).where(eq(staffRoles.userId, user.id));
+    const roles = await rolesOf(user.id);
     if (!roles.length) throw unauthorized('Email or password is incorrect.');
+    if (scope && !fits(scope, roles)) throw new HttpError(403, 'wrong_console', NOT_FIT[scope]);
     if (user.totpEnabled) {
       // password was right; a short-lived ticket lets them finish with the authenticator code
-      const mfaToken = await new SignJWT({ mfa: true }).setProtectedHeader({ alg: 'HS256' }).setSubject(user.id).setIssuer('trinize-mfa').setExpirationTime('5m').sign(key);
+      const mfaToken = await new SignJWT({ mfa: true, ...(scope ? { scp: scope } : {}) }).setProtectedHeader({ alg: 'HS256' }).setSubject(user.id).setIssuer('trinize-mfa').setExpirationTime('5m').sign(key);
       return { mfaRequired: true, mfaToken };
     }
+    if (scope) return consoleSession(reply, scope, user, roles);
     return { ...(await issueSession(db, config.JWT_SECRET, user.id)), user: { id: user.id, name: user.name, email: user.email }, roles };
   });
 
   /** second step: the 6-digit code from the authenticator app */
-  app.post('/staff/mfa', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async req => {
+  app.post('/staff/mfa', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const scope = modeOf(req);
     const { mfaToken, code } = parse(z.object({ mfaToken: z.string().min(20), code: z.string().regex(/^\d{6}$/) }), req.body);
     let userId: string;
     try {
       const { payload } = await jwtVerify(mfaToken, key, { issuer: 'trinize-mfa' });
       userId = payload.sub!;
+      // finished in the console it was started in
+      if ((payload.scp ?? null) !== scope) throw new Error('console changed');
     } catch {
       throw unauthorized('That sign-in attempt expired. Start again.');
     }
     const [user] = await db.select().from(users).where(and(eq(users.id, userId), isNull(users.deletedAt)));
     if (!user?.totpSecret || !user.totpEnabled || !verifyCode(user.totpSecret, code)) throw unauthorized('That code isn’t right.');
-    const roles = await db.select({ role: staffRoles.role, associationId: staffRoles.associationId, title: staffRoles.title }).from(staffRoles).where(eq(staffRoles.userId, user.id));
+    const roles = await rolesOf(user.id);
+    if (scope) {
+      if (!fits(scope, roles)) throw new HttpError(403, 'wrong_console', NOT_FIT[scope]);
+      return consoleSession(reply, scope, user, roles);
+    }
     return { ...(await issueSession(db, config.JWT_SECRET, user.id)), user: { id: user.id, name: user.name, email: user.email }, roles };
   });
 

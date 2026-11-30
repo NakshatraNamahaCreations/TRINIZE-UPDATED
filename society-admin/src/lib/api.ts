@@ -2,11 +2,17 @@
  * Client for the Trinize API (backend/). Set VITE_API_URL to use it, e.g. in society-admin/.env.local:
  *   VITE_API_URL=http://localhost:4000
  * Left empty, the console runs on its built-in demo data, as before.
+ *
+ * Signing in (QA S-01): nothing is kept in browser storage.
+ *   - /v1/auth/* goes to this console's own address (Netlify forwards it to the API — public/_redirects; in development
+ *     the Vite proxy does), so the session can be an HttpOnly cookie the page itself can never read
+ *   - the access token lives only in this page's memory; after a reload, /v1/auth/refresh gets a new one from the cookie
+ *   - everything else goes straight to the API with that access token
  */
 export const API_URL = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/+$/, '');
 export const LIVE = API_URL !== '';
-
-export type Tokens = { access: string; refresh: string };
+/** which console this is: the server keeps its sessions apart from the Operator console's */
+const CONSOLE = 'admin';
 
 /** An error the server explained: `code` is stable, `message` is ready to show. */
 export class ApiError extends Error {
@@ -19,47 +25,63 @@ export class ApiError extends Error {
   }
 }
 
-let tokens: Tokens | null = null;
-let onTokens: (t: Tokens | null) => void = () => {};
-let refreshing: Promise<boolean> | null = null;
+export type SessionInfo = { accessToken: string; idleMinutes?: number; user: { id: string; name: string; email: string }; roles: { role: string; associationId: string | null; title: string | null }[] };
 
-/** The auth provider owns storage; it hands the client its tokens and hears about every change. */
-export function bindTokens(current: Tokens | null, changed: (t: Tokens | null) => void) {
-  tokens = current;
-  onTokens = changed;
-}
-export function setTokens(t: Tokens | null) {
-  tokens = t;
-  onTokens(t);
-}
+let access: string | null = null;
+let lastRefresh = 0;
+let onEnded: (why: string) => void = () => {};
+/** a session, 'ended' (the server said so: 401), or 'unavailable' (offline, restarting, busy) — only 'ended' signs anyone out */
+export type RefreshOutcome = SessionInfo | 'ended' | 'unavailable';
+let refreshing: Promise<RefreshOutcome> | null = null;
 
+/** the auth provider hears when the server ends the session (idle, signed out elsewhere, password changed) */
+export function onSessionEnded(f: (why: string) => void) { onEnded = f; }
+export function setAccess(token: string | null) { access = token; if (token) lastRefresh = Date.now(); }
+
+const isAuth = (path: string) => path.startsWith('/v1/auth/');
 const raw = (method: string, path: string, body?: unknown, auth = true) =>
-  fetch(API_URL + path, {
+  fetch((isAuth(path) ? '' : API_URL) + path, {
     method,
+    credentials: 'same-origin',
     headers: {
       ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-      ...(auth && tokens ? { authorization: 'Bearer ' + tokens.access } : {}),
+      ...(isAuth(path) ? { 'x-trinize-console': CONSOLE } : {}),
+      ...(auth && access ? { authorization: 'Bearer ' + access } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
-/** one refresh at a time, however many requests found their token expired */
-function refresh(): Promise<boolean> {
+/**
+ * A new access token from the session cookie — on page load, when one expires, and while someone is active.
+ * One at a time, however many requests ask.
+ */
+export function refresh(): Promise<RefreshOutcome> {
   refreshing ??= (async () => {
     try {
-      if (!tokens) return false;
-      const res = await raw('POST', '/v1/auth/refresh', { refreshToken: tokens.refresh }, false);
-      if (!res.ok) { setTokens(null); return false; }
-      const j = await res.json();
-      setTokens({ access: j.accessToken, refresh: j.refreshToken });
-      return true;
+      const res = await raw('POST', '/v1/auth/refresh', undefined, false);
+      const j = await res.json().catch(() => null);
+      if (res.status === 401) {
+        const had = access !== null;
+        access = null;
+        // a session that was open has ended: say why; no session at all (a first visit) is not news
+        if (had || (j?.error?.code && j.error.code !== 'no_session')) onEnded(j?.error?.message ?? 'Your session has ended. Sign in again.');
+        return 'ended';
+      }
+      // a restart (502), a busy minute (429): the session is still there — keep it, and try again later
+      if (!res.ok || !j?.accessToken) return 'unavailable';
+      setAccess(j.accessToken);
+      return j as SessionInfo;
     } catch {
-      return false;
+      return 'unavailable'; // offline: keep what we have, and let the caller report it
     } finally {
       refreshing = null;
     }
   })();
   return refreshing;
+}
+/** while someone is active, keep the server's 30-minute idle clock close to the real last activity, even on a page that makes no calls */
+export function keepAlive(everyMs = 2 * 60_000) {
+  if (access && Date.now() - lastRefresh > everyMs) void refresh();
 }
 
 /** reads already on their way: a second identical read at the same moment waits for the first instead of asking again (S-07) */
@@ -79,7 +101,7 @@ async function send<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, 
   let res: Response;
   try {
     res = await raw(method, path, body, auth);
-    if (res.status === 401 && auth && tokens && (await refresh())) res = await raw(method, path, body, auth);
+    if (res.status === 401 && auth && access && typeof (await refresh()) === 'object') res = await raw(method, path, body, auth);
   } catch {
     throw new ApiError(0, 'offline', 'Can’t reach the server. Check your connection and try again.');
   }
@@ -95,11 +117,11 @@ export async function upload(file: File): Promise<string> {
   await api('GET', '/v1/notifications');
   const form = new FormData();
   form.append('file', file);
-  const res = await fetch(API_URL + '/v1/uploads', { method: 'POST', headers: { authorization: 'Bearer ' + (tokens?.access ?? '') }, body: form }).catch(() => null);
+  const res = await fetch(API_URL + '/v1/uploads', { method: 'POST', headers: { authorization: 'Bearer ' + (access ?? '') }, body: form }).catch(() => null);
   const j = res ? await res.json().catch(() => null) : null;
   if (!res?.ok) throw new ApiError(res?.status ?? 0, j?.error?.code ?? 'upload_failed', j?.error?.message ?? 'The file couldn’t be uploaded. Try again.');
   return j.url as string;
 }
 
 /** for downloads, which the browser fetches outside api() */
-export const accessToken = () => tokens?.access ?? '';
+export const accessToken = () => access ?? '';

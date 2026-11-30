@@ -1,6 +1,8 @@
-import { ChatCircleText, EyeSlash, Heart, Robot, ShieldCheck, ShieldWarning, Sparkle, UserMinus, Warning } from '@phosphor-icons/react';
+import { ChatCircleText, EyeSlash, NotePencil, Heart, Robot, ShieldCheck, ShieldWarning, Sparkle, UserMinus, Warning } from '@phosphor-icons/react';
 import { useRef, useState } from 'react';
 import { TableCard } from '../components/TableCard';
+import { TemplatePicker, TemplatesDrawer, useTemplates } from '../components/Templates';
+import type { ModTemplate } from '../lib/live';
 import { Avatar, Empty, IconTile, PageHead, Pill, Stat } from '../components/ui';
 import { sevTone, userTone } from '../lib/format';
 import { GUIDANCE, type ModAction, type ModItem } from '../store/data';
@@ -9,7 +11,7 @@ import { useStore } from '../store/context';
 const ACTIONS: [ModAction, string][] = [['Allowed', 'Allow'], ['Warned author', 'Warn'], ['Rewrite suggested', 'Suggest rewrite'], ['Hidden', 'Hide']];
 const REASONS = ['Hostile language', 'Spam / marketplace', 'Privacy', 'Off-topic'];
 
-function ModCard({ m }: { m: ModItem }) {
+function ModCard({ m, templates }: { m: ModItem; templates: ModTemplate[] }) {
   const { state, actions } = useStore();
   // what the moderator should know about the author before deciding
   const author = state.users.find(u => u.n === m.by);
@@ -49,7 +51,10 @@ function ModCard({ m }: { m: ModItem }) {
         </div>
       </div>
       <div style={{ marginTop: 10 }}>
-        <div className="lbl">Message to the resident</div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+          <div className="lbl" style={{ marginBottom: 0 }}>Message to the resident</div>
+          <TemplatePicker templates={templates} action={m.rec} onPick={setGuidance} />
+        </div>
         <textarea className="a-in" style={{ minHeight: 52 }} value={guidance} onChange={e => setGuidance(e.target.value)} />
       </div>
       <div className="modrow">
@@ -72,6 +77,8 @@ export function Moderation() {
   const queue = open.filter(m => sev === 'All' || m.sev === sev);
   const done = state.resolvedMods;
   const flagged = state.users.filter(u => u.status !== 'Active').length;
+  const tpl = useTemplates();
+  const [manage, setManage] = useState(false);
 
   return (
     <>
@@ -88,14 +95,15 @@ export function Moderation() {
           <button className={tab === 'open' ? 'on' : ''} onClick={() => setTab('open')}>Needs review · {open.length}</button>
           <button className={tab === 'done' ? 'on' : ''} onClick={() => setTab('done')}>Resolved · {done.length}</button>
         </div>
+        <button className="a-btn ghost" style={{ marginLeft: 'auto' }} onClick={() => setManage(true)}><NotePencil size={14} />Suggestion templates</button>
         {tab === 'open' && open.length > 0 && (
-          <select className="a-in" style={{ marginLeft: 'auto' }} value={sev} onChange={e => setSev(e.target.value as typeof sev)} aria-label="Severity">
+          <select className="a-in" value={sev} onChange={e => setSev(e.target.value as typeof sev)} aria-label="Severity">
             {['All', 'High', 'Medium', 'Low'].map(s => <option key={s} value={s}>{s === 'All' ? 'Any severity' : s + ' severity'}</option>)}
           </select>
         )}
       </div>
       {tab === 'open' && (queue.length
-        ? queue.map(m => <ModCard key={m.id} m={m} />)
+        ? queue.map(m => <ModCard key={m.id} m={m} templates={tpl.list} />)
         : <div className="panel"><Empty icon={ShieldCheck} title={open.length ? 'Nothing at this severity' : 'Queue is clear'} body={open.length ? 'Choose another severity to see the rest of the queue.' : 'New flags from the resident app arrive here.'} /></div>)}
       {tab === 'done' && (
         <TableCard rows={done} noun="decision" search={m => [m.id, m.by, m.text, m.action, m.admin]} placeholder="Search decisions by author, text or action"
@@ -118,6 +126,7 @@ export function Moderation() {
           {!done.length && <Empty icon={ShieldCheck} title="No decisions yet" body="Items you decide move here, with the action taken." />}
         </div>)}</TableCard>
       )}
+      {manage && <TemplatesDrawer onClose={() => setManage(false)} onChange={tpl.setList} />}
     </>
   );
 }

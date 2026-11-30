@@ -16,20 +16,32 @@ export async function staffOfSociety(db: Pick<DB, 'select'>, associationId: stri
 }
 
 /**
- * Put a cost estimate on a work order. Over the society's limit it waits for the committee; a repair on
- * someone's flat at or above the owner limit also waits for the flat's owner.
+ * Put a cost estimate on a work order — every estimate waits for a yes before work starts:
+ *   interior (inside a flat, scope 'unit')  → the flat: the resident who raised it, or the flat's owner
+ *   exterior (common area, scope 'common')  → the society: its committee and admin
+ * An interior repair with nobody in the flat to ask (raised by the office, say) goes to the society instead.
+ * `opts.scope` lets the manager say which it is; `opts.file` is the bill or quotation (an uploaded photo's path).
  */
-export async function applyEstimate(db: DB, aid: string, i: typeof issues.$inferSelect, amount: number, s: { userId: string; name: string }) {
-  const [a] = await db.select({ limit: associations.approvalLimit }).from(associations).where(eq(associations.id, aid));
-  const needs = amount > (a?.limit ?? 0);
-  // a repair on someone's flat, at or above the society's owner limit, also goes to the flat's owner
-  const ownerLimit = (await db.select({ o: associations.ownerPortal }).from(associations).where(eq(associations.id, aid)))[0]?.o?.approveAbove ?? 0;
-  const owners = i.scope === 'unit' && i.unitId && ownerLimit > 0 && amount >= ownerLimit
-    ? (await db.select({ userId: unitMembers.userId }).from(unitMembers).where(and(eq(unitMembers.unitId, i.unitId), eq(unitMembers.role, 'Owner'), eq(unitMembers.status, 'active')))).map(m => m.userId) : [];
-  await db.update(issues).set({ costEstimate: amount, approval: needs ? 'pending' : 'none', approvalBy: null, ownerApproval: owners.length ? 'pending' : 'none', lastActivityAt: new Date() }).where(eq(issues.id, i.id));
-  if (owners.length) await notify(db, owners, { kind: 'issues', title: `Your approval is needed: ${ref(i.number)}`, body: `Estimate ₹${amount.toLocaleString('en-IN')} · ${i.title}`, href: '/owner/requests/' + ref(i.number) });
-  await audit(db, aid, s.userId, s.name, `estimate ₹${amount} on ${ref(i.number)}${needs ? ' · needs committee approval' : ''}`);
-  if (needs) await notify(db, await staffOfSociety(db, aid, ['committee', 'admin']), { kind: 'issues', title: `Approval needed: ${ref(i.number)}`, body: `Estimate ₹${amount.toLocaleString('en-IN')} · ${i.title}`, href: '/issues/' + ref(i.number) });
+export async function applyEstimate(db: DB, aid: string, i: typeof issues.$inferSelect, amount: number, s: { userId: string; name: string },
+  opts: { scope?: 'unit' | 'common'; file?: string | null } = {}) {
+  const scope = opts.scope ?? i.scope;
+  const owners = scope === 'unit' && i.unitId
+    ? (await db.select({ userId: unitMembers.userId }).from(unitMembers).where(and(eq(unitMembers.unitId, i.unitId), eq(unitMembers.role, 'Owner'), eq(unitMembers.status, 'active')))).map(m => m.userId)
+    : [];
+  const flat = scope === 'unit' && i.unitId ? [...new Set([...(i.reporterId ? [i.reporterId] : []), ...owners])] : [];
+  const byFlat = flat.length > 0;
+  await db.update(issues).set({
+    costEstimate: amount, scope, ...(opts.file !== undefined ? { estimateFile: opts.file } : {}),
+    approval: byFlat ? 'none' : 'pending', approvalBy: null, ownerApproval: byFlat ? 'pending' : 'none', lastActivityAt: new Date(),
+  }).where(eq(issues.id, i.id));
+  const body = `Estimate ₹${amount.toLocaleString('en-IN')} · ${i.title}${opts.file ?? i.estimateFile ? ' · bill attached' : ''}`;
+  if (byFlat) {
+    // an owner answers in the owner screens; a resident who raised it and isn't the owner (a tenant) answers on the request itself
+    for (const userId of flat) await notify(db, [userId], { kind: 'issues', title: `Your approval is needed: ${ref(i.number)}`, body, href: owners.includes(userId) ? '/owner/requests/' + ref(i.number) : '/issues/' + ref(i.number) });
+  } else {
+    await notify(db, await staffOfSociety(db, aid, ['committee', 'admin']), { kind: 'issues', title: `Approval needed: ${ref(i.number)}`, body, href: '/issues/' + ref(i.number) });
+  }
+  await audit(db, aid, s.userId, s.name, `estimate ₹${amount} on ${ref(i.number)} · ${scope === 'unit' ? 'interior' : 'exterior'} · waits for ${byFlat ? 'the flat' : 'the society'}${opts.file ? ' · bill attached' : ''}`);
 }
 
 const HOUR = 3600e3;

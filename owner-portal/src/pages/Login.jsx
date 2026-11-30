@@ -40,7 +40,7 @@ function Preview() {
 }
 
 export function Login() {
-  const { session, signIn, verifyMfa } = useAuth();
+  const { session, signIn, verifyMfa, notice } = useAuth();
   const navigate = useNavigate();
   const from = useLocation().state?.from ?? '/';
   const [email, setEmail] = useState('');
@@ -130,6 +130,7 @@ export function Login() {
 
           {error && <div className="form-alert bad" role="alert"><CircleAlert size={16} />{error}</div>}
           {note && <div className="form-alert info"><Info size={16} />{note}</div>}
+          {!note && !error && notice && <div className="form-alert info" role="status"><Info size={16} />{notice}</div>}
 
           {mfa && (
             <label className="field">
@@ -166,10 +167,13 @@ export function Login() {
             {tried && pwErr && <span className="f-err">{pwErr}</span>}
           </label>}
 
-          <label className="check">
-            <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
-            <span>Keep me signed in on this device</span>
-          </label>
+          {/* connected, the session can't outlive 30 minutes without activity, so there is nothing to "keep" */}
+          {LIVE
+            ? <p className="f-hint" style={{ margin: '0 0 8px', fontSize: 12.5, color: 'var(--ink3)' }}>For your security, you are signed out after 30 minutes without activity.</p>
+            : <label className="check">
+                <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
+                <span>Keep me signed in on this device</span>
+              </label>}
 
           <button className="btn auth-submit" type="submit" disabled={busy}>
             {busy ? <><LoaderCircle size={16} className="spin" /> Signing in…</> : <>{mfa ? 'Verify' : 'Sign in'} <ArrowRight size={16} /></>}

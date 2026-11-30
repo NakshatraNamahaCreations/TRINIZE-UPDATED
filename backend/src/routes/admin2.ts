@@ -3,7 +3,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
 import {
-  associations, events, eventSuggestions, gratitudes, moderationItems, pollOptions, polls, posts, refreshTokens, replies, rsvps, staffRoles, standings, unitMembers, units, users, votes,
+  associations, events, eventSuggestions, gratitudes, moderationItems, moderationTemplates, pollOptions, polls, posts, refreshTokens, replies, rsvps, staffRoles, standings, unitMembers, units, users, votes,
   type StaffRole,
 } from '../db/schema.js';
 import { audit } from '../lib/audit.js';
@@ -44,7 +44,11 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
   app.post('/:aid/moderation/:id/action', async req => {
     const { aid, s } = await staff(req, ['admin', 'moderator', 'operator']);
     const { id } = parse(AidId, req.params);
-    const { action } = parse(z.object({ action: z.enum(ACTIONS) }), req.body);
+    // `message`: what the author is told (the console's "Message to the resident", often from a template);
+    // `reason`: the moderator's internal note — it goes to the audit log only, never to the resident
+    const { action, message, reason } = parse(z.object({
+      action: z.enum(ACTIONS), message: z.string().trim().max(500).optional(), reason: z.string().trim().max(300).optional(),
+    }), req.body);
     return db.transaction(async tx => {
       const [m] = await tx.select().from(moderationItems).where(and(eq(moderationItems.id, id), eq(moderationItems.associationId, aid))).for('update');
       if (!m) throw notFound('Item');
@@ -63,15 +67,61 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
       }
       await tx.update(moderationItems).set({ state: 'done', action, resolvedBy: s.userId, resolvedAt: new Date() }).where(eq(moderationItems.id, id));
       if (m.authorId && !m.kind.startsWith('Reported')) {
-        const body = action === 'Allowed' ? 'A moderator reviewed it and it’s now visible.'
+        const body = message || (action === 'Allowed' ? 'A moderator reviewed it and it’s now visible.'
           : action === 'Rewrite suggested' ? 'A moderator asked for it to be rephrased before it can be posted.'
           : action === 'Warned author' ? 'It wasn’t published. Please keep posts respectful — this counts as a warning.'
-          : 'A moderator removed it under the community guidelines.';
+          : 'A moderator removed it under the community guidelines.');
         await notify(tx, [m.authorId], { kind: 'discussions', title: 'Update on your ' + m.kind.toLowerCase(), body, href: '/profile/account' });
       }
-      await audit(tx, aid, s.userId, s.name, `moderation MOD-${m.number} · ${action}`);
+      await audit(tx, aid, s.userId, s.name, `moderation MOD-${m.number} · ${action}${reason ? ` · reason: “${reason}”` : ''}`);
       return { ref: 'MOD-' + m.number, state: 'done', action };
     });
+  });
+
+  /* ---------- suggestion templates: ready-made messages for moderation decisions ---------- */
+  const TEMPLATE_DEFAULTS: { action: (typeof ACTIONS)[number]; title: string; body: string }[] = [
+    { action: 'Allowed', title: 'Approved', body: 'Thanks for your patience — a moderator reviewed your post and it’s now visible to everyone.' },
+    { action: 'Rewrite suggested', title: 'Please rephrase', body: 'Your point is welcome — could you rephrase it so it’s about the issue, not a person? Then post it again.' },
+    { action: 'Warned author', title: 'Respectful language', body: 'This wasn’t published because of the language used. Please keep posts kind and respectful — this counts as a warning.' },
+    { action: 'Hidden', title: 'Marketplace post', body: 'Buying and selling posts belong on the notice board — everything else is welcome here.' },
+    { action: 'Hidden', title: 'Personal details', body: 'This was removed because it shared someone’s personal details. Please don’t post phone numbers or flat details of others.' },
+  ];
+  const Template = z.object({ action: z.enum(ACTIONS), title: z.string().trim().min(2).max(60), body: z.string().trim().min(5).max(500) });
+
+  /** the society's templates; a society that has none yet starts with a sensible set it can edit */
+  app.get('/:aid/moderation-templates', async req => {
+    const { aid } = await staff(req);
+    const list = () => db.select().from(moderationTemplates).where(eq(moderationTemplates.associationId, aid)).orderBy(moderationTemplates.action, moderationTemplates.position, moderationTemplates.createdAt);
+    let rows = await list();
+    if (!rows.length) {
+      await db.insert(moderationTemplates).values(TEMPLATE_DEFAULTS.map((t, i) => ({ ...t, associationId: aid, position: i })));
+      rows = await list();
+    }
+    return rows.map(({ associationId: _a, ...t }) => t);
+  });
+  app.post('/:aid/moderation-templates', async (req, reply) => {
+    const { aid, s } = await staff(req, ['admin', 'moderator', 'operator']);
+    const b = parse(Template, req.body);
+    const [t] = await db.insert(moderationTemplates).values({ ...b, associationId: aid, position: 999 }).returning();
+    await audit(db, aid, s.userId, s.name, `suggestion template added · ${b.action} · “${b.title}”`);
+    return reply.status(201).send(t);
+  });
+  app.put('/:aid/moderation-templates/:id', async req => {
+    const { aid, s } = await staff(req, ['admin', 'moderator', 'operator']);
+    const { id } = parse(AidId, req.params);
+    const b = parse(Template.partial(), req.body);
+    const [t] = await db.update(moderationTemplates).set(b).where(and(eq(moderationTemplates.id, id), eq(moderationTemplates.associationId, aid))).returning();
+    if (!t) throw notFound('Template');
+    await audit(db, aid, s.userId, s.name, `suggestion template edited · “${t.title}”`);
+    return t;
+  });
+  app.delete('/:aid/moderation-templates/:id', async (req, reply) => {
+    const { aid, s } = await staff(req, ['admin', 'moderator', 'operator']);
+    const { id } = parse(AidId, req.params);
+    const [t] = await db.delete(moderationTemplates).where(and(eq(moderationTemplates.id, id), eq(moderationTemplates.associationId, aid))).returning();
+    if (!t) throw notFound('Template');
+    await audit(db, aid, s.userId, s.name, `suggestion template removed · “${t.title}”`);
+    return reply.status(204).send();
   });
 
   app.put('/:aid/moderation-threshold', async req => {
@@ -327,6 +377,11 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
       where g.association_id = ${aid} and g.state = 'sent' and ${day('g.created_at')} > ${today} - 30
       group by g.from_id, u.name order by n desc, name limit 5`);
 
+    // which tones residents asked the assistant to rewrite in — last 30 days, most used first
+    const tones = await q<{ tone: string; n: number }>(sql`
+      select tone, count(*)::int as n from tone_uses where association_id = ${aid} and ${day('created_at')} > ${today} - 30
+      group by tone order by n desc, tone`);
+
     const share = (total: number, bad: number) => (total ? Math.round(((total - Math.min(bad, total)) / total) * 100) : null);
     return {
       members: { total: members?.total ?? 0, active: members?.active ?? 0, prev: members?.prev ?? 0 },
@@ -337,6 +392,7 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
       week,
       alerts: alerts.map(({ number, ...a }) => ({ ...a, ref: 'MOD-' + number, by: a.by ?? 'Former resident' })),
       givers,
+      tones,
     };
   });
 

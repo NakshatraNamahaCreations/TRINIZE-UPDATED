@@ -12,8 +12,9 @@ const ACCESS_TTL = '15m';
 const REFRESH_DAYS = 30;
 
 /* ---------- tokens ---------- */
-export async function signAccess(secret: string, userId: string) {
-  return new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject(userId).setIssuedAt().setExpirationTime(ACCESS_TTL)
+/** `claims`: a console session's id (sid) and console (scp) — the phone app's tokens carry neither */
+export async function signAccess(secret: string, userId: string, claims: { sid?: string; scp?: 'admin' | 'ops' } = {}) {
+  return new SignJWT(claims).setProtectedHeader({ alg: 'HS256' }).setSubject(userId).setIssuedAt().setExpirationTime(ACCESS_TTL)
     .setIssuer('trinize').sign(new TextEncoder().encode(secret));
 }
 
@@ -54,6 +55,18 @@ export async function userIdFrom(req: FastifyRequest, secret: string): Promise<s
     return payload.sub;
   } catch {
     throw unauthorized();
+  }
+}
+
+/** the console session behind the caller's access token, if it came from one */
+export async function sessionIdOf(req: FastifyRequest, secret: string): Promise<string | null> {
+  const h = req.headers.authorization;
+  if (!h?.startsWith('Bearer ')) return null;
+  try {
+    const { payload } = await jwtVerify(h.slice(7), new TextEncoder().encode(secret), { issuer: 'trinize' });
+    return typeof payload.sid === 'string' ? payload.sid : null;
+  } catch {
+    return null;
   }
 }
 

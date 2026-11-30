@@ -1,4 +1,4 @@
-import { AddressBook, CalendarCheck, ChartBar, Gauge, HeartStraight, Images, Lifebuoy, ChatsCircle, ClipboardText, ListChecks, Sparkle, CurrencyInr, Door, Key, Wrench, type Icon as IconType, Megaphone, Buildings, Robot, UserGear, ShieldCheck, SquaresFour, Ticket, UsersThree } from '@phosphor-icons/react';
+import { ThumbsUp, AddressBook, CalendarCheck, ChartBar, Gauge, HeartStraight, Images, Lifebuoy, ChatsCircle, ClipboardText, ListChecks, Sparkle, CurrencyInr, Door, Key, Wrench, type Icon as IconType, Megaphone, Buildings, Robot, UserGear, ShieldCheck, SquaresFour, Ticket, UsersThree } from '@phosphor-icons/react';
 
 export type NavKey = 'issues' | 'moderation';
 export type NavItem = { to: string; icon: IconType; label: string; badge?: NavKey };
@@ -32,6 +32,7 @@ export const NAV: [string, NavItem[]][] = [
     { to: '/directory', icon: AddressBook, label: 'Directory' },
     { to: '/team', icon: UserGear, label: 'Team & access' },
     { to: '/ai', icon: Robot, label: 'AI controls' },
+    { to: '/feedback', icon: ThumbsUp, label: 'Feedback' },
     { to: '/ai-usage', icon: Gauge, label: 'AI usage' },
     { to: '/audit', icon: ClipboardText, label: 'Audit log' },
     { to: '/support', icon: Lifebuoy, label: 'Help & support' },

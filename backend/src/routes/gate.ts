@@ -12,6 +12,7 @@ import { residentOf, staffOf, userIdFrom } from '../lib/auth.js';
 import { notify } from '../lib/community.js';
 import { expireSelfCheckins, selfCheckinLapsed } from '../lib/checkin-expiry.js';
 import { onGate, visitChanged } from '../lib/gate-live.js';
+import { deliveryOverdue } from '../lib/overstay.js';
 import { randomBytes } from 'node:crypto';
 import { sixDigits } from '../lib/crypto.js';
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js';
@@ -37,6 +38,8 @@ function out(v: Visit, unit: { code: string; label: string } | null, viewer: Vie
   return {
     ...rest, status: (expired ? 'Expired' : v.status) as VisitStatus, unit: unit?.code ?? null, unitLabel: unit?.label ?? null,
     selfCheckIn: !!selfToken, ref: selfToken ? refOf(v) : null,
+    /** a delivery still inside five minutes after it was let in (the managers and the delivery person have been alerted) */
+    overdue: deliveryOverdue(v),
     ...(viewer === 'resident' ? { passCode, collectCode } : {}),
   };
 }
@@ -463,7 +466,9 @@ export const gateRoutes = ({ config, db }: Deps): FastifyPluginAsync => async ap
         count(*) filter (where status = 'AtGate')::int as parcels_at_gate,
         count(*) filter (where status = 'Rejected' and created_at >= ${today}::timestamptz)::int as rejected_today,
         count(*) filter (where kind = 'delivery' and created_at >= ${today}::timestamptz)::int as deliveries_today,
-        count(*) filter (where status = 'Expected' and valid_until > now())::int as expected
+        count(*) filter (where status = 'Expected' and valid_until > now())::int as expected,
+        -- deliveries let in more than five minutes ago and not back out (hours-old entries are forgotten exits, left out)
+        count(*) filter (where kind = 'delivery' and status = 'Inside' and entered_at < now() - interval '5 minutes' and entered_at > now() - interval '3 hours')::int as overdue_deliveries
       from visits where association_id = ${aid}`);
     const byType = await rows<{ type: string; n: number }>(sql`select visitor_type as type, count(*)::int as n from visits where association_id = ${aid} and created_at >= ${since}::timestamptz and status <> 'Expected' group by 1 order by 2 desc`);
     return { ...t, byType };

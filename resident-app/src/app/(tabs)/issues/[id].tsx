@@ -1,18 +1,65 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { KeyboardAvoidingView, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Image, KeyboardAvoidingView, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { IssueUpdates, ReopenModal, UpdateComposer } from '@/components/IssueFollowUp';
 import { useUI } from '@/components/Overlay';
 import { Btn, Card, EmptyState, Header, Icon, Meta, Pill, Row, Screen, Sect, Txt } from '@/components/ui';
 import { useT } from '@/i18n';
 import type { IssueStatus } from '@/store/data';
-import { LIVE } from '@/lib/api';
-import { ago, rateIssueLive } from '@/lib/live';
+import { API_URL, ApiError, LIVE } from '@/lib/api';
+import { ago, decideIssueEstimate, fetchIssueEstimate, rateIssueLive, type IssueEstimate } from '@/lib/live';
 import { IssueChat } from '@/components/IssueChat';
 import { useStore } from '@/store/store';
 import { C } from '@/theme';
 
 const STEPS: IssueStatus[] = ['Submitted', 'Acknowledged', 'Assigned', 'In Progress', 'Resolved'];
+
+/** An interior repair's estimate waiting for this resident's yes — with the bill or quote the manager attached. */
+function EstimateCard({ issueRef }: { issueRef: string }) {
+  const { t } = useT();
+  const { toast } = useUI();
+  const [est, setEst] = useState<IssueEstimate | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!LIVE) return;
+    let alive = true;
+    fetchIssueEstimate(issueRef).then(e => { if (alive) setEst(e); }).catch(() => {});
+    return () => { alive = false; };
+  }, [issueRef]);
+  if (!est) return null;
+  const decide = async (d: 'approved' | 'rejected') => {
+    setBusy(true);
+    try { setEst(await decideIssueEstimate(issueRef, d)); toast(t(d === 'approved' ? 'est.approvedT' : 'est.rejectedT'), d === 'approved' ? 'checkmark-circle' : 'close-circle'); }
+    catch (e) { toast(e instanceof ApiError ? e.message : t('live.failed'), 'alert-circle'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Card style={{ borderColor: est.state === 'pending' ? C.warn : C.line }}>
+      <Row style={{ justifyContent: 'space-between' }}>
+        <Txt w={800} style={{ fontSize: 14 }}>{t('est.title')}</Txt>
+        <Pill tone={est.state === 'approved' ? 'good' : est.state === 'rejected' ? 'bad' : 'warn'}>{t(`est.state.${est.state}`)}</Pill>
+      </Row>
+      <Txt w={800} style={{ fontSize: 22, marginTop: 6 }}>₹{(est.amount ?? 0).toLocaleString('en-IN')}</Txt>
+      <Meta>{t('est.interior')}</Meta>
+      {!!est.file && (
+        <Pressable onPress={() => void Linking.openURL(API_URL + est.file)} accessibilityRole="imagebutton" accessibilityLabel={t('est.bill')} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
+          <Image source={{ uri: API_URL + est.file }} style={{ width: 64, height: 64, borderRadius: 10, backgroundColor: C.dimBg }} />
+          <View style={{ flex: 1 }}>
+            <Txt w={700} style={{ fontSize: 13 }}>{t('est.bill')}</Txt>
+            <Meta>{t('est.billOpen')}</Meta>
+          </View>
+        </Pressable>
+      )}
+      {est.state === 'pending' && <>
+        <Meta style={{ marginTop: 10 }}>{t('est.ask')}</Meta>
+        <Row style={{ gap: 8, marginTop: 10 }}>
+          <Btn icon="checkmark" label={t('est.approve')} disabled={busy} onPress={() => void decide('approved')} style={{ flex: 1 }} />
+          <Btn variant="ghost" label={t('est.reject')} disabled={busy} onPress={() => void decide('rejected')} style={{ flex: 1 }} />
+        </Row>
+      </>}
+    </Card>
+  );
+}
 
 export default function IssueDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -41,6 +88,7 @@ export default function IssueDetail() {
         <Meta style={{ marginTop: 4 }}>{i.loc} · {t('issues.raised', { when: i.at ? ago(i.at) : i.when })} · {i.sla}</Meta>
         {i.vendor !== '—' && <Meta style={{ marginTop: 2 }}>{tr('issue.assignedTo', { vendor: <Txt w={700} style={{ fontSize: 12 }}>{i.vendor}</Txt> })}</Meta>}
       </Card>
+      <EstimateCard issueRef={i.id} />
 
       <Sect title={t('issue.timeline')} />
       <Card>

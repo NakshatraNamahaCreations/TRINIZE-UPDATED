@@ -22,6 +22,11 @@ const Env = z.object({
   MSG91_TEMPLATE_ID: z.string().default(''),
   FIXED_OTP: z.string().regex(/^\d{6}$/).or(z.literal('')).default(''),
   PUBLIC_URL: z.string().default('http://localhost:4000'),
+  /**
+   * on  = the consoles may still sign in the old way (tokens in the response body, kept by the browser) — only while
+   *       the new consoles are being deployed; off = console sign-in only through the HttpOnly cookie (QA S-01)
+   */
+  STAFF_LEGACY_TOKENS: z.enum(['on', 'off']).default('on'),
   UPLOAD_DIR: z.string().default('uploads'),
   /** optional: switches the assistant, AI moderation and tone rewrite from built-in rules to an OpenAI GPT model */
   OPENAI_API_KEY: z.string().default(''),

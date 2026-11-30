@@ -11,6 +11,8 @@ export type WorkOrder = {
   vendor: string | null; vendorState: 'Assigned' | 'Accepted' | 'Scheduled' | 'Visited' | 'Completed' | null;
   scheduledAt: string | null; dueAt: string | null; costEstimate: number | null; costActual: number | null;
   approval: 'none' | 'pending' | 'approved' | 'rejected'; accessNote: string | null; escalated: boolean; rating: number | null;
+  /** interior work waits for the flat's yes instead of the society's; the bill or quote behind the estimate (/files/…) */
+  ownerApproval: 'none' | 'pending' | 'approved' | 'rejected'; estimateFile: string | null;
 };
 export type Msg = { id: string; from: 'resident' | 'staff' | 'vendor'; by: string | null; text: string; at: string };
 export type Vendor = { id: string; name: string; category: string; contact: string; phone: string; email: string; serviceArea: string; active: boolean; openJobs: number; rating: number | null };
