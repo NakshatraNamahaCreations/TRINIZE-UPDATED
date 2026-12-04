@@ -27,6 +27,8 @@ type ApiIssue = {
   ref: string; title: string; category: string; location: string; priority: Priority; status: IssueStatus; slaDueAt: string; createdAt: string;
   reporter: string | null; unit: string | null; vendor: string | null; mine?: boolean; slaState: 'ok' | 'over' | 'met';
   timeline: { status: IssueStatus; note: string | null; at: string }[]; updates: { text: string; photoUrl: string | null; at: string }[];
+  /** whether the office or vendor wrote notes on it (the notes themselves never reach a resident) */
+  hasInternalNotes?: boolean;
 };
 
 function toIssue(i: ApiIssue): Issue {
@@ -38,6 +40,7 @@ function toIssue(i: ApiIssue): Issue {
     slaState: i.slaState,
     tl: (i.timeline ?? []).map(e => ({ s: e.status, w: stamp(e.at), n: e.note ?? undefined })),
     internal: [],
+    notesExist: !!i.hasInternalNotes,
     updates: (i.updates ?? []).map(u => ({ text: u.text, when: ago(u.at), photo: u.photoUrl ?? undefined })),
   };
 }
@@ -83,6 +86,14 @@ export const confirmIssueLive = async (ref: string) => toIssue(await api<ApiIssu
 export async function createCommonIssueLive(o: { title: string; desc?: string; cat: string; asset: string; loc?: string; pri: Priority; photo?: string }): Promise<Issue> {
   const photoUrl = o.photo ? await uploadPhoto(o.photo) : undefined;
   return toIssue(await api<ApiIssue>('POST', '/v1/issues/common', { title: o.title.trim().slice(0, 120), details: o.desc?.trim() || undefined, category: o.cat, asset: o.asset, location: o.loc || undefined, priority: o.pri, photoUrl }));
+}
+/** the same problem, already open: shared equipment by anyone (no names), inside the flat only the resident's own */
+export type SimilarIssue = { ref: string; title: string; status: IssueStatus; createdAt: string; mine: boolean };
+export function similarIssues(o: { scope: 'unit' | 'common'; category: string; asset?: string; location?: string }) {
+  const q = new URLSearchParams({ scope: o.scope, category: o.category });
+  if (o.asset) q.set('asset', o.asset);
+  if (o.location) q.set('location', o.location);
+  return api<SimilarIssue[]>('GET', '/v1/issues/similar?' + q.toString());
 }
 export type IssueMessage = { id: string; from: 'resident' | 'staff' | 'vendor'; text: string; at: string };
 export const fetchIssueMessages = (ref: string) => api<IssueMessage[]>('GET', `/v1/issues/${ref}/messages`);

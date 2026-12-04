@@ -37,6 +37,9 @@ describe('a repair, from request to paid invoice', () => {
     const seen = (await t.call('GET', `/v1/issues/${ref}`, { token: resident })).body;
     expect(seen).toMatchObject({ estimate: { amount: 1200, file: '/files/bill-1.jpg', state: 'pending' } });
     expect(seen.costEstimate).toBeUndefined();
+    // the reporter's phone is for the office and the manager to call about it — never in a resident's copy
+    expect(seen.reporterPhone).toBeUndefined();
+    expect((await t.call('GET', `${A()}/issues/${ref}`, { token: admin })).body.reporterPhone).toMatch(/\d{10}/);
     expect((await t.call('PUT', `${A()}/issues/${ref}/estimate`, { token: admin, body: { amount: 1, file: 'https://elsewhere.example/x.jpg' } })).status).toBe(400); // only an uploaded photo
     expect((await t.call('POST', `/v1/issues/${ref}/estimate-approval`, { token: resident, body: { decision: 'rejected' } })).body.estimate).toMatchObject({ state: 'rejected' });
     expect((await t.call('POST', `/v1/issues/${ref}/estimate-approval`, { token: resident, body: { decision: 'approved' } })).body.error.code).toBe('nothing_to_approve');

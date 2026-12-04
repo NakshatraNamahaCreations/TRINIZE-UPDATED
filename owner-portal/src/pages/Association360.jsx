@@ -145,7 +145,7 @@ export function Association360() {
       </div>
 
       <div className="kpis">
-        <Kpi label="Plots" value={num(a.plots)} sub={LIVE ? (a.homes ? `${num(a.homes.length)} set up on the app` : 'loading…') : a.blocks.length + ' blocks'} onClick={() => jump(LIVE ? 'plots' : 'blocks')} hint={LIVE ? 'See the list of this society’s plots' : 'Go to this society’s blocks and units'} icon="office_building" tone="indigo" />
+        <Kpi label="Plots under contract" value={num(a.plots)} sub={LIVE ? (a.homes ? `${num(a.homes.length)} set up on the app` : 'loading…') : a.blocks.length + ' blocks'} onClick={() => jump(LIVE ? 'plots' : 'blocks')} hint={LIVE ? 'See the list of this society’s plots' : 'Go to this society’s blocks and units'} icon="office_building" tone="indigo" />
         <Kpi label="Owners registered" value={a.adopt + '%'} sub={`${num(a.owners)} of ${num(a.plots)} plots`} onClick={() => jump('adoption')} hint={`${num(Math.max(0, a.plots - a.owners))} plots still to claim an account`} icon="busts_in_silhouette" tone="good" />
         <Kpi label="Annual value" value={fmtL(a.annual)} sub={`${a.plan} · billed ${a.bill}`} onClick={() => go('renewals')} icon="chart_increasing" tone="sky" />
         <Kpi label="Outstanding" value={outstanding ? fmtL(outstanding) : '₹0'} sub={inv.length + ' invoice' + (inv.length === 1 ? '' : 's')} onClick={() => go('collections')} icon="receipt" tone={outstanding ? 'bad' : 'good'} hot={outstanding > 0 && a.pay !== 'Paid'} />

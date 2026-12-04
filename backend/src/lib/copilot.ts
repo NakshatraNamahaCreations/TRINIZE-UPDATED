@@ -194,7 +194,7 @@ const TOOLS: Tool[] = [
     async run({ db, aid }) {
       const r = await rows<{ question: string; closed: boolean; label: string; votes: number }>(db, sql`
         select p.question, (p.closed_at is not null or p.closes_at < now()) as closed, o.label,
-          (o.base_votes + (select count(*) from votes v where v.option_id = o.id))::int as votes
+          (select count(*) from votes v where v.option_id = o.id)::int as votes
         from polls p join poll_options o on o.poll_id = p.id where p.association_id = ${aid} order by p.closes_at desc, o.position`);
       const qs = [...new Set(r.map(x => x.question))];
       const lead = (q: string) => r.filter(x => x.question === q).sort((a, b) => b.votes - a.votes)[0]!;
@@ -206,7 +206,7 @@ const TOOLS: Tool[] = [
     key: 'events', domain: 'community', data: 'events', about: 'events, meetings and who is coming', match: /\b(agm|meetings?|events?|attendance|rsvps?)\b/,
     async run({ db, aid, q }) {
       const r = await rows<{ title: string; starts_at: string; capacity: number; going: number }>(db, sql`
-        select e.title, e.starts_at, e.capacity, (e.base_going + (select count(*) from rsvps r where r.event_id = e.id and r.status = 'Going'))::int as going
+        select e.title, e.starts_at, e.capacity, (select count(*) from rsvps r where r.event_id = e.id and r.status = 'Going')::int as going
         from events e where e.association_id = ${aid} and e.starts_at >= now() - interval '30 days' order by e.starts_at`);
       const agm = /\bagm\b/i.test(q) ? r.find(x => /annual general|agm/i.test(x.title)) : undefined;
       return { key: 'events', title: 'Events and attendance', headline: agm ? `${agm.title} on ${dm(agm.starts_at)}: ${agm.going} of ${agm.capacity} have said they are coming.` : r.length ? `${plural(r.length, 'event')} in the last 30 days and ahead.` : 'No events in the last 30 days or ahead.',

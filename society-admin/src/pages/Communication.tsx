@@ -361,7 +361,7 @@ export function Communication() {
       <div className="stats">
         <Stat icon={PaperPlaneTilt} label="Sent (30 days)" value={r?.totals.sent ?? 0} />
         <Stat icon={Clock} label="Scheduled" value={r?.totals.scheduled ?? 0} tone={r?.totals.scheduled ? 'acc' : undefined} />
-        <Stat icon={CheckCircle} label="Notice-board read rate" value={r?.readRate == null ? '—' : r.readRate + '%'} tone="good" />
+        <Stat icon={CheckCircle} label="Notice-board read rate · 30 days" value={r?.readRate == null ? '—' : r.readRate + '%'} tone="good" />
         <Stat icon={WarningCircle} label="Failed copies" value={failed} tone={failed ? 'bad' : undefined} />
         <Stat icon={PushPin} label="Logged, not delivered" value={logged} tone={logged ? 'warn' : undefined} />
         <Stat icon={ChatsCircle} label="Unread from residents" value={unread} tone={unread ? 'warn' : undefined} />

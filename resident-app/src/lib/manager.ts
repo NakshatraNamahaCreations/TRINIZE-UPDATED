@@ -5,8 +5,8 @@ import { api, LIVE } from './api';
    schedule are kept in memory so the screens can be tried. */
 
 export type ItemKind = 'Inspection' | 'Meeting' | 'Follow-up' | 'Request';
-export type RequestStatus = 'Requested' | 'Scheduled' | 'Done' | 'Declined';
-export type VisitItem = { id: string; time: string | null; title: string; location: string; kind: ItemKind; status: 'Scheduled' | 'Done'; mine: boolean; ref: string | null };
+export type RequestStatus = 'Requested' | 'Scheduled' | 'Done' | 'Follow-up' | 'Declined';
+export type VisitItem = { id: string; time: string | null; title: string; location: string; kind: ItemKind; status: 'Scheduled' | 'Done' | 'Follow-up'; mine: boolean; ref: string | null };
 export type VisitDay = {
   date: string; start: string; end: string; status: 'Planned' | 'Done' | 'Cancelled'; note: string; startsAt: string;
   items: VisitItem[];

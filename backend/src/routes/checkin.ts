@@ -128,7 +128,7 @@ export const checkinRoutes = ({ db }: Deps): FastifyPluginAsync => async app => 
       const members = (await db.select({ userId: unitMembers.userId }).from(unitMembers).where(and(eq(unitMembers.unitId, unit.id), eq(unitMembers.status, 'active')))).map(m => m.userId);
       const who = kind === 'delivery' ? `${v!.partner || v!.name} delivery` : v!.name;
       await notify(db, members, {
-        kind: 'visitors', href: '/gate/' + v!.id, title: `${who} is at the gate`,
+        kind: 'visitors', href: '/gate/' + v!.id, title: `${who} is at the gate`, urgent: true, // waiting on the flat's answer
         body: `${b.visitorType}${kind !== 'delivery' && v!.partner ? ' · ' + v!.partner : ''}${b.purpose ? ' · ' + b.purpose : ''}. Checked in by scanning the QR at ${s.gate} — these details are as the visitor typed them. `
           + (kind === 'delivery' ? 'Allow it in, leave it at the gate, or turn it away.' : 'Approve or reject.') + (v!.flagged ? ` Security note: ${v!.flagged}.` : ''),
       });

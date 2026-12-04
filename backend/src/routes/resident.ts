@@ -141,7 +141,7 @@ export const residentRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
     return db.select({
       id: events.id, title: events.title, description: events.description, location: events.location, startsAt: events.startsAt,
       minutes: events.minutes, capacity: events.capacity, icon: events.icon,
-      going: sql<number>`${events.baseGoing} + (select count(*)::int from ${rsvps} v where v.event_id = ${events.id} and v.status = 'Going')`,
+      going: sql<number>`(select count(*)::int from ${rsvps} v where v.event_id = ${events.id} and v.status = 'Going')`, // RSVPs only (QA S-03)
       mine: sql<'Going' | 'Waitlist' | null>`(select v.status from ${rsvps} v where v.event_id = ${events.id} and v.user_id = ${r.userId})`,
     }).from(events)
       .where(and(eq(events.associationId, r.associationId), scope === 'upcoming' ? gte(ends, now) : lt(ends, now)))
@@ -159,7 +159,7 @@ export const residentRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
       const [existing] = await tx.select().from(rsvps).where(and(eq(rsvps.eventId, id), eq(rsvps.userId, r.userId)));
       if (existing) return { status: existing.status };
       const [{ n }] = (await tx.select({ n: sql<number>`count(*)::int` }).from(rsvps).where(and(eq(rsvps.eventId, id), eq(rsvps.status, 'Going')))) as [{ n: number }];
-      const status = e.baseGoing + n >= e.capacity ? 'Waitlist' : 'Going';
+      const status = n >= e.capacity ? 'Waitlist' : 'Going';
       await tx.insert(rsvps).values({ eventId: id, userId: r.userId, status });
       await audit(tx, r.associationId, r.userId, 'System', `${status === 'Going' ? 'RSVP' : 'waitlist join'} recorded for ${e.title} · ${r.name} (${r.unitCode})`);
       return { status };
@@ -181,7 +181,7 @@ export const residentRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
     for (const p of list) {
       const opts = await db.select({
         id: pollOptions.id, label: pollOptions.label,
-        votes: sql<number>`${pollOptions.baseVotes} + (select count(*)::int from ${votes} v where v.option_id = ${pollOptions.id})`,
+        votes: sql<number>`(select count(*)::int from ${votes} v where v.option_id = ${pollOptions.id})`, // cast votes only (QA S-03)
       }).from(pollOptions).where(eq(pollOptions.pollId, p.id)).orderBy(asc(pollOptions.position));
       const [mine] = await db.select({ optionId: votes.optionId }).from(votes).where(and(eq(votes.pollId, p.id), eq(votes.unitId, r.unitId)));
       out.push({

@@ -138,6 +138,10 @@ export const moderateLive = (ref: string, action: ModAction, message?: string, r
 
 /* ---------- suggestion templates: ready-made messages for moderation decisions ---------- */
 export type ModTemplate = { id: string; action: ModAction; title: string; body: string; position: number };
+/** the whole discussion feed for the committee (QA S-04), and hiding / restoring a post with a reason */
+export type FeedPost = { id: string; ref: string; title: string; body: string; state: 'published' | 'held' | 'hidden'; pinned: boolean; createdAt: string; by: string; unit: string | null; replies: number; reactions: number };
+export const postsLive = (state: 'all' | 'published' | 'held' | 'hidden' = 'all') => api<FeedPost[]>('GET', `${A()}/posts?state=${state}`);
+export const postVisibilityLive = (ref: string, visible: boolean, reason: string) => api<{ ref: string; state: string }>('POST', `${A()}/posts/${ref}/visibility`, { visible, reason });
 export const templatesLive = () => api<ModTemplate[]>('GET', `${A()}/moderation-templates`);
 export const addTemplateLive = (t: { action: ModAction; title: string; body: string }) => api<ModTemplate>('POST', `${A()}/moderation-templates`, t);
 export const saveTemplateLive = (id: string, t: Partial<{ action: ModAction; title: string; body: string }>) => api<ModTemplate>('PUT', `${A()}/moderation-templates/${id}`, t);

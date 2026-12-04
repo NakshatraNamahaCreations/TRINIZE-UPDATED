@@ -21,7 +21,7 @@ export function copilotAnswer(text) {
     who: 'ai', src: 'Computed from subscription, invoice and usage records',
     chips: ['Draft the renewal email for Prestige', 'Why is Green Meadows at risk?', 'How is health scored?'],
     t: <>Four things, in order of money you can still influence:{'\n\n'}
-      <b>1.</b> Nandi Hills trial ends in 4 days at 18% onboarding — blocked by import bug ISS-2038. ₹30,240/yr.{'\n'}
+      <b>1.</b> Nandi Hills trial ends in 4 days at 18% onboarding — blocked by import bug SUP-2038. ₹30,240/yr.{'\n'}
       <b>2.</b> Coastal Grove has been awaiting verification for 18 days; its trial ends in 12. ₹74,800/yr sitting behind a 20-minute internal task.{'\n'}
       <b>3.</b> Prestige renews in 15 days — healthy ({score('asn-2')}/100), so make it an uplift, not a rescue. ₹11.6L/yr.{'\n'}
       <b>4.</b> Green Meadows is 15 days past due <i>and</i> its adoption slid 68% → 61%.</>,

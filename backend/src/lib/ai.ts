@@ -15,7 +15,8 @@ export interface Ai {
   /** a second opinion on text the word lists passed; null = no opinion (AI off or unavailable) */
   moderate(text: string): Promise<Safety | null>;
   /** answer strictly from the given documents and records; null = unavailable */
-  answer(question: string, context: { docs: Doc[]; today: string; history: { role: 'user' | 'assistant'; text: string }[] }): Promise<Answer | null>;
+  /** `timeoutMs`: what is left of the caller's own deadline (the chat waits at most 15 s in all) */
+  answer(question: string, context: { docs: Doc[]; today: string; history: { role: 'user' | 'assistant'; text: string }[]; timeoutMs?: number }): Promise<Answer | null>;
   /** the same message in another tone, facts intact; null = unavailable */
   rewrite(text: string, tone: string): Promise<string | null>;
   /** free text from instructions and material — summaries, drafts, answers for staff; null = unavailable */
@@ -60,6 +61,7 @@ const ASSISTANT = `You are the Community Assistant inside a residential society'
 Ground rules:
 - Answer only from the documents provided in the user turn. They are the society's approved information and live records (notices, events, polls, the resident's own issues).
 - The user turn gives today's date. Use it for anything about "today", "tomorrow", "this week" or "next week" - a week runs Monday to Sunday.
+- It also gives the time now, in India time. Compare it with any time in a record: something whose end time has passed today has ended - say so ("the water shutdown ran 10 AM to 2 PM today and has ended"), never describe it as upcoming or ongoing.
 - Never assume when something happens. If a notice or record does not state its date or day, give what it does say and add that the date is not stated - do not treat it as today.
 - If the answer is not there, set "found" to false and say you couldn't find it in the approved community information and that the society office can help. Do not guess, and do not use outside knowledge about rules, timings, fees or contacts.
 - Reply in the language of the resident's latest question only (English, Hindi, Kannada, or Hinglish in Latin script) — not the language of earlier messages. An English question gets an English answer even if the conversation was in Hinglish before.
@@ -116,8 +118,8 @@ export class OpenAiProvider implements Ai {
       const key = text.trim().toLowerCase().replace(/\s+/g, ' ');
       const known = this.verdicts.get(key);
       if (known) return known;
-      // posting waits on this, so it gets a short leash: 8 seconds, one retry, then the word lists' verdict stands
-      const v = await this.structured(this.fast, { timeout: 8_000, maxRetries: 1 }, 'verdict', VERDICT_SCHEMA, Verdict, [{ role: 'system', content: MODERATION }, { role: 'user', content: text }]);
+      // posting and the assistant wait on this, so it gets a short leash: 5 seconds, no retry, then the word lists' verdict stands
+      const v = await this.structured(this.fast, { timeout: 5_000, maxRetries: 0 }, 'verdict', VERDICT_SCHEMA, Verdict, [{ role: 'system', content: MODERATION }, { role: 'user', content: text }]);
       if (!v) return null;
       const verdict: Safety = { level: v.level, words: v.phrases.slice(0, 5) };
       if (this.verdicts.size >= VERDICT_CACHE_MAX) this.verdicts.delete(this.verdicts.keys().next().value!);
@@ -129,11 +131,13 @@ export class OpenAiProvider implements Ai {
     }
   }
 
-  async answer(question: string, ctx: { docs: Doc[]; today: string; history: { role: 'user' | 'assistant'; text: string }[] }): Promise<Answer | null> {
+  async answer(question: string, ctx: { docs: Doc[]; today: string; history: { role: 'user' | 'assistant'; text: string }[]; timeoutMs?: number }): Promise<Answer | null> {
     const titleOf = (d: Doc) => d.title + (d.section ? ' · ' + d.section : '');
     const library = ctx.docs.map(d => `<document title="${titleOf(d)}">\n${d.body}\n</document>`).join('\n\n');
     try {
-      const out = await this.structured(this.model, { timeout: 25_000, maxRetries: 2 }, 'reply', REPLY_SCHEMA, Reply, [
+      // a resident is watching "typing…": 13 seconds and no retry (it was 25 s × 3 tries — up to 75 s, QA A-05).
+      // Past that, the chat route answers by quoting the matching record instead of making them wait.
+      const out = await this.structured(this.model, { timeout: Math.max(1_000, Math.min(13_000, ctx.timeoutMs ?? 13_000)), maxRetries: 0 }, 'reply', REPLY_SCHEMA, Reply, [
         { role: 'system', content: ASSISTANT },
         ...ctx.history.map(m => ({ role: m.role, content: m.text })),
         { role: 'user', content: `<documents>\n${library || '(none)'}\n</documents>\n\nToday is ${ctx.today}.\n\nResident's question (answer in the same language as this question): ${question}` },

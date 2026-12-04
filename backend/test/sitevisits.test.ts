@@ -266,6 +266,18 @@ describe('the visit cycle: check in, the agenda, check out with a report', () =>
     // the agenda: one item planned and done
     const item = await t.call('POST', `${A()}/items`, { token: vpm, body: { date: today, time: '09:00', title: 'Pump room check', kind: 'Inspection', location: 'Basement' } });
     expect((await t.call('PUT', `${A()}/items/${item.body.id}`, { token: vpm, body: { status: 'Done' } })).body.status).toBe('Done');
+    // looked at but needs more work: a follow-up, with what was found; it stays on the board and residents see it
+    const meet = await t.call('POST', `${A()}/items`, { token: vpm, body: { date: today, time: '10:00', title: 'Gym treadmill belt', kind: 'Follow-up' } });
+    const fu = await t.call('PUT', `${A()}/items/${meet.body.id}`, { token: vpm, body: { status: 'Follow-up', reply: 'Belt is worn; vendor to replace it next week.' } });
+    expect(fu.body).toMatchObject({ status: 'Follow-up', reply: 'Belt is worn; vendor to replace it next week.' });
+    const day = (await t.call('GET', A(), { token: vpm })).body.days.find((d: { date: string }) => d.date === today);
+    expect(day.items.map((i: { status: string }) => i.status)).toEqual(expect.arrayContaining(['Done', 'Follow-up']));
+    expect((await t.call('GET', '/v1/manager', { token: resident })).body.visits.find((v: { date: string }) => v.date === today).items.some((i: { status: string }) => i.status === 'Follow-up')).toBe(true);
+    // a request goes on the visit list once, however many times it is added
+    const [anyIssue] = (await t.call('GET', `/v1/admin/${t.associationId}/issues`, { token: vpm })).body as { ref: string; title: string }[];
+    const linked = { date: today, title: anyIssue!.title, kind: 'Inspection', issueRef: anyIssue!.ref };
+    expect((await t.call('POST', `${A()}/items`, { token: vpm, body: linked })).status).toBe(201);
+    expect((await t.call('POST', `${A()}/items`, { token: vpm, body: linked })).body.error.code).toBe('already_on_visit');
     // leaving needs a report
     expect((await t.call('POST', `${A()}/days/${today}/check-out`, { token: vpm, body: { report: 'ok' } })).status).toBe(400);
     const out = await t.call('POST', `${A()}/days/${today}/check-out`, { token: vpm, body: { report: 'Checked the pump room: pressure valve replaced, water pressure normal again.' } });

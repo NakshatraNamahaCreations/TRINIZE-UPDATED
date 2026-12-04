@@ -1,9 +1,10 @@
 import { produce, type Draft } from 'immer';
+import { AppState } from 'react-native';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useUI } from '@/components/Overlay';
 import { useT, type Key } from '@/i18n';
 import { ApiError, LIVE } from '@/lib/api';
-import { registerStoreRefresh } from '@/lib/refresh';
+import { registerStaleRefresh, registerStoreRefresh } from '@/lib/refresh';
 import { confirm } from '@/lib/confirm';
 import { addMemberLive, blockPerson, createPost, createReply, deleteAccountLive, deletePost, deleteReply, fetchCommunity, fetchPost, rateAnswerLive, readAllNotifsLive, readNotifLive, removeMemberLive, reportItem, saveSettings, sendGratitudeLive, SERVER_NOTIF_BASE, setReaction, suggestLive, unblockPerson } from '@/lib/live2';
 import { ackLive, addIssueUpdateLive, askAssistant, clearAssistantHistory, confirmIssueLive, createCommonIssueLive, createIssueLive, fetchAnnouncements, fetchEvents, fetchIssues, fetchPolls, logAssistantTurns, reopenIssueLive, type HistoryTurn, rsvpLive, unrsvpLive, voteLive } from '@/lib/live';
@@ -586,6 +587,9 @@ function useActions(update: (fn: (d: Draft<State>) => void) => void, ref: { curr
 type Store = { state: State; actions: ReturnType<typeof useActions>; ready: boolean };
 const StoreCtx = createContext<Store | null>(null);
 
+/** the community lists a resident reads on their own screens (discussions, directory, notifications) */
+const SHOWN_PARTS = ['posts', 'directory', 'notifications'];
+
 export function StoreProvider({ initial = firstState, children }: { initial?: State; children: ReactNode }) {
   const [state, setState] = useState<State>(initial);
   const { signedIn, phone, role } = useAuth();
@@ -655,12 +659,17 @@ export function StoreProvider({ initial = firstState, children }: { initial?: St
     const now = new Date().toISOString();
     const results = { issues, announcements, events, polls, community } as const;
     const failed = (Object.keys(results) as SyncPart[]).filter(p => results[p].status === 'rejected');
+    if (community.status === 'fulfilled' && community.value.failed.some(f => SHOWN_PARTS.includes(f.name))) failed.push('community');
     setState(s => {
       const sync = { ...s.sync };
       for (const p of Object.keys(results) as SyncPart[]) {
         const r = results[p];
         sync[p] = r.status === 'fulfilled' ? { at: now, error: null } : { at: s.sync[p]?.at ?? null, error: why(p, r.reason) };
       }
+      // the community call answers even when one of its lists (posts, directory, notifications) didn't load:
+      // that list keeps the phone's copy, and its screen says so rather than showing it as the whole truth (QA A-01)
+      const shown = community.status === 'fulfilled' ? community.value.failed.filter(f => SHOWN_PARTS.includes(f.name)) : [];
+      if (shown.length) sync.community = { at: s.sync.community?.at ?? null, error: why('community', shown[0].error) };
       let next: State = { ...s, sync };
       if (issues.status === 'fulfilled') next = { ...next, issues: issues.value };
       if (announcements.status === 'fulfilled') next = { ...next, announcements: announcements.value };
@@ -690,13 +699,27 @@ export function StoreProvider({ initial = firstState, children }: { initial?: St
   const actions = useActions(update, ref, release, wipe, sync);
   // a pull-to-refresh on any screen reads everything again
   useEffect(() => registerStoreRefresh(sync), [sync]);
+  // the office may have moved a request while the phone was in a pocket: read again when the app comes back to the
+  // screen, and when a request is opened — at most every 15 seconds (QA A-02: the status stayed "Submitted")
+  const lastSync = useRef(0);
+  const syncIfStale = useCallback(() => {
+    if (Date.now() - lastSync.current < 15_000) return;
+    lastSync.current = Date.now();
+    void sync();
+  }, [sync]);
+  useEffect(() => registerStaleRefresh(syncIfStale), [syncIfStale]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', s => { if (s === 'active') syncIfStale(); });
+    return () => sub.remove();
+  }, [syncIfStale]);
   // read through a ref so switching language doesn't replay the celebration
   const loopMsg = useRef('');
   useLayoutEffect(() => { loopMsg.current = t('toast.loop'); });
 
   const triedCount = Object.keys(state.tried).length;
   useEffect(() => {
-    if (triedCount !== TRY_TOTAL) return;
+    // the demo tour's finish line; the connected app has no tour (QA B-05)
+    if (LIVE || triedCount !== TRY_TOTAL) return;
     confetti();
     const h = setTimeout(() => toast(loopMsg.current, 'trophy'), 400);
     return () => clearTimeout(h);

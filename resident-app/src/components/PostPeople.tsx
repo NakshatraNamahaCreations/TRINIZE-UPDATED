@@ -42,7 +42,7 @@ export function PostPeople({ postRef, start, onClose }: { postRef: string | null
   const firstFull = TABS.find(x => count(x.key) > 0)?.key ?? '💜';
   const tab = chosen ?? start ?? firstFull;
   const rows = !people ? [] : tab === 'comments'
-    ? people.comments.map(c => ({ name: c.name, unit: c.unit, you: c.you, note: t('people.commented', { n: c.count }) }))
+    ? people.comments.map(c => ({ name: c.name, unit: c.unit, you: c.you, note: c.count === 1 ? t('people.commented.one') : t('people.commented', { n: c.count }) }))
     : people.reactions.filter(r => r.kind === tab).map(r => ({ name: r.name, unit: r.unit, you: r.you, note: '' }));
   const close = () => { setChosen(null); onClose(); };
 

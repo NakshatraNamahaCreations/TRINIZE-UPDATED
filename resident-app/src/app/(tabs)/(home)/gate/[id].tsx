@@ -43,7 +43,9 @@ export default function GateVisit() {
   const share = () => Share.share({ message: t('gate.shareText', { name: v.name, society: SOCIETY.name, unit: v.unit ?? '', code: v.passCode ?? '', until: when(v.validUntil) }) }).catch(() => {});
   const steps: [string, string | null][] = [
     [v.status === 'Expected' || v.decidedVia === 'pass' ? t('gate.step.pass') : t('gate.step.arrived', { gate: v.gate ?? '' }), v.createdAt],
-    [v.decidedVia ? t('gate.step.decided', { how: tx('via', v.decidedVia), who: v.decidedByName ?? '' }) : '', v.decidedAt],
+    // a pass: the visitor came in on it, and the resident is the host — not the one who came in (QA A-16)
+    [v.decidedVia === 'pass' ? t('gate.step.viaPass', { name: v.name, host: v.decidedByName ?? '' })
+      : v.decidedVia ? t('gate.step.decided', { how: tx('via', v.decidedVia), who: v.decidedByName ?? '' }) : '', v.decidedAt],
     [t('gate.step.in', { guard: v.guardName ?? '' }), v.enteredAt],
     [t('gate.step.kept', { gate: v.gate ?? '' }), v.keptAt],
     [t('gate.step.out'), v.exitedAt],

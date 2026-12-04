@@ -2,7 +2,7 @@ import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
-import { otpCodes, refreshTokens, staffRoles, unitMembers, units, users, vendors } from '../db/schema.js';
+import { otpCodes, pushTokens, refreshTokens, staffRoles, unitMembers, units, users, vendors } from '../db/schema.js';
 import { jwtVerify, SignJWT } from 'jose';
 import { blockedError, isBlocked, issueSession, rotateRefresh, userIdFrom } from '../lib/auth.js';
 import { newSecret, otpauthUrl, verifyCode } from '../lib/totp.js';
@@ -35,6 +35,10 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
     ops: 'That login isn’t a Trinize operator account. Society admins sign in at the society console.',
     admin: 'This account doesn’t manage a society. Operators sign in to the Operator console.',
   };
+  /** roles that may not use a console without two-step sign-in (QA S-02: committees change yearly; passwords get shared) */
+  const mustTwoStep = new Set(config.STAFF_2FA_ROLES.split(',').map(r => r.trim()).filter(Boolean));
+  const needsTwoStep = (roles: Roles) => roles.some(r => mustTwoStep.has(r.role));
+  const TWO_STEP_NOW = 'Two-step sign-in is now required for your role. Sign in again to set it up — it takes a minute.';
   const consoleSession = async (reply: FastifyReply, scope: Scope, user: { id: string; name: string; email: string | null }, roles: Roles) => {
     const s = await startStaffSession(db, config.JWT_SECRET, user.id, scope);
     setSessionCookie(reply, scope, s.token, secure);
@@ -117,11 +121,17 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
       try {
         const r = await refreshStaffSession(db, config.JWT_SECRET, token, scope);
         if (r.token) setSessionCookie(reply, scope, r.token, secure);
-        const [user] = await db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(and(eq(users.id, r.userId), isNull(users.deletedAt)));
+        const [user] = await db.select({ id: users.id, name: users.name, email: users.email, totpEnabled: users.totpEnabled }).from(users).where(and(eq(users.id, r.userId), isNull(users.deletedAt)));
         const roles = await rolesOf(r.userId);
         // removed from the team, or the account closed, since signing in
         if (!user || !fits(scope, roles)) throw new HttpError(401, 'session_ended', 'Your access has changed. Sign in again.');
-        return { accessToken: r.accessToken, expiresIn: r.expiresIn, idleMinutes: IDLE_MINUTES, user, roles };
+        // a session from before two-step became compulsory ends here, and the sign-in that follows sets it up
+        if (!user.totpEnabled && needsTwoStep(roles)) {
+          await endStaffSessionByToken(db, token);
+          throw new HttpError(401, 'two_step_required', TWO_STEP_NOW);
+        }
+        const { totpEnabled: _t, ...shown } = user;
+        return { accessToken: r.accessToken, expiresIn: r.expiresIn, idleMinutes: IDLE_MINUTES, user: shown, roles };
       } catch (e) {
         if (e instanceof HttpError && e.status === 401) clearSessionCookie(reply, scope, secure);
         throw e;
@@ -142,8 +152,11 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
       clearSessionCookie(reply, scope, secure); // always, so the browser drops it even if the server had already ended it
       return reply.status(204).send();
     }
-    const { refreshToken } = parse(z.object({ refreshToken: z.string().min(20) }), req.body);
-    await db.update(refreshTokens).set({ revokedAt: new Date() }).where(and(eq(refreshTokens.tokenHash, sha256(refreshToken)), isNull(refreshTokens.revokedAt)));
+    const { refreshToken, pushToken } = parse(z.object({ refreshToken: z.string().min(20), pushToken: z.string().max(260).optional() }), req.body);
+    const [ended] = await db.update(refreshTokens).set({ revokedAt: new Date() }).where(and(eq(refreshTokens.tokenHash, sha256(refreshToken)), isNull(refreshTokens.revokedAt)))
+      .returning({ userId: refreshTokens.userId });
+    // a signed-out phone gets no more pushes for this person (its token is only removed if it was theirs)
+    if (ended && pushToken) await db.delete(pushTokens).where(and(eq(pushTokens.token, pushToken), eq(pushTokens.userId, ended.userId))).catch(() => {});
     return reply.status(204).send();
   });
 
@@ -164,6 +177,14 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
       const mfaToken = await new SignJWT({ mfa: true, ...(scope ? { scp: scope } : {}) }).setProtectedHeader({ alg: 'HS256' }).setSubject(user.id).setIssuer('trinize-mfa').setExpirationTime('5m').sign(key);
       return { mfaRequired: true, mfaToken };
     }
+    if (needsTwoStep(roles)) {
+      // the role needs two-step and it isn't set up: no session yet — they scan a secret and confirm a code first
+      if (!user.email) throw unauthorized('Email or password is incorrect.');
+      const secret = user.totpSecret ?? newSecret();
+      if (!user.totpSecret) await db.update(users).set({ totpSecret: secret }).where(eq(users.id, user.id));
+      const setupToken = await new SignJWT({ setup: true, ...(scope ? { scp: scope } : {}) }).setProtectedHeader({ alg: 'HS256' }).setSubject(user.id).setIssuer('trinize-mfa-setup').setExpirationTime('15m').sign(key);
+      return { mfaSetupRequired: true, setupToken, secret, otpauthUrl: otpauthUrl(secret, user.email) };
+    }
     if (scope) return consoleSession(reply, scope, user, roles);
     return { ...(await issueSession(db, config.JWT_SECRET, user.id)), user: { id: user.id, name: user.name, email: user.email }, roles };
   });
@@ -183,6 +204,30 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
     }
     const [user] = await db.select().from(users).where(and(eq(users.id, userId), isNull(users.deletedAt)));
     if (!user?.totpSecret || !user.totpEnabled || !verifyCode(user.totpSecret, code)) throw unauthorized('That code isn’t right.');
+    const roles = await rolesOf(user.id);
+    if (scope) {
+      if (!fits(scope, roles)) throw new HttpError(403, 'wrong_console', NOT_FIT[scope]);
+      return consoleSession(reply, scope, user, roles);
+    }
+    return { ...(await issueSession(db, config.JWT_SECRET, user.id)), user: { id: user.id, name: user.name, email: user.email }, roles };
+  });
+
+  /** the first sign-in of someone who must use two-step: the code from the app they just set up turns it on and signs them in */
+  app.post('/staff/mfa/enrol', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const scope = modeOf(req);
+    const { setupToken, code } = parse(z.object({ setupToken: z.string().min(20), code: z.string().regex(/^\d{6}$/) }), req.body);
+    let userId: string;
+    try {
+      const { payload } = await jwtVerify(setupToken, key, { issuer: 'trinize-mfa-setup' });
+      userId = payload.sub!;
+      if ((payload.scp ?? null) !== scope) throw new Error('console changed');
+    } catch {
+      throw unauthorized('That sign-in attempt expired. Start again.');
+    }
+    const [user] = await db.select().from(users).where(and(eq(users.id, userId), isNull(users.deletedAt)));
+    if (!user?.totpSecret) throw unauthorized('That sign-in attempt expired. Start again.');
+    if (!verifyCode(user.totpSecret, code)) throw badRequest('wrong_code', 'That code isn’t right. Check the time on your phone and try again.');
+    await db.update(users).set({ totpEnabled: true }).where(eq(users.id, user.id));
     const roles = await rolesOf(user.id);
     if (scope) {
       if (!fits(scope, roles)) throw new HttpError(403, 'wrong_console', NOT_FIT[scope]);

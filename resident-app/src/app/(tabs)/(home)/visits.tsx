@@ -12,7 +12,7 @@ import { useStore } from '@/store/store';
 import { C, GRAD } from '@/theme';
 
 const KIND_ICON: Record<ItemKind, IconName> = { Inspection: 'search', Meeting: 'people', 'Follow-up': 'repeat', Request: 'home' };
-const ST_TONE = { Requested: 'warn', Scheduled: 'acc', Done: 'good', Declined: 'dim' } as const;
+const ST_TONE = { Requested: 'warn', Scheduled: 'acc', Done: 'good', 'Follow-up': 'warn', Declined: 'dim' } as const;
 const OPEN = ['Submitted', 'Acknowledged', 'Assigned', 'In Progress', 'On Hold'];
 
 /** The property manager's weekly on-site visits: what is planned for each, and asking for something to be looked at. */
@@ -123,6 +123,7 @@ export default function Visits() {
                     <Meta numberOfLines={1}>{[i.mine ? t('vpm.yourItem') : tx('vpm.kind', i.kind), i.ref, i.location].filter(Boolean).join(' · ')}</Meta>
                   </View>
                   {i.status === 'Done' && <Icon name="checkmark-circle" size={18} color={C.good} />}
+                  {i.status === 'Follow-up' && <View accessible accessibilityLabel={t('vpm.st.Follow-up')}><Icon name="arrow-redo-circle" size={18} color={C.warn} /></View>}
                 </View>
               ))}
               {day.others > 0 && <Meta style={{ marginTop: 10 }}>{t('vpm.others', { n: day.others })}</Meta>}

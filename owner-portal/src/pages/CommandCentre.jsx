@@ -15,8 +15,8 @@ function useAttention() {
   const nandi = findAssoc('asn-5'), coastal = findAssoc('asn-6'), prestige = findAssoc('asn-2'), green = findAssoc('asn-4');
   return [
     { id: 'trial', kind: 'bad', t: 'Trial ends in 4 days', head: nandi.n + ' — 18% of owners onboarded',
-      sub: '₹30,240/yr at stake. A data bug (ISS-2038) is blocking their bulk import.',
-      primary: ['Unblock the import', () => doAct('trial', 'Escalated ISS-2038 to the data team', 'Bulk import fix requested · Nagesh Gowda notified')],
+      sub: '₹30,240/yr at stake. A data bug (SUP-2038) is blocking their bulk import.',
+      primary: ['Unblock the import', () => doAct('trial', 'Escalated SUP-2038 to the data team', 'Bulk import fix requested · Nagesh Gowda notified')],
       secondary: ['Open account', () => go('a360', 'asn-5')] },
     { id: 'renew', kind: 'warn', t: 'Renewal in 15 days · 70% of ARR', head: prestige.n + ' — ' + fmtL(prestige.annual) + '/yr',
       sub: 'Healthy account (adoption 87%, paying on time), but most of annual revenue sits here.',
@@ -79,7 +79,7 @@ export function CommandCentre() {
         <Kpi label="Annual recurring revenue" value={fmtL(arr)} sub="Active accounts, excluding trials" onClick={() => go('renewals')} />
         <Kpi label="Outstanding dues" value={fmtL(dues)} sub={overdue.length ? `${overdue.length} invoice${overdue.length === 1 ? '' : 's'} overdue` : 'Nothing overdue'} onClick={() => go('collections')} hot={overdue.length > 0} />
         <Kpi label="Accounts at risk" value={atRisk} sub={`of ${ASSOC.length} · health below 52`} onClick={() => go('renewals')} hot={atRisk > 0} />
-        <Kpi label="Plots under management" value={num(plots)} sub={`${num(owners)} owners registered`} onClick={() => go('associations')} />
+        <Kpi label="Plots under contract" value={num(plots)} sub={`${num(owners)} homes with a resident on the app`} onClick={() => go('associations')} />
         <Kpi label="Owner onboarding" value={(plots ? Math.round(owners / plots * 100) : 0) + '%'} sub={`${num(Math.max(0, plots - owners))} plots still to claim`} onClick={() => go('associations')} />
       </div>
 

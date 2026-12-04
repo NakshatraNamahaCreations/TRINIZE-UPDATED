@@ -15,7 +15,7 @@ async function restore(): Promise<SessionInfo | null> {
 }
 import { setAssociation } from '../lib/live';
 import { ADMIN } from '../store/data';
-import { AuthCtx, DEMO_ACCOUNT, useAuth, type Session, type SignInResult } from './auth-context';
+import { AuthCtx, DEMO_ACCOUNT, useAuth, type Session, type SignInResult, type TwoStepSetup } from './auth-context';
 
 /*
  * Signed in to the API (QA S-01), the console keeps nothing secret in the browser: the session is an HttpOnly cookie
@@ -128,7 +128,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     }
     try {
-      let res = await api<SessionInfo | { mfaRequired: true; mfaToken: string }>('POST', '/v1/auth/staff/login', { email: email.trim(), password }, { auth: false });
+      let res = await api<SessionInfo | { mfaRequired: true; mfaToken: string } | ({ mfaSetupRequired: true } & TwoStepSetup)>('POST', '/v1/auth/staff/login', { email: email.trim(), password }, { auth: false });
+      // admins and the committee must use two-step sign-in: the sign-in page walks them through setting it up
+      if ('mfaSetupRequired' in res) return { ok: false, error: '', setup: { setupToken: res.setupToken, secret: res.secret, otpauthUrl: res.otpauthUrl } };
       if ('mfaRequired' in res) {
         // two-step sign-in is on for this account: ask for the authenticator code
         const code = (await promptBox('Two-step sign-in', '', { body: 'Enter the 6-digit code from your authenticator app.', placeholder: '123456', type: 'number', confirm: 'Verify', required: true }))?.trim() ?? '';
@@ -144,7 +146,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [adopt]);
 
-  const value = useMemo(() => ({ user, restoring, notice, signIn, signOut }), [user, restoring, notice, signIn, signOut]);
+  const finishSetup = useCallback(async (setupToken: string, code: string): Promise<SignInResult> => {
+    try {
+      const res = await api<SessionInfo>('POST', '/v1/auth/staff/mfa/enrol', { setupToken, code: code.trim() }, { auth: false });
+      if (!adopt(res)) return { ok: false, error: NOT_SOCIETY };
+      setNotice(null);
+      say(STARTED);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e instanceof ApiError ? e.message : 'That didn’t work. Please try again.' };
+    }
+  }, [adopt]);
+
+  const value = useMemo(() => ({ user, restoring, notice, signIn, signOut, finishSetup }), [user, restoring, notice, signIn, signOut, finishSetup]);
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
 }
 

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Deps } from '../app.js';
 import {
   activeDays, announcementAcks, blocks, devices, events, eventSuggestions, gratitudes, issues, notifications, pollOptions, polls, posts, reactions, refreshTokens,
-  replies, rsvps, unitMembers, users, userSettings, votes,
+  pushTokens, replies, rsvps, unitMembers, users, userSettings, votes,
 } from '../db/schema.js';
 import { audit } from '../lib/audit.js';
 import { eraseAccount } from '../lib/erase.js';
@@ -22,6 +22,25 @@ export const accountRoutes = ({ config, db }: Deps): FastifyPluginAsync => async
 
   /* ---------- notifications ----------
      For anyone signed in — residents, vendors and staff all get them — so these need a login, not a flat. */
+  /**
+   * This phone, for push: any signed-in person (resident, property manager, guard) registers the Expo token the app got,
+   * and removes it on signing out. A token already held by someone else moves to whoever signed in on that phone now.
+   */
+  const PushToken = z.object({ token: z.string().regex(/^Expo(nent)?PushToken\[[^\]]{8,200}\]$/, 'Not an Expo push token'), platform: z.enum(['android', 'ios']) });
+  app.put('/me/push-token', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const userId = await userIdFrom(req, config.JWT_SECRET);
+    const b = parse(PushToken, req.body);
+    await db.insert(pushTokens).values({ token: b.token, userId, platform: b.platform })
+      .onConflictDoUpdate({ target: pushTokens.token, set: { userId, platform: b.platform, seenAt: new Date() } });
+    return reply.status(204).send();
+  });
+  app.delete('/me/push-token', async (req, reply) => {
+    const userId = await userIdFrom(req, config.JWT_SECRET);
+    const b = parse(PushToken.pick({ token: true }), req.body);
+    await db.delete(pushTokens).where(and(eq(pushTokens.token, b.token), eq(pushTokens.userId, userId)));
+    return reply.status(204).send();
+  });
+
   app.get('/notifications', async req => {
     const r = { userId: await userIdFrom(req, config.JWT_SECRET) };
     return db.select({ id: notifications.id, kind: notifications.kind, title: notifications.title, body: notifications.body, href: notifications.href, read: sql<boolean>`${notifications.readAt} is not null`, createdAt: notifications.createdAt })

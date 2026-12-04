@@ -8,7 +8,9 @@ import { badRequest, conflict, notFound } from './http.js';
 
 export const CATEGORIES = ['Electrical', 'Plumbing', 'Lifts', 'Sanitation', 'HVAC', 'Pest control', 'Appliance', 'Security', 'General maintenance'] as const;
 /** shared equipment and spaces a request can be about without belonging to any flat */
-export const COMMON_ASSETS = ['Lift', 'STP', 'Water motor', 'Generator', 'CCTV', 'Gate / security cabin', 'Parking area', 'Clubhouse', 'Garden', 'Corridor lights', 'Sump / tank', 'Drainage'] as const;
+export const COMMON_ASSETS = ['Lift', 'STP', 'Water motor', 'Generator', 'CCTV', 'Gate / security cabin', 'Parking area', 'Clubhouse', 'Garden', 'Corridor lights', 'Sump / tank', 'Drainage', 'Something else'] as const;
+/** a shared thing not in the list (pool, gym, stairs, lobby…): the resident says where, and that is the place (QA A-12) */
+export const OTHER_ASSET = 'Something else';
 export const STATUSES: IssueStatus[] = ['Submitted', 'Acknowledged', 'Assigned', 'In Progress', 'On Hold', 'Resolved', 'Closed'];
 /** how long the society office has to respond, by urgency */
 export const SLA_HOURS: Record<Priority, number> = { Emergency: 4, High: 24, Medium: 72, Low: 168 };
@@ -81,7 +83,7 @@ export async function loadIssue(db: DB | Tx, associationId: string, number: numb
   const [i] = await db.select({
     id: issues.id, number: issues.number, title: issues.title, category: issues.category, location: issues.location, priority: issues.priority,
     status: issues.status, via: issues.via, slaDueAt: issues.slaDueAt, rating: issues.rating, createdAt: issues.createdAt, reporterId: issues.reporterId,
-    reporter: users.name, unit: units.code, vendor: vendors.name, vendorId: issues.vendorId,
+    reporter: users.name, reporterPhone: users.phone, unit: units.code, vendor: vendors.name, vendorId: issues.vendorId,
     scope: issues.scope, asset: issues.asset, vendorState: issues.vendorState, scheduledAt: issues.scheduledAt, dueAt: issues.dueAt,
     costEstimate: issues.costEstimate, costActual: issues.costActual, estimateFile: issues.estimateFile, approval: issues.approval, ownerApproval: issues.ownerApproval, accessNote: issues.accessNote, escalatedAt: issues.escalatedAt,
   }).from(issues)
@@ -96,16 +98,20 @@ export async function loadIssue(db: DB | Tx, associationId: string, number: numb
     ? await db.select({ text: issueNotes.text, at: issueNotes.createdAt, by: users.name }).from(issueNotes).leftJoin(users, eq(users.id, issueNotes.userId))
       .where(eq(issueNotes.issueId, i.id)).orderBy(asc(issueNotes.createdAt))
     : undefined;
+  // a resident learns only that the office or the vendor wrote notes on their request — never the notes (QA A-11)
+  const hasInternalNotes = opts.internal ? undefined
+    : !!(await db.select({ id: issueNotes.id }).from(issueNotes).where(eq(issueNotes.issueId, i.id)).limit(1)).length;
   // money and entry instructions are the office's and the vendor's business — residents get the rest
-  const { id: _id, reporterId, costEstimate, costActual, estimateFile, accessNote, escalatedAt, ...shared } = i;
+  // …and the reporter's phone number, which only the office and the manager see (for a call about the request)
+  const { id: _id, reporterId, reporterPhone, costEstimate, costActual, estimateFile, accessNote, escalatedAt, ...shared } = i;
   // a repair inside the flat waits for the flat's yes: the resident sees that estimate and its bill, nothing else about money
   const forResident = i.ownerApproval !== 'none' ? { estimate: { amount: costEstimate, file: estimateFile, state: i.ownerApproval } } : {};
-  const rest = opts.internal ? { ...shared, costEstimate, costActual, estimateFile, accessNote, escalated: !!escalatedAt } : { ...shared, ...forResident };
+  const rest = opts.internal ? { ...shared, reporterPhone, costEstimate, costActual, estimateFile, accessNote, escalated: !!escalatedAt } : { ...shared, ...forResident };
   return {
     id: i.id, ref: ref(i.number), ...rest,
     mine: opts.viewerId ? reporterId === opts.viewerId : undefined,
     slaState: ['Resolved', 'Closed'].includes(i.status) ? 'met' : i.slaDueAt.getTime() < Date.now() ? 'over' : 'ok',
-    timeline, updates, ...(notes ? { internalNotes: notes } : {}),
+    timeline, updates, ...(notes ? { internalNotes: notes } : { hasInternalNotes }),
   };
 }
 

@@ -2,7 +2,9 @@ import { createContext, useContext } from 'react';
 
 export type Session = { name: string; email: string; role: string; initials: string };
 
-export type SignInResult = { ok: true } | { ok: false; error: string };
+/** `setup`: the account must turn on two-step sign-in first (QA S-02) — a secret to scan, then a code */
+export type TwoStepSetup = { setupToken: string; secret: string; otpauthUrl: string };
+export type SignInResult = { ok: true } | { ok: false; error: string; setup?: TwoStepSetup };
 
 export type Auth = {
   user: Session | null;
@@ -12,6 +14,8 @@ export type Auth = {
   notice: string | null;
   signIn: (email: string, password: string, remember: boolean) => Promise<SignInResult>;
   signOut: (why?: string) => void;
+  /** the 6-digit code from the authenticator app just set up: turns two-step on and signs in */
+  finishSetup: (setupToken: string, code: string) => Promise<SignInResult>;
 };
 
 /** Demo-only account — there is no backend; the real build uses Trinize OTP login. */

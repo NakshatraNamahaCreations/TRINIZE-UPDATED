@@ -8,7 +8,7 @@ import { association } from './live';
 const A = () => `/v1/admin/${association()}`;
 
 export type SiteKind = 'Inspection' | 'Meeting' | 'Follow-up' | 'Request';
-export type SiteStatus = 'Requested' | 'Scheduled' | 'Done' | 'Declined';
+export type SiteStatus = 'Requested' | 'Scheduled' | 'Done' | 'Follow-up' | 'Declined';
 export type SiteItem = {
   id: string; date: string | null; time: string | null; title: string; location: string; kind: SiteKind; status: SiteStatus;
   extra: boolean; note: string; reply: string; ref: string | null; issueStatus: string | null;
@@ -77,5 +77,5 @@ export const savePlan = (p: SitePlan) => api<SitePlan>('PUT', `${A()}/site-visit
 export const clearPlan = () => api('DELETE', `${A()}/site-visits/plan`);
 export const setDay = (date: string, o: { status?: SiteDay['status']; note?: string; start?: string; end?: string }) => api('PUT', `${A()}/site-visits/days/${date}`, o);
 export const addItem = (o: { date: string; time?: string; title: string; location?: string; kind: Exclude<SiteKind, 'Request'>; issueRef?: string }) => api<SiteItem>('POST', `${A()}/site-visits/items`, o);
-export const updateItem = (id: string, o: { status?: 'Scheduled' | 'Done' | 'Declined'; date?: string; time?: string | null; reply?: string }) => api<SiteItem>('PUT', `${A()}/site-visits/items/${id}`, o);
+export const updateItem = (id: string, o: { status?: 'Scheduled' | 'Done' | 'Follow-up' | 'Declined'; date?: string; time?: string | null; reply?: string }) => api<SiteItem>('PUT', `${A()}/site-visits/items/${id}`, o);
 export const removeItem = (id: string) => api('DELETE', `${A()}/site-visits/items/${id}`);

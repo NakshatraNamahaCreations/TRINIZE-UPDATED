@@ -74,8 +74,9 @@ export const gateRoutes = ({ config, db }: Deps): FastifyPluginAsync => async ap
   };
   const membersOf = async (unitId: string) =>
     (await db.select({ userId: unitMembers.userId }).from(unitMembers).where(and(eq(unitMembers.unitId, unitId), eq(unitMembers.status, 'active')))).map(m => m.userId);
-  const tell = async (v: Visit, title: string, body: string) => {
-    if (v.unitId) await notify(db, await membersOf(v.unitId), { kind: 'visitors', title, body, href: '/gate/' + v.id });
+  /** `urgent`: someone is at the gate waiting on the flat's answer — the push rings through quiet hours */
+  const tell = async (v: Visit, title: string, body: string, urgent = false) => {
+    if (v.unitId) await notify(db, await membersOf(v.unitId), { kind: 'visitors', title, body, href: '/gate/' + v.id, urgent });
   };
   const what = (v: Pick<Visit, 'kind' | 'name' | 'partner' | 'deliveryType'>) =>
     v.kind === 'delivery' ? `${v.partner || v.name}${v.deliveryType ? ' · ' + v.deliveryType.toLowerCase() : ''} delivery` : v.name;
@@ -191,7 +192,7 @@ export const gateRoutes = ({ config, db }: Deps): FastifyPluginAsync => async ap
     }).returning();
     if (v!.status === 'Pending') {
       await tell(v!, kind === 'delivery' ? `${what(v!)} at the gate` : `${v!.name} is at the gate`,
-        (kind === 'delivery' ? 'Allow it in, leave it at the gate, or turn it away.' : `${b.visitorType}${b.purpose ? ' · ' + b.purpose : ''}. Approve or reject.`) + (flagged ? ` Security note: ${flagged}.` : ''));
+        (kind === 'delivery' ? 'Allow it in, leave it at the gate, or turn it away.' : `${b.visitorType}${b.purpose ? ' · ' + b.purpose : ''}. Approve or reject.`) + (flagged ? ` Security note: ${flagged}.` : ''), true);
     } else if (v!.decidedVia === 'frequent') {
       await tell(v!, `${v!.name} is coming up`, 'Let in on your standing permission.');
     }
@@ -250,6 +251,8 @@ export const gateRoutes = ({ config, db }: Deps): FastifyPluginAsync => async ap
     }).where(and(eq(visits.id, id), eq(visits.status, v.status))).returning();
     if (!u) throw conflict('changed', 'This entry just changed. Refresh and try again.');
     visitChanged(u);
+    // the gate's own actions belong in the society's record too (QA S-10: a let-in and an exit were missing from it)
+    await audit(db, g.associationId, g.userId, g.name, `let in ${what(u)} at ${g.gate}${pass ? ' on a pass' : ''}`);
     if (pass || v.kind === 'delivery') await tell(u, `${what(u)} has come in`, `Let in at ${g.gate}.`);
     return shape([await one(id, g.associationId)], 'guard')[0];
   });
@@ -263,6 +266,23 @@ export const gateRoutes = ({ config, db }: Deps): FastifyPluginAsync => async ap
       .where(and(eq(visits.id, id), eq(visits.associationId, g.associationId), eq(visits.status, 'Inside'))).returning();
     if (!u) throw conflict('not_inside', 'This visitor isn’t marked as inside.');
     visitChanged(u);
+    await audit(db, g.associationId, g.userId, g.name, `${what(u)} left through ${g.gate}${b.proofUrl ? ' (with a photo)' : ''}`);
+    return shape([await one(id, g.associationId)], 'guard')[0];
+  });
+
+  /**
+   * "Mark exit" was a mistaken tap (QA A-21): the guard who marked it can take it back within two minutes, and the visitor
+   * is inside again. After that, or for another guard, the exit stands — the record isn't something to rewrite later.
+   */
+  app.post('/gate/visits/:id/exit/undo', async req => {
+    const g = await guardOf(req);
+    const { id } = parse(Id, req.params);
+    const [u] = await db.update(visits).set({ status: 'Inside', exitedAt: null, exitGuardName: null })
+      .where(and(eq(visits.id, id), eq(visits.associationId, g.associationId), eq(visits.status, 'Left'), eq(visits.exitGuardName, g.name),
+        sql`${visits.exitedAt} > now() - interval '2 minutes'`)).returning();
+    if (!u) throw conflict('too_late', 'This exit can no longer be undone.');
+    visitChanged(u);
+    await audit(db, g.associationId, g.userId, g.name, `took back the exit of ${what(u)} at ${g.gate} — still inside`);
     return shape([await one(id, g.associationId)], 'guard')[0];
   });
 

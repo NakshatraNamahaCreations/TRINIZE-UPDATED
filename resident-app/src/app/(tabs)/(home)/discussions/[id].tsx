@@ -62,7 +62,7 @@ export default function DiscussionDetail() {
       <Header title={t('post.title')} back="/discussions" bell />
       <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
         <Card style={d.state === 'hidden' && { opacity: 0.6 }}>
-          <Pressable onPress={() => menu('post', d.id, d.by, d.unit, d.title + '\n\n' + d.body)} hitSlop={10} accessibilityLabel={t('menu.more')} style={s.more}>
+          <Pressable onPress={() => menu('post', d.id, d.by, d.unit, d.body ? d.title + '\n\n' + d.body : d.title)} hitSlop={10} accessibilityLabel={t('menu.more')} style={s.more}>
             <Icon name="ellipsis-horizontal" size={20} color={C.ink2} />
           </Pressable>
           <Row>
@@ -72,7 +72,7 @@ export default function DiscussionDetail() {
           </Row>
           <Txt w={800} style={{ fontSize: 16, marginTop: 4, paddingRight: 34 }}>{d.title}</Txt>
           <Meta style={{ marginTop: 3 }}>{d.by}{hideUnit(d.by) ? '' : ' · ' + d.unit} · {d.when}</Meta>
-          <Txt style={{ fontSize: 13.5, color: C.ink2, marginTop: 10, lineHeight: 21 }}>{d.body}</Txt>
+          {!!d.body && <Txt style={{ fontSize: 13.5, color: C.ink2, marginTop: 10, lineHeight: 21 }}>{d.body}</Txt>}
           {open && <Reactions d={d} />}
         </Card>
 

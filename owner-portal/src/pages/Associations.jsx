@@ -138,7 +138,7 @@ export function Associations() {
           <div className="tbl-wrap">
             <table className="tbl assoc-tbl">
               <thead><tr>
-                <th className="sl">Sl. no.</th>{th('name', 'Association')}{th('status', 'Status')}{th('plan', 'Plan')}{th('plots', 'Plots', true)}{th('adopt', 'Owners onboarded')}
+                <th className="sl">Sl. no.</th>{th('name', 'Association')}{th('status', 'Status')}{th('plan', 'Plan')}{th('plots', 'Plots (contract)', true)}{th('adopt', 'Owners onboarded')}
                 {th('annual', 'Annual value', true)}{th('pay', 'Payment')}{th('renewal', 'Renewal')}{th('health', 'Health')}<th />
               </tr></thead>
               <tbody>

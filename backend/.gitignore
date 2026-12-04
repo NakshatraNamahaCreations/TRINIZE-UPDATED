@@ -4,3 +4,6 @@ dist
 uploads
 .data
 uploads-test
+
+# local database backups
+backups/

@@ -1,6 +1,7 @@
 import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { SyncNotice, useLoaded } from '@/components/SyncNotice';
 import { Card, EmptyState, Header, IconTile, Meta, Screen, Segmented, stagger, Txt } from '@/components/ui';
 import { useT } from '@/i18n';
 import type { NotifTarget } from '@/store/data';
@@ -15,6 +16,7 @@ export default function Notifications() {
   const { state, actions } = useStore();
   const { t } = useT();
   const [tab, setTab] = useState<Tab>('all');
+  const loaded = useLoaded('community');
   // filter on goTo — the field every notification sets — not on the emoji
   const list = state.notifs.filter(n => (tab === 'all' ? true : tab === 'unread' ? n.unread : tab === 'issues' ? n.goTo === 'issues' : n.goTo !== 'issues'));
 
@@ -24,7 +26,8 @@ export default function Notifications() {
       <View style={s.bar}>
         <Meta>{t('notif.count', { n: unreadCount(state) })}</Meta>
       </View>
-      {!list.length && <EmptyState icon="notifications-off-outline" title={t('notif.empty.t')} body={t('notif.empty.b')} />}
+      <SyncNotice part="community" />
+      {!list.length && loaded && <EmptyState icon="notifications-off-outline" title={t('notif.empty.t')} body={t('notif.empty.b')} />}
       {list.map((n, i) => (
         <Card key={n.id} delay={stagger(i)} style={[s.notif, n.unread && s.unread]} onPress={() => { actions.readNotif(n.id); router.navigate((n.href as Href | undefined) ?? TARGET[n.goTo]); }}>
           <IconTile name={n.icon} size={36} bg={n.c} fg={n.tc} />

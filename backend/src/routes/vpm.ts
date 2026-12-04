@@ -54,7 +54,9 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
     const attention = await db.select({
       aid: issues.associationId, society: associations.short, number: issues.number, title: issues.title, category: issues.category, priority: issues.priority, status: issues.status, slaDueAt: issues.slaDueAt,
       overdue: sql<boolean>`${issues.slaDueAt} < now() and ${issues.status} <> 'On Hold'`,
-    }).from(issues).innerJoin(associations, eq(associations.id, issues.associationId))
+      // how long it has been open, and the flat it is about (none for a common area)
+      createdAt: issues.createdAt, unit: units.code,
+    }).from(issues).innerJoin(associations, eq(associations.id, issues.associationId)).leftJoin(units, eq(units.id, issues.unitId))
       .where(and(inArray(issues.associationId, rows.map(r => r.id)), sql`${issues.status} not in ('Resolved','Closed')`,
         sql`(${issues.priority} = 'Emergency' or ${issues.status} = 'Submitted' or (${issues.slaDueAt} < now() and ${issues.status} <> 'On Hold'))`))
       .orderBy(sql`case when ${issues.priority} = 'Emergency' then 0 when ${issues.slaDueAt} < now() then 1 else 2 end`, issues.slaDueAt).limit(6);

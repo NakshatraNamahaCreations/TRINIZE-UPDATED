@@ -96,5 +96,11 @@ export async function download(path: string, filename: string) {
 }
 
 export const rupees = (n: number) => (n < 0 ? '−' : '') + '₹' + Math.abs(n).toLocaleString('en-IN');
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "2026-11-19" (or a full timestamp) as "19 Nov 2026" — how every date on this page reads (QA S-09); anything else as given */
+export const dmy = (d: string | null | undefined) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d ?? '');
+  return m ? `${Number(m[3])} ${MON[Number(m[2]) - 1]} ${m[1]}` : (d ?? '');
+};
 export const thisMonth = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7);
 export const inDays = (n: number) => new Date(Date.now() + 5.5 * 3600e3 + n * 864e5).toISOString().slice(0, 10);

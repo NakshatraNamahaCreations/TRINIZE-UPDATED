@@ -6,7 +6,7 @@ import { useToast } from '../components/toast-context';
 import { Empty, PageHead, Pill, Stat, IconBtn } from '../components/ui';
 import { ApiError, LIVE } from '../lib/api';
 import * as fin from '../lib/finance';
-import { CHARGE_TYPES, inDays, PAYMENT_MODES, REPORTS, rupees, thisMonth } from '../lib/finance';
+import { CHARGE_TYPES, dmy, inDays, PAYMENT_MODES, REPORTS, rupees, thisMonth } from '../lib/finance';
 
 type Tab = 'overview' | 'billing' | 'payments' | 'flats' | 'expenses' | 'bank' | 'reports' | 'setup';
 type P = { fail: (e: unknown) => void; done: (msg: string, sub?: string) => void; version: number; bump: () => void; /** open another tab of this page */ go: (tab: Tab) => void };
@@ -91,7 +91,7 @@ function Overview({ fail, version, go }: P) {
         </div>
         <div className="card"><b>Latest payments</b>
           <table className="a-tbl compact" style={{ marginTop: 8 }}><tbody>
-            {d.recentPayments.map(p => <tr key={p.id}><td><span className="num">{p.unit}</span><div style={small}>{p.number} · {p.mode} · {p.receivedOn}</div></td><td className="num" style={{ textAlign: 'right' }}><b>{rupees(p.amount)}</b></td></tr>)}
+            {d.recentPayments.map(p => <tr key={p.id}><td><span className="num">{p.unit}</span><div style={small}>{p.number} · {p.mode} · {dmy(p.receivedOn)}</div></td><td className="num" style={{ textAlign: 'right' }}><b>{rupees(p.amount)}</b></td></tr>)}
             {!d.recentPayments.length && <tr><td style={small}>No payment has been recorded yet.</td></tr>}
           </tbody></table>
           {more('Record a payment', 'payments')}
@@ -219,7 +219,7 @@ function Billing({ fail, done, version, bump }: P) {
               <td><span className="cell-t num">{b.number}</span>{b.description && <div style={small}>{b.description}</div>}</td>
               <td data-l="Flat">{b.unit}</td><td data-l="Charge">{b.chargeType}<div style={small}>{b.period}</div></td>
               <td data-l="Amount" className="num">{rupees(b.amount)}{b.waived > 0 && <div style={small}>{rupees(b.waived)} waived</div>}</td>
-              <td data-l="Due" className="num"><b>{rupees(b.due)}</b></td><td data-l="Due date" className="num">{b.dueDate}</td>
+              <td data-l="Due" className="num"><b>{rupees(b.due)}</b></td><td data-l="Due date" className="num">{dmy(b.dueDate)}</td>
               <td data-l="Status"><Pill tone={BILL_TONE[b.status] ?? 'dim'}>{b.status}</Pill></td>
               <td>{b.due > 0 && <div style={{ display: 'flex', gap: 6 }}>
                 <IconBtn icon={Percent} label="Waive" onClick={async () => { const v = await formBox({ title: `Waive part of ${b.number}`, body: `${rupees(b.due)} is still due on this bill.`, confirm: 'Record waiver', fields: [{ key: 'amount', label: 'Amount to waive (₹)', type: 'number', value: String(b.due), required: true }, { key: 'reason', label: 'Why', hint: 'Kept on record.', type: 'textarea', required: true }] }); const a = num(v?.amount ?? ''); if (v && a) void act(fin.waive(b.id, a, v.reason!.trim()), 'Waiver recorded'); }} />
@@ -237,7 +237,7 @@ function Billing({ fail, done, version, bump }: P) {
 function ReceiptView({ r, onClose }: { r: fin.Receipt; onClose: () => void }) {
   return (
     <div className="card receipt" style={{ marginTop: 14, maxWidth: 520 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><div><b style={{ fontSize: 16 }}>{r.society}</b><div style={small}>Payment receipt</div></div><div style={{ textAlign: 'right' }}><b className="num">{r.number}</b><div style={small}>{r.receivedOn}</div></div></div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><div><b style={{ fontSize: 16 }}>{r.society}</b><div style={small}>Payment receipt</div></div><div style={{ textAlign: 'right' }}><b className="num">{r.number}</b><div style={small}>{dmy(r.receivedOn)}</div></div></div>
       {r.reversed && <div style={{ color: 'var(--bad)', fontWeight: 700, marginTop: 8 }}>REVERSED — {r.reverseReason}</div>}
       <table className="a-tbl compact" style={{ marginTop: 10 }}><tbody>
         <tr><td>Received from</td><td style={{ textAlign: 'right' }}>{r.payerName || '—'} · {r.unit}</td></tr>
@@ -293,7 +293,7 @@ function Payments({ fail, done, version, bump }: P) {
             <td><button className="cell-t num" onClick={() => show(p.id)} style={{ color: 'var(--acc)' }}>{p.number}</button>{p.reversed && <div style={{ fontSize: 12, color: 'var(--bad)' }}>Reversed · {p.reverseReason}</div>}</td>
             <td data-l="Flat">{p.unit}</td><td data-l="Amount" className="num"><b>{rupees(p.amount)}</b></td>
             <td data-l="Mode">{p.mode}<div style={small}>{p.chequeNo ? `Cheque ${p.chequeNo} · ${p.chequeStatus}` : p.reference}</div></td>
-            <td data-l="Date" className="num">{p.receivedOn}</td><td data-l="By">{p.source === 'resident' ? 'Resident, in the app' : p.byName}</td>
+            <td data-l="Date" className="num">{dmy(p.receivedOn)}</td><td data-l="By">{p.source === 'resident' ? 'Resident, in the app' : p.byName}</td>
             <td>{!p.reversed && <div style={{ display: 'flex', gap: 6 }}>
               {p.chequeStatus === 'Pending' && <><IconBtn icon={CheckCircle} label="Cleared" tone="good" onClick={() => after(fin.cheque(p.id, 'Cleared'), 'Cheque cleared')} /><IconBtn icon={XCircle} label="Bounced" tone="danger" onClick={() => after(fin.cheque(p.id, 'Bounced'), 'Cheque bounced — receipt reversed')} /></>}
               {p.chequeStatus !== 'Pending' && <IconBtn icon={ArrowUUpLeft} label="Reverse" tone="danger" onClick={async () => { const r = (await ask(`Reverse ${p.number}? Give the reason.`)); if (r) void after(fin.reversePayment(p.id, r), 'Payment reversed'); }} />}
@@ -347,7 +347,7 @@ function Flats({ fail, done, version, bump }: P) {
             <div className="no-print" style={{ display: 'flex', gap: 6 }}><button className="a-btn ghost" onClick={() => fin.download(`/ledger/${ledId}?format=csv`, `ledger-${led.unit}.csv`).catch(fail)}>Download</button><button className="a-btn ghost" onClick={() => setLed(null)}>Close</button></div></div>
           <table className="a-tbl compact" style={{ marginTop: 8 }}><tbody>
             <tr><th>Date</th><th>Particulars</th><th>Charge</th><th>Payment</th><th>Balance</th></tr>
-            {led.lines.map((l, i) => <tr key={i}><td className="num">{l.date}</td><td>{l.what}<div style={small}>{l.ref}</div></td><td className="num">{l.charge ? rupees(l.charge) : ''}</td><td className="num">{l.payment ? rupees(l.payment) : ''}</td><td className="num"><b>{rupees(l.balance)}</b></td></tr>)}
+            {led.lines.map((l, i) => <tr key={i}><td className="num">{dmy(l.date)}</td><td>{l.what}<div style={small}>{l.ref}</div></td><td className="num">{l.charge ? rupees(l.charge) : ''}</td><td className="num">{l.payment ? rupees(l.payment) : ''}</td><td className="num"><b>{rupees(l.balance)}</b></td></tr>)}
             {!led.lines.length && <tr><td colSpan={5} style={small}>Nothing has been billed to or received from this flat.</td></tr>}
           </tbody></table>
         </div>
@@ -391,8 +391,8 @@ function Expenses({ fail, done, version, bump }: P) {
         {page.map((x, rowNo) => (
           <tr key={x.id}><td className="sl num">{sl(rowNo)}</td>
             <td><span className="cell-t num">{x.number}</span><div style={small}>{[x.description, x.billNo && 'Bill ' + x.billNo, x.fromMaintenance && 'from Maintenance'].filter(Boolean).join(' · ')}</div>{x.receiptUrl && <a href={x.receiptUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12 }}>View bill</a>}</td>
-            <td data-l="Paid to">{x.payee}</td><td data-l="Head">{x.head}</td><td data-l="Amount" className="num"><b>{rupees(x.amount)}</b></td><td data-l="Date" className="num">{x.date}</td>
-            <td data-l="Status"><Pill tone={EXP_TONE[x.status]}>{x.status}</Pill>{x.paidOn && <div style={small}>{x.paidOn} · {x.paymentMode}</div>}</td>
+            <td data-l="Paid to">{x.payee}</td><td data-l="Head">{x.head}</td><td data-l="Amount" className="num"><b>{rupees(x.amount)}</b></td><td data-l="Date" className="num">{dmy(x.date)}</td>
+            <td data-l="Status"><Pill tone={EXP_TONE[x.status]}>{x.status}</Pill>{x.paidOn && <div style={small}>{dmy(x.paidOn)} · {x.paymentMode}</div>}</td>
             <td><div style={{ display: 'flex', gap: 6 }}>
               {x.status === 'Pending approval' && <><IconBtn icon={Check} label="Approve" tone="good" primary onClick={() => act(fin.decideExpense(x.id, 'approve'), 'Approved')} /><IconBtn icon={X} label="Reject" tone="danger" onClick={() => act(fin.decideExpense(x.id, 'reject'), 'Rejected')} /></>}
               {x.status === 'Approved' && <IconBtn icon={CheckCircle} label="Mark paid" tone="good" primary onClick={async () => { const v = await formBox({ title: `Mark ${x.number} as paid`, body: `${rupees(x.amount)} to ${x.payee}.`, confirm: 'Mark paid', fields: [{ key: 'mode', label: 'Paid by', options: ['Bank transfer', 'UPI', 'Cash', 'Cheque'] }, { key: 'reference', label: 'Reference or cheque number', hint: 'Optional.' }] }); const mode = PAYMENT_MODES.find(p => p === v?.mode); if (v && mode) void act(fin.payExpense(x.id, mode, v.reference?.trim() || undefined), 'Marked paid'); }} />}
@@ -428,7 +428,7 @@ function BankTab({ fail, done, version, bump }: P) {
           <tr><th className="sl">Sl. no.</th><th>Date</th><th>Bank says</th><th>Money out</th><th>Money in</th><th>In the books</th></tr>
           {page.map((l, rowNo) => (
             <tr key={l.id}><td className="sl num">{sl(rowNo)}</td>
-              <td className="num">{l.date}</td><td>{l.description}<div style={small}>{l.reference}</div></td>
+              <td className="num">{dmy(l.date)}</td><td>{l.description}<div style={small}>{l.reference}</div></td>
               <td data-l="Money out" className="num">{l.moneyOut ? rupees(l.moneyOut) : ''}</td><td data-l="Money in" className="num">{l.moneyIn ? rupees(l.moneyIn) : ''}</td>
               <td data-l="In the books">
                 {l.status === 'Matched' && <><Pill tone="good">Matched</Pill> <span style={{ fontSize: 13 }}>{l.matchedTo}</span><div style={small}>{l.matchedHow === 'auto' ? 'matched automatically' : 'matched by hand'}{l.matchedTo !== 'Journal entry' && <> · <button onClick={() => act(fin.unmatchLine(l.id), 'Unmatched')} style={{ color: 'var(--acc)' }}>undo</button></>}</div></>}
@@ -555,7 +555,7 @@ function Setup({ fail, done, version, bump }: P) {
         <div className="a-tbl-wrap" style={{ maxHeight: 280, overflowY: 'auto', marginTop: 10 }}><table className="a-tbl compact"><tbody>
           <tr><th>Entry</th><th>Date</th><th>What</th><th>Lines</th><th /></tr>
           {entries.slice(0, 60).map(e => (
-            <tr key={e.id} style={e.reversed ? { opacity: 0.55 } : undefined}><td className="num">{e.ref}</td><td className="num">{e.date}</td><td>{e.memo}<div style={small}>{e.source} · {e.byName}{e.reversed ? ' · reversed' : ''}</div></td>
+            <tr key={e.id} style={e.reversed ? { opacity: 0.55 } : undefined}><td className="num">{e.ref}</td><td className="num">{dmy(e.date)}</td><td>{e.memo}<div style={small}>{e.source} · {e.byName}{e.reversed ? ' · reversed' : ''}</div></td>
               <td style={{ fontSize: 12 }}>{e.lines.map((l, i) => <div key={i}>{l.debit ? 'Dr' : 'Cr'} {l.account}{l.unit ? ' · ' + l.unit : ''} {rupees(l.debit || l.credit)}</div>)}</td>
               <td>{!e.reversed && !e.isReversal && ['journal', 'opening', 'bank'].includes(e.source) && <IconBtn icon={ArrowUUpLeft} label="Reverse" tone="danger" onClick={async () => { const r = (await ask(`Reverse ${e.ref}? Give the reason.`)); if (r) void act(fin.reverseEntry(e.id, r), 'Entry reversed'); }} />}</td></tr>
           ))}

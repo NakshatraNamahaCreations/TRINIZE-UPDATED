@@ -18,6 +18,11 @@ export const useRefreshTick = () => useSyncExternalStore(subscribe, () => tick, 
 let reloadStore: () => Promise<void> = async () => {};
 export const registerStoreRefresh = (fn: () => Promise<void>) => { reloadStore = fn; return () => { if (reloadStore === fn) reloadStore = async () => {}; }; };
 
+/** "read again if it has been a while": when the app comes back to the screen, or a request is opened (QA A-02) */
+let reloadIfStale: () => void = () => {};
+export const registerStaleRefresh = (fn: () => void) => { reloadIfStale = fn; return () => { if (reloadIfStale === fn) reloadIfStale = () => {}; }; };
+export const refreshIfStale = () => reloadIfStale();
+
 const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 export async function refreshEverything() {
   tick++;

@@ -1,7 +1,8 @@
 import { ArrowRight, CircleNotch, EnvelopeSimple, Eye, EyeSlash, Heart, Key, LockSimple, ShieldCheck, Sparkle, Ticket, WarningCircle } from '@phosphor-icons/react';
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
-import { DEMO_ACCOUNT, useAuth } from '../auth/auth-context';
+import { DEMO_ACCOUNT, useAuth, type TwoStepSetup as Setup } from '../auth/auth-context';
+import { TwoStepSetup } from '../components/TwoStepSetup';
 import { useToast } from '../components/toast-context';
 import { LIVE } from '../lib/api';
 import { SOCIETY } from '../store/data';
@@ -15,7 +16,7 @@ const FEATURES = [
 ];
 
 export function Login() {
-  const { user, signIn, notice } = useAuth();
+  const { user, signIn, notice, finishSetup } = useAuth();
   const toast = useToast();
   const nav = useNavigate();
   const loc = useLocation();
@@ -28,6 +29,8 @@ export function Login() {
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // the account must turn on two-step sign-in before the console opens (QA S-02)
+  const [setup, setSetup] = useState<Setup | null>(null);
 
   if (user) return <Navigate to={from} replace />;
 
@@ -42,7 +45,7 @@ export function Login() {
     setBusy(true);
     const res = await signIn(email, password, remember);
     setBusy(false);
-    if (!res.ok) { setError(res.error); return; }
+    if (!res.ok) { if (res.setup) { setSetup(res.setup); return; } setError(res.error); return; }
     toast('Welcome back', LIVE ? 'Signed in to your society’s console' : 'Signed in to ' + SOCIETY.name);
     nav(from, { replace: true });
   };
@@ -78,6 +81,16 @@ export function Login() {
       </aside>
 
       <main className="login-main">
+        {setup ? (
+          <TwoStepSetup setup={setup} onCancel={() => { setSetup(null); setPassword(''); }}
+            onDone={async code => {
+              const r = await finishSetup(setup.setupToken, code);
+              if (!r.ok) return r.error;
+              toast('Two-step sign-in is on', 'You’ll enter a code from your authenticator app each time you sign in.');
+              nav(from, { replace: true });
+              return null;
+            }} />
+        ) : (
         <form className="login-card" onSubmit={submit} noValidate>
           <div className="login-brand mobile">
             <div className="mark"><Heart size={16} weight="fill" color="#fff" /></div>
@@ -135,6 +148,7 @@ export function Login() {
             </>
           )}
         </form>
+        )}
       </main>
     </div>
   );

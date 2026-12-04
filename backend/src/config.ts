@@ -16,6 +16,11 @@ const Env = z.object({
   EMAILJS_TEMPLATE_ID: z.string().default(''),
   EMAILJS_PUBLIC_KEY: z.string().default(''),
   EMAILJS_PRIVATE_KEY: z.string().default(''),
+  /** push to phones: off = nothing leaves (the in-app list still records everything); expo = Expo's push service.
+   *  Android delivery also needs the app built with a Firebase project and its FCM key uploaded to Expo. */
+  PUSH: z.enum(['off', 'expo']).default('off'),
+  /** optional: only if "enhanced push security" is switched on for the Expo project */
+  EXPO_ACCESS_TOKEN: z.string().default(''),
   /** paying dues in the app. off = no gateway connected; mock = a stand-in gateway for development and tests */
   PAYMENTS: z.enum(['off', 'mock']).default('off'),
   MSG91_AUTH_KEY: z.string().default(''),
@@ -27,6 +32,8 @@ const Env = z.object({
    *       the new consoles are being deployed; off = console sign-in only through the HttpOnly cookie (QA S-01)
    */
   STAFF_LEGACY_TOKENS: z.enum(['on', 'off']).default('on'),
+  /** staff roles that must use two-step sign-in (comma-separated; empty = optional for everyone) — QA S-02 */
+  STAFF_2FA_ROLES: z.string().default('admin,committee'),
   UPLOAD_DIR: z.string().default('uploads'),
   /** optional: switches the assistant, AI moderation and tone rewrite from built-in rules to an OpenAI GPT model */
   OPENAI_API_KEY: z.string().default(''),

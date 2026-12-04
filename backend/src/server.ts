@@ -5,7 +5,7 @@ import { aiFrom } from './lib/ai.js';
 import { sendDue } from './lib/comms.js';
 import { sweep } from './lib/maintenance.js';
 import { messengerFrom } from './lib/messenger.js';
-import { alertOverstays } from './lib/overstay.js';
+import { alertOverstays, remindParcels } from './lib/overstay.js';
 import { smsFrom } from './lib/sms.js';
 
 const config = loadConfig();
@@ -29,6 +29,9 @@ const overstays = setInterval(() => {
   alertOverstays(handle.db, messenger).catch(e => { if (Date.now() > quietUntil) { quietUntil = Date.now() + 3600_000; app.log.error(e, 'delivery overstay check failed (has migration 0028 run?)'); } });
 }, 30_000);
 overstays.unref();
+// parcels left at the gate: the flat is reminded after four hours, then daily (QA S-06)
+const parcels = setInterval(() => { remindParcels(handle.db).catch(e => app.log.error(e, 'parcel reminders failed')); }, 10 * 60_000);
+parcels.unref();
 
 
 const stop = async () => { await app.close(); await handle.close(); process.exit(0); };

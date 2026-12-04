@@ -1,4 +1,5 @@
 import { buildApp } from '../src/app.js';
+import type { Pusher } from '../src/lib/push.js';
 import { loadConfig } from '../src/config.js';
 import { openDb } from '../src/db/client.js';
 import { DEMO, seed } from '../src/db/seed.js';
@@ -7,14 +8,14 @@ import { MemoryMessenger } from '../src/lib/messenger.js';
 import { MemorySms } from '../src/lib/sms.js';
 
 /** A fresh API on an in-memory Postgres, migrated and seeded with the demo society. */
-export async function testApp(opts: { ai?: Ai; env?: Record<string, string> } = {}) {
-  const config = loadConfig({ NODE_ENV: 'test', JWT_SECRET: 'test-secret-test-secret-test-secret-123', SMS_PROVIDER: 'memory', PAYMENTS: 'mock', UPLOAD_DIR: 'uploads-test', PUBLIC_URL: 'http://api.test', ...opts.env });
+export async function testApp(opts: { ai?: Ai; env?: Record<string, string>; pusher?: Pusher } = {}) {
+  const config = loadConfig({ NODE_ENV: 'test', JWT_SECRET: 'test-secret-test-secret-test-secret-123', SMS_PROVIDER: 'memory', PAYMENTS: 'mock', UPLOAD_DIR: 'uploads-test', PUBLIC_URL: 'http://api.test', STAFF_2FA_ROLES: '', ...opts.env });
   const h = await openDb('pglite', { migrate: true });
   const seeded = await seed(h.db);
   const { associationId } = seeded;
   const sms = new MemorySms();
   const messenger = new MemoryMessenger();
-  const app = await buildApp({ config, db: h.db, sms, ai: opts.ai, messenger });
+  const app = await buildApp({ config, db: h.db, sms, ai: opts.ai, messenger, pusher: opts.pusher });
 
   const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, opts: { token?: string; body?: unknown } = {}) => {
     const res = await app.inject({ method, url, headers: opts.token ? { authorization: 'Bearer ' + opts.token } : {}, payload: opts.body as never });

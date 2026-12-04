@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { SyncNotice, useLoaded } from '@/components/SyncNotice';
 import { ago } from '@/lib/live';
 import { Card, EmptyState, Header, Meta, Pill, Row, Screen, stagger, Txt } from '@/components/ui';
+import { useMinute } from '@/lib/useMinute';
 import { useT } from '@/i18n';
 import { useStore } from '@/store/store';
 import { C } from '@/theme';
@@ -11,6 +12,7 @@ export default function MyIssues() {
   const { state, actions } = useStore();
   const loaded = useLoaded('issues');
   const { t, tx } = useT();
+  useMinute();
   const mine = state.issues.filter(i => i.mine);
 
   return (

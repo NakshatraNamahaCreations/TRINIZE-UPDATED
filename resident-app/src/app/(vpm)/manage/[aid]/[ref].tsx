@@ -1,29 +1,32 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { Image, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Image, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { useUI } from '@/components/Overlay';
+import { ago, Avatar, CATEGORY_ICON, Option, PageTop, Panel, Sheet, slaLine, statusWord } from '@/components/vpm/Kit';
 import { Chip } from '@/components/Sheets';
 import { Btn, Card, EmptyState, Icon, Input, Meta, Pill, Row, Sect, Txt } from '@/components/ui';
-import { useT } from '@/i18n';
+import { useT, type Key } from '@/i18n';
 import { API_URL, ApiError } from '@/lib/api';
 import { uploadPhoto } from '@/lib/live';
+import { clock, dayMonth, todayIst, weekdayOf } from '@/lib/manager';
 import { ImagePicker } from '@/lib/native';
 import {
-  addInvoice, addNote, decideEstimate, invoicesFor, messages, move, rupees, sendMessage, setEstimate, setInvoice, ticket, tickets, vendorProgress, vendors, when,
-  type Invoice, type Message, type Ticket, type Vendor,
+  addInvoice, addNote, addSiteItem, decideEstimate, invoicesFor, messages, move, rupees, sendMessage, setEstimate, setInvoice, siteBoard, ticket, tickets, vendorProgress, vendors, vpmMe, when,
+  type Invoice, type Message, type SiteDay, type Ticket, type Vendor,
 } from '@/lib/vpm';
 import { nextDays } from '@/store/dates';
 import { C } from '@/theme';
 
 const TIMES: [string, number, number][] = [['9:00 AM', 9, 0], ['11:00 AM', 11, 0], ['2:00 PM', 14, 0], ['4:00 PM', 16, 0], ['6:00 PM', 18, 0]];
 const INV_TONE = { Pending: 'warn', Approved: 'acc', Paid: 'good', Rejected: 'bad' } as const;
+const PRI_FG = { Emergency: C.bad, High: C.bad, Medium: '#9A6700', Low: C.ink2 } as const;
+/** a vendor whose trade matches the job: "Plumbing" for a plumbing request, "Lifts" for a lift */
+const matches = (v: Vendor, category: string) => { const a = v.category.toLowerCase(), b = category.toLowerCase(); return a.includes(b.slice(0, 5)) || b.includes(a.slice(0, 5)); };
 
 /** One request, as the property manager works it: the next step, the vendor, the money, the resident. */
 export default function VpmTicket() {
   const { aid, ref } = useLocalSearchParams<{ aid: string; ref: string }>();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { t, tx } = useT();
   const { toast } = useUI();
   const [it, setIt] = useState<Ticket | null>(null);
@@ -52,6 +55,13 @@ export default function VpmTicket() {
   const [closeNote, setCloseNote] = useState('');
   const [others, setOthers] = useState<Ticket[]>([]);
   const [dupOf, setDupOf] = useState('');
+  // the sheets the buttons at the top open: send or change the vendor, mark it fixed, put it on a visit
+  const [sheet, setSheet] = useState<null | 'vendor' | 'fix' | 'visit'>(null);
+  const [fixNote, setFixNote] = useState('');
+  const [visitDays, setVisitDays] = useState<SiteDay[] | null>(null);
+  const [society, setSociety] = useState('');
+  const scroller = useRef<ScrollViewInstance>(null);
+  const [msgY, setMsgY] = useState(0);
 
   const fail = useCallback((e: unknown) => toast(e instanceof ApiError ? e.message : t('live.failed'), 'alert-circle'), [toast, t]);
   const side = useCallback(() => {
@@ -61,8 +71,32 @@ export default function VpmTicket() {
   useEffect(() => {
     ticket(aid, ref).then(x => { setIt(x); setEst(x.costEstimate ? String(x.costEstimate) : ''); setScope(x.scope); setEstFile(x.estimateFile ?? null); }).catch(e => { if (e instanceof ApiError && e.status === 404) setMissing(true); else fail(e); });
     vendors(aid).then(setVlist).catch(() => {});
+    vpmMe().then(m => setSociety(m.societies.find(x => x.id === aid)?.name ?? '')).catch(() => {});
     side();
   }, [aid, ref, fail, side]);
+
+  /** send a vendor — picking it up first when nobody has; changing one puts the job on hold for a moment, then gives it to the new vendor */
+  const sendVendor = () => act(async () => {
+    if (it?.status === 'Submitted') await move(aid, ref, 'Acknowledged');
+    if (it?.status === 'Assigned' || it?.status === 'In Progress') await move(aid, ref, 'On Hold', { note: t('pm.q.changingVendor') });
+    const r = await move(aid, ref, 'Assigned', { vendorId, accessNote: access.trim() || undefined });
+    setSheet(null);
+    return r;
+  }, t('mgr.assigned'));
+  const openVisits = () => {
+    setSheet('visit'); setVisitDays(null);
+    const today = todayIst();
+    siteBoard(aid, today, 28).then(b => setVisitDays(b.days.filter(d => d.status === 'Planned' && !d.checkedOutAt && d.date >= today))).catch(e => { fail(e); setVisitDays([]); });
+  };
+  const toVisit = async (d: SiteDay) => {
+    if (busy || !it) return;
+    setBusy(true);
+    try {
+      await addSiteItem(aid, { date: d.date, title: it.title, kind: 'Inspection', issueRef: ref, location: it.scope === 'common' ? it.location : it.unit ?? it.location });
+      setSheet(null);
+      toast(t('pm.q.onVisit', { day: `${t(('vpm.dy.' + weekdayOf(d.date)) as Key)} ${dayMonth(d.date)}` }), 'calendar');
+    } catch (e) { fail(e); } finally { setBusy(false); }
+  };
 
   /** run one action on the ticket and show what the server now holds */
   const act = async (work: () => Promise<Ticket>, done: string) => {
@@ -127,14 +161,7 @@ export default function VpmTicket() {
     void act(() => addNote(aid, ref, v), t('mgr.noteSaved'));
   };
 
-  const header = (
-    <View style={[s.hdr, { paddingTop: insets.top + 10 }]}>
-      <Pressable hitSlop={12} accessibilityLabel={t('common.back')} onPress={() => (router.canGoBack() ? router.back() : router.navigate('/manage'))}>
-        <Icon name="chevron-back" size={24} color={C.ink2} />
-      </Pressable>
-      <Txt w={800} style={{ fontSize: 16, flex: 1 }}>{ref}</Txt>
-    </View>
-  );
+  const header = <PageTop title={t('pm.q.title')} right={ref} onBack={() => (router.canGoBack() ? router.back() : router.navigate('/manage/requests'))} />;
   if (missing) return <View style={s.page}>{header}<EmptyState icon="ticket-outline" title={t('issue.nf.t')} /></View>;
   if (!it) return <View style={s.page}>{header}</View>;
 
@@ -142,33 +169,84 @@ export default function VpmTicket() {
   const vs = it.vendorState ?? 'Assigned';
   const withVendor = !!it.vendor && (it.status === 'Assigned' || it.status === 'In Progress');
   const vendorPhone = vlist.find(v => v.name === it.vendor)?.phone;
+  const word = statusWord(it, false);
+  const sla = slaLine(it, t);
+  const best = [...vlist].sort((a, b) => Number(matches(b, it.category)) - Number(matches(a, it.category)));
 
   return (
     <KeyboardAvoidingView style={s.page} behavior="padding">
       {header}
-      <ScrollView contentContainerStyle={{ paddingBottom: 28 }} keyboardShouldPersistTaps="handled">
-        <Card>
-          <Row>
-            <Pill tone={closed ? 'good' : 'acc'}>{tx('status', it.status)}</Pill>
-            <Pill tone={it.priority === 'Low' ? 'dim' : it.priority === 'Medium' ? 'warn' : 'bad'}>{tx('pri', it.priority)}</Pill>
-            <Pill tone="dim">{it.category}</Pill>
-            {it.slaState === 'over' && <Pill tone="bad">{t('mgr.overdue')}</Pill>}
-          </Row>
-          <Txt w={800} style={{ fontSize: 16, marginTop: 8 }}>{it.title}</Txt>
-          {it.updates.filter(u => u.text).map((u, i) => <Txt key={i} style={s.body}>{u.text}</Txt>)}
-          {it.updates.filter(u => u.photoUrl).map((u, i) => <Image key={i} source={{ uri: u.photoUrl! }} style={s.photo} resizeMode="cover" />)}
-          <View style={s.facts}>
-            <Fact icon="person-outline" label={t('mgr.raisedBy')} value={`${it.reporter ?? '—'}${it.unit ? ' · ' + it.unit : ''}`} />
-            <Fact icon="location-outline" label={t('mgr.where')} value={it.scope === 'common' ? `${t('mgr.common')}${it.asset ? ' · ' + it.asset : ''} · ${it.location}` : it.location} />
-            <Fact icon="time-outline" label={t('mgr.respondBy')} value={when(it.slaDueAt)} />
-            {!!it.vendor && <Fact icon="construct-outline" label={t('mgr.vendor')} value={`${it.vendor} · ${tx('vstate', vs)}${it.scheduledAt ? ' · ' + when(it.scheduledAt) : ''}`} />}
-            {!!it.accessNote && <Fact icon="key-outline" label={t('mgr.access')} value={it.accessNote} />}
-            {it.rating !== null && <Fact icon="star-outline" label={t('mgr.rating')} value={`${it.rating} / 5`} />}
+      <ScrollView ref={scroller} contentContainerStyle={{ paddingBottom: 28 }} keyboardShouldPersistTaps="handled">
+        {/* what it is, where, and how it stands */}
+        <View style={s.hero}>
+          <View style={s.heroIc}><Icon name={CATEGORY_ICON[it.category] ?? 'construct-outline'} size={26} color={C.acc} /></View>
+          <View style={{ flex: 1 }}>
+            <Txt w={800} style={{ fontSize: 21, lineHeight: 27 }} accessibilityRole="header">{it.title}</Txt>
+            <Meta style={{ fontSize: 13.5, marginTop: 4 }}>{[society, it.scope === 'common' ? `${t('pm.common')}${it.asset ? ' · ' + it.asset : ''}` : it.unit ?? it.location].filter(Boolean).join(' · ')}</Meta>
           </View>
-          {!!vendorPhone && withVendor && (
-            <Btn variant="ghost" icon="call-outline" label={t('mgr.callVendor', { name: it.vendor! })} onPress={() => Linking.openURL('tel:' + vendorPhone.replace(/\s/g, '')).catch(() => {})} style={{ marginTop: 10, alignSelf: 'flex-start' }} />
+        </View>
+        <View style={s.tags}>
+          <Txt w={800} style={{ fontSize: 14, color: word.fg }}>{t(word.key)}</Txt>
+          <Txt w={700} style={{ fontSize: 14, color: PRI_FG[it.priority] }}>{t('pm.q.priority', { p: tx('pri', it.priority) })}</Txt>
+          <Pill tone="dim">{tx('cat', it.category)}</Pill>
+        </View>
+        {!!sla.text && (
+          <View style={[s.tags, { marginTop: 4 }]}>
+            {sla.alarm && <Icon name="alarm-outline" size={15} color={sla.fg} />}
+            <Txt w={700} style={{ fontSize: 13.5, color: sla.fg }}>{sla.text}</Txt>
+          </View>
+        )}
+        {!closed && <Meta style={{ fontSize: 12.5, marginHorizontal: 18, marginTop: 2 }}>{t('mgr.respondBy')}: {when(it.slaDueAt)}</Meta>}
+        {(it.updates.some(u => u.text) || it.updates.some(u => u.photoUrl)) && (
+          <Panel style={{ marginTop: 12 }}>
+            {it.updates.filter(u => u.text).map((u, i) => <Txt key={i} style={s.body}>“{u.text}”</Txt>)}
+            {it.updates.filter(u => u.photoUrl).map((u, i) => <Image key={i} source={{ uri: u.photoUrl! }} style={s.photo} resizeMode="cover" />)}
+          </Panel>
+        )}
+
+        {/* who raised it (call or message them) and who is doing it */}
+        <Panel style={{ marginTop: 12 }}>
+          <View style={s.person}>
+            <Avatar name={it.reporter ?? '?'} size={42} />
+            <View style={{ flex: 1 }}>
+              <Txt w={800} style={{ fontSize: 15.5 }}>{it.reporter ?? '—'}</Txt>
+              <Meta style={{ fontSize: 13 }}>{[it.unit, t('pm.q.reported', { when: ago(it.createdAt, t) })].filter(Boolean).join(' · ')}</Meta>
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+            {!!it.reporterPhone && <Btn variant="ghost" icon="call-outline" label={t('pm.q.call')} onPress={() => void Linking.openURL('tel:' + it.reporterPhone).catch(() => {})} style={{ flex: 1, minHeight: 44, borderColor: C.line }} textStyle={{ color: C.ink, fontSize: 14 }} />}
+            <Btn variant="ghost" icon="chatbubble-outline" label={t('pm.q.message')} onPress={() => scroller.current?.scrollTo({ y: msgY, animated: true })} style={{ flex: 1, minHeight: 44, borderColor: C.line }} textStyle={{ color: C.ink, fontSize: 14 }} />
+          </View>
+          {!!it.vendor && (
+            <View style={[s.person, s.personLine]}>
+              <Avatar name={it.vendor} size={42} />
+              <View style={{ flex: 1 }}>
+                <Txt w={800} style={{ fontSize: 15.5 }}>{it.vendor}</Txt>
+                <Meta style={{ fontSize: 13 }}>{[vlist.find(v => v.name === it.vendor)?.category, tx('vstate', vs), it.scheduledAt ? when(it.scheduledAt) : null].filter(Boolean).join(' · ')}</Meta>
+              </View>
+              {!!vendorPhone && (
+                <Pressable onPress={() => Linking.openURL('tel:' + vendorPhone.replace(/\s/g, '')).catch(() => {})} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('mgr.callVendor', { name: it.vendor })} style={s.roundCall}>
+                  <Icon name="call-outline" size={19} color={C.acc} />
+                </Pressable>
+              )}
+            </View>
           )}
-        </Card>
+          {!!it.accessNote && <Meta style={{ marginTop: 10, fontSize: 13 }}>{t('mgr.access')}: {it.accessNote}</Meta>}
+          {it.rating !== null && <Meta style={{ marginTop: 6, fontSize: 13 }}>{t('mgr.rating')}: {it.rating} / 5</Meta>}
+        </Panel>
+
+        {/* the one step that moves it on, then the others */}
+        {!closed && (
+          <View style={{ marginHorizontal: 16, gap: 10 }}>
+            {it.status === 'Submitted' && <Btn full icon="hand-right-outline" label={t('pm.q.start')} disabled={busy} onPress={() => act(() => move(aid, ref, 'Acknowledged'), t('mgr.acknowledged'))} style={s.primary} textStyle={s.primaryT} />}
+            {it.status === 'Acknowledged' && <Btn full icon="construct-outline" label={t('pm.q.sendVendor')} disabled={busy} onPress={() => { setVendorId(''); setAccess(''); setSheet('vendor'); }} style={s.primary} textStyle={s.primaryT} />}
+            {(it.status === 'Assigned' || it.status === 'In Progress') && <Btn full icon="checkmark-circle-outline" label={t('pm.q.fixed')} disabled={busy} onPress={() => { setFixNote(''); setSheet('fix'); }} style={s.primary} textStyle={s.primaryT} />}
+            {it.status === 'On Hold' && <Btn full icon="play-outline" label={t('mgr.resume')} disabled={busy} onPress={() => act(() => move(aid, ref, it.vendor ? 'Assigned' : 'In Progress', { note: t('mgr.resumedNote') }), t('mgr.saved'))} style={s.primary} textStyle={s.primaryT} />}
+            {it.status === 'Submitted' && <Btn full variant="ghost" icon="construct-outline" label={t('pm.q.sendVendor')} disabled={busy} onPress={() => { setVendorId(''); setAccess(''); setSheet('vendor'); }} style={s.second} textStyle={s.secondT} />}
+            {(it.status === 'Assigned' || it.status === 'In Progress') && <Btn full variant="ghost" icon="swap-horizontal" label={t('pm.q.changeVendor')} disabled={busy} onPress={() => { setVendorId(''); setAccess(it.accessNote ?? ''); setSheet('vendor'); }} style={s.second} textStyle={s.secondT} />}
+            <Btn full variant="ghost" icon="calendar-outline" label={t('pm.q.addVisit')} disabled={busy} onPress={openVisits} style={s.second} textStyle={s.secondT} />
+          </View>
+        )}
 
         {!closed && (
           <>
@@ -187,16 +265,6 @@ export default function VpmTicket() {
                 </View>
               )}
 
-              {it.status === 'Submitted' && <Btn full icon="checkmark" label={t('mgr.acknowledge')} disabled={busy} onPress={() => act(() => move(aid, ref, 'Acknowledged', { note: n }), t('mgr.acknowledged'))} />}
-
-              {it.status === 'Acknowledged' && (
-                <>
-                  <Txt w={700} style={s.label}>{t('mgr.pickVendor')}</Txt>
-                  <View style={s.chips}>{vlist.map(v => <Chip key={v.id} label={`${v.name} · ${v.category}`} on={vendorId === v.id} onPress={() => setVendorId(v.id)} />)}</View>
-                  <Input value={access} onChangeText={setAccess} placeholder={t('mgr.accessPh')} maxLength={300} style={{ marginTop: 10 }} />
-                  <Btn full icon="construct-outline" label={t('mgr.assign')} disabled={busy || !vendorId} onPress={() => act(() => move(aid, ref, 'Assigned', { vendorId, accessNote: access.trim() || undefined }), t('mgr.assigned'))} style={{ marginTop: 10 }} />
-                </>
-              )}
 
               {withVendor && (
                 <>
@@ -218,9 +286,7 @@ export default function VpmTicket() {
                 </>
               )}
 
-              {it.status === 'On Hold'
-                ? <Btn full icon="play-outline" label={t('mgr.resume')} disabled={busy} onPress={() => act(() => move(aid, ref, it.vendor ? 'Assigned' : 'In Progress', { note: t('mgr.resumedNote') }), t('mgr.saved'))} />
-                : it.status !== 'Submitted' && <Btn full variant="ghost" icon="pause-outline" label={t('mgr.hold')} disabled={busy} onPress={() => act(() => move(aid, ref, 'On Hold', { note: n ?? t('mgr.holdNote') }), t('mgr.saved'))} style={{ marginTop: 8 }} />}
+              {it.status !== 'On Hold' && it.status !== 'Submitted' && <Btn full variant="ghost" icon="pause-outline" label={t('mgr.hold')} disabled={busy} onPress={() => act(() => move(aid, ref, 'On Hold', { note: n ?? t('mgr.holdNote') }), t('mgr.saved'))} style={{ marginTop: 8 }} />}
 
               {/* closing it without a vendor (N-06): sorted on the spot, or the same as another request */}
               <View style={s.closeBox}>
@@ -325,7 +391,7 @@ export default function VpmTicket() {
           )}
         </Card>
 
-        <Sect title={t('mgr.resident')} />
+        <View onLayout={e => setMsgY(e.nativeEvent.layout.y)}><Sect title={t('mgr.resident')} /></View>
         <Card>
           {!msgs.length && <Meta>{t('mgr.noMsgs')}</Meta>}
           {msgs.map(m => (
@@ -360,23 +426,53 @@ export default function VpmTicket() {
           </View>
         </Card>
       </ScrollView>
+
+      <Sheet visible={sheet === 'vendor'} onClose={() => setSheet(null)} title={t(it.vendor ? 'pm.q.changeVendor' : 'pm.q.sendVendor')} sub={it.title}>
+        <Txt w={800} style={s.sheetLabel}>{t('pm.q.whoGoes')}</Txt>
+        {!vlist.length && <Meta>{t('pm.q.noVendors')}</Meta>}
+        {best.map(v => (
+          <Option key={v.id} on={vendorId === v.id} title={v.name} sub={v.category} badge={matches(v, it.category) ? t('pm.q.best') : undefined} onPress={() => setVendorId(v.id)} />
+        ))}
+        <Txt w={800} style={s.sheetLabel}>{t('mgr.access')}</Txt>
+        <Input value={access} onChangeText={setAccess} placeholder={t('mgr.accessPh')} maxLength={300} />
+        <Btn full icon="construct-outline" label={vendorId ? t('pm.q.sendName', { name: vlist.find(v => v.id === vendorId)?.name ?? '' }) : t('pm.q.pickFirst')} disabled={busy || !vendorId}
+          onPress={() => void sendVendor()} style={{ marginHorizontal: 0, marginTop: 16, minHeight: 50 }} />
+      </Sheet>
+
+      <Sheet visible={sheet === 'fix'} onClose={() => setSheet(null)} title={t('pm.q.fixed')} sub={it.title}>
+        <Txt w={800} style={s.sheetLabel}>{t('pm.q.whatDone')}</Txt>
+        <Input value={fixNote} onChangeText={setFixNote} placeholder={t('mgr.resolveNotePh')} maxLength={500} multiline style={{ minHeight: 90, textAlignVertical: 'top' }} />
+        <Meta style={{ marginTop: 8, fontSize: 13 }}>{t('pm.q.fixB')}</Meta>
+        <Btn full icon="checkmark-done" label={t('pm.q.fixed')} disabled={busy || fixNote.trim().length < 3}
+          onPress={() => { void closeYourself(fixNote.trim(), t('mgr.resolvedSelf')); setSheet(null); }} style={{ marginHorizontal: 0, marginTop: 16, minHeight: 50 }} />
+      </Sheet>
+
+      <Sheet visible={sheet === 'visit'} onClose={() => setSheet(null)} title={t('pm.q.addVisit')} sub={t('pm.q.addVisitB')}>
+        {visitDays === null && <Meta>{t('pm.loading')}</Meta>}
+        {visitDays?.length === 0 && <>
+          <Meta style={{ fontSize: 13.5 }}>{t('pm.q.noVisits')}</Meta>
+          <Btn full variant="ghost" icon="calendar-outline" label={t('pm.v.planner')} onPress={() => { setSheet(null); router.push({ pathname: '/manage/[aid]/visits', params: { aid } }); }} style={{ marginHorizontal: 0, marginTop: 12 }} />
+        </>}
+        {(visitDays ?? []).map(d => (
+          <Option key={d.date} on={false} title={`${t(('vpm.day.' + weekdayOf(d.date)) as Key)} ${dayMonth(d.date)}`} sub={`${clock(d.start)} – ${clock(d.end)} · ${t('pm.items', { n: d.items.length })}`} onPress={() => void toVisit(d)} />
+        ))}
+      </Sheet>
     </KeyboardAvoidingView>
   );
 }
 
-function Fact({ icon, label, value }: { icon: Parameters<typeof Icon>[0]['name']; label: string; value: string }) {
-  return (
-    <View style={s.fact}>
-      <Icon name={icon} size={16} color={C.ink3} style={{ marginTop: 1 }} />
-      <View style={{ flex: 1 }}>
-        <Meta>{label}</Meta>
-        <Txt w={600} style={{ fontSize: 13.5 }}>{value}</Txt>
-      </View>
-    </View>
-  );
-}
-
 const s = StyleSheet.create({
+  hero: { flexDirection: 'row', gap: 14, alignItems: 'flex-start', marginHorizontal: 18, marginTop: 4 },
+  heroIc: { width: 54, height: 54, borderRadius: 16, backgroundColor: C.accBg, borderWidth: 1, borderColor: C.accBorder, alignItems: 'center', justifyContent: 'center' },
+  tags: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginHorizontal: 18, marginTop: 12 },
+  person: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  personLine: { marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: C.line },
+  roundCall: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.accBg, alignItems: 'center', justifyContent: 'center' },
+  primary: { marginHorizontal: 0, marginVertical: 0, minHeight: 52, borderRadius: 16, backgroundColor: '#5B34D6', borderColor: '#5B34D6' },
+  primaryT: { fontSize: 15.5 },
+  second: { marginHorizontal: 0, marginVertical: 0, minHeight: 50, borderRadius: 16, borderColor: C.line },
+  secondT: { fontSize: 15, color: C.ink },
+  sheetLabel: { fontSize: 14.5, marginTop: 12, marginBottom: 8 },
   closeBox: { marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.line },
   page: { flex: 1, backgroundColor: C.bg },
   hdr: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingBottom: 10, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: C.line },

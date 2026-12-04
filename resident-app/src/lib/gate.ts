@@ -159,6 +159,8 @@ export const letIn = (id: string) => api<Visit>('POST', `/v1/gate/visits/${id}/e
 export async function markExit(id: string, photo?: string) {
   return api<Visit>('POST', `/v1/gate/visits/${id}/exit`, { proofUrl: photo ? await uploadPhoto(photo) : undefined });
 }
+/** take back a mistaken "Mark exit" — the same guard, within two minutes */
+export const undoExit = (id: string) => api<Visit>('POST', `/v1/gate/visits/${id}/exit/undo`);
 export async function keepParcel(id: string, photo?: string) {
   return api<Visit>('POST', `/v1/gate/visits/${id}/keep`, { proofUrl: photo ? await uploadPhoto(photo) : undefined });
 }

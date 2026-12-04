@@ -128,7 +128,7 @@ export const siteVisitRoutes = ({ config, db }: Deps): FastifyPluginAsync => asy
   const schedule = async (me: Awaited<ReturnType<typeof residentOf>>, aid: string, today: string) => {
     const { plan, days: list } = await days(aid, today, 28);
     const ids = list.map(d => d.id).filter((x): x is string => !!x);
-    const items = await detail(ids.length ? await db.select().from(siteItems).where(and(inArray(siteItems.visitId, ids), inArray(siteItems.status, ['Scheduled', 'Done']))) : []);
+    const items = await detail(ids.length ? await db.select().from(siteItems).where(and(inArray(siteItems.visitId, ids), inArray(siteItems.status, ['Scheduled', 'Done', 'Follow-up']))) : []);
     // another resident's request, or work on someone else's flat, is theirs: other residents see only that it is on the list
     const isMine = (i: (typeof items)[number]) => i.requestedBy === me.userId || i.issue?.reporterId === me.userId || (!!i.issue && i.issue.unitId === me.unitId);
     const isPrivate = (i: (typeof items)[number]) => i.kind === 'Request' || i.issue?.scope === 'unit';
@@ -209,7 +209,7 @@ export const siteVisitRoutes = ({ config, db }: Deps): FastifyPluginAsync => asy
     const open = await db.select().from(siteVisits).where(and(eq(siteVisits.associationId, aid), lt(siteVisits.date, from), isNotNull(siteVisits.checkedInAt), isNull(siteVisits.checkedOutAt))).orderBy(asc(siteVisits.date));
     list.unshift(...open.map(v => ({ id: v.id, date: v.date, start: v.start, end: v.end, status: v.status, note: v.note, checkedInAt: v.checkedInAt, checkedOutAt: v.checkedOutAt, report: v.report })));
     const ids = list.map(d => d.id).filter((x): x is string => !!x);
-    const items = await detail(ids.length ? await db.select().from(siteItems).where(and(inArray(siteItems.visitId, ids), inArray(siteItems.status, ['Scheduled', 'Done']))) : []);
+    const items = await detail(ids.length ? await db.select().from(siteItems).where(and(inArray(siteItems.visitId, ids), inArray(siteItems.status, ['Scheduled', 'Done', 'Follow-up']))) : []);
     const waiting = await detail(await db.select().from(siteItems).where(and(eq(siteItems.associationId, aid), eq(siteItems.status, 'Requested'))).orderBy(asc(siteItems.createdAt)));
     const strip = ({ requestedBy: _r, issue, ...i }: (typeof items)[number]) => ({ ...i, ref: issue?.ref ?? null, issueStatus: issue?.status ?? null });
     return {
@@ -259,9 +259,9 @@ export const siteVisitRoutes = ({ config, db }: Deps): FastifyPluginAsync => asy
     if (!v?.checkedInAt) throw conflict('not_checked_in', 'Check in to the visit first.');
     if (v.checkedOutAt) throw conflict('already_checked_out', 'This visit is finished already.');
     const [u] = await db.update(siteVisits).set({ checkedOutAt: new Date(), report, status: 'Done' }).where(eq(siteVisits.id, v.id)).returning();
-    // what was planned and not done goes back to the list of requests, so it isn't lost
+    // a resident's request that wasn't done — not reached, or marked for a follow-up — goes back to the list of requests, so it isn't lost
     const left = await db.update(siteItems).set({ visitId: null, time: null, status: 'Requested' })
-      .where(and(eq(siteItems.visitId, v.id), eq(siteItems.kind, 'Request'), eq(siteItems.status, 'Scheduled'))).returning({ by: siteItems.requestedBy });
+      .where(and(eq(siteItems.visitId, v.id), eq(siteItems.kind, 'Request'), inArray(siteItems.status, ['Scheduled', 'Follow-up']))).returning({ by: siteItems.requestedBy });
     const asked = await db.selectDistinct({ id: siteItems.requestedBy }).from(siteItems).where(eq(siteItems.visitId, v.id));
     const who = [...new Set([...asked, ...left].map(x => ('id' in x ? x.id : x.by)).filter((x): x is string => !!x))];
     await notify(db, who, { kind: 'issues', title: `The property manager’s visit report for ${date}`, body: report.slice(0, 140), href: '/visits' });
@@ -308,6 +308,9 @@ export const siteVisitRoutes = ({ config, db }: Deps): FastifyPluginAsync => asy
       const [i] = await db.select({ id: issues.id }).from(issues).where(and(eq(issues.associationId, aid), eq(issues.number, Number(b.issueRef.slice(4)))));
       if (!i) throw notFound('That request');
       issueId = i.id;
+      // once is enough: it is already waiting for, or planned on, a visit
+      const [dup] = await db.select({ id: siteItems.id }).from(siteItems).where(and(eq(siteItems.issueId, i.id), inArray(siteItems.status, ['Requested', 'Scheduled'])));
+      if (dup) throw conflict('already_on_visit', 'That request is already on the visit list.');
     }
     const v = await ensureVisit(aid, b.date);
     if (v.status === 'Cancelled') throw cancelled();
@@ -322,26 +325,30 @@ export const siteVisitRoutes = ({ config, db }: Deps): FastifyPluginAsync => asy
     const { aid, s } = await staff(req, WRITERS);
     const { id } = parse(AidId, req.params);
     const b = parse(z.object({
-      status: z.enum(['Scheduled', 'Done', 'Declined']).optional(), date: Day.optional(), time: Time.nullable().optional(),
+      status: z.enum(['Scheduled', 'Done', 'Follow-up', 'Declined']).optional(), date: Day.optional(), time: Time.nullable().optional(),
       title: z.string().trim().min(3).max(120).optional(), location: z.string().trim().max(120).optional(), reply: z.string().trim().max(300).optional(),
     }), req.body);
     const [it] = await db.select().from(siteItems).where(and(eq(siteItems.id, id), eq(siteItems.associationId, aid)));
     if (!it) throw notFound('That visit item');
     const visit = b.date ? await ensureVisit(aid, b.date) : it.visitId ? (await db.select().from(siteVisits).where(eq(siteVisits.id, it.visitId)))[0] : undefined;
     const visitId = visit?.id ?? null;
-    if ((b.status === 'Scheduled' || b.status === 'Done') && !visitId) throw badRequest('date_required', 'Choose the day of the visit.');
+    const onVisit = b.status === 'Scheduled' || b.status === 'Done' || b.status === 'Follow-up';
+    if (onVisit && !visitId) throw badRequest('date_required', 'Choose the day of the visit.');
     // nothing new goes on a cancelled visit; taking an item off it (declining) is still fine
-    if (visit?.status === 'Cancelled' && (b.date || b.status === 'Scheduled' || b.status === 'Done')) throw cancelled();
+    if (visit?.status === 'Cancelled' && (b.date || onVisit)) throw cancelled();
     const [u] = await db.update(siteItems).set({
       visitId, ...(b.status ? { status: b.status as SiteItemStatus } : {}), ...(b.time !== undefined ? { time: b.time } : {}),
       ...(b.title ? { title: b.title } : {}), ...(b.location !== undefined ? { location: b.location } : {}), ...(b.reply !== undefined ? { reply: b.reply } : {}),
     }).where(eq(siteItems.id, id)).returning();
     const [out] = await detail([u!]);
     if (b.status && b.status !== it.status) {
-      await audit(db, aid, s.userId, s.name, `${b.status === 'Declined' ? 'Declined' : b.status === 'Done' ? 'Completed' : 'Scheduled'} “${it.title}” on the on-site visit`);
-      if (it.requestedBy) {
+      await audit(db, aid, s.userId, s.name, `${b.status === 'Declined' ? 'Declined' : b.status === 'Done' ? 'Completed' : b.status === 'Follow-up' ? 'Marked for a follow-up' : 'Scheduled'} “${it.title}” on the on-site visit`);
+      // undoing a mark made on the visit (back to planned) is not news for the resident
+      const undo = b.status === 'Scheduled' && (it.status === 'Done' || it.status === 'Follow-up');
+      if (it.requestedBy && !undo) {
         const title = b.status === 'Declined' ? 'Your visit request was declined'
           : b.status === 'Done' ? 'The property manager looked at your request'
+          : b.status === 'Follow-up' ? 'The property manager looked at your request and will follow up'
           : `Your request is on the property manager’s visit${out!.date ? ' on ' + out!.date : ''}${u!.time ? ' at ' + u!.time : ''}`;
         await notify(db, [it.requestedBy], { kind: 'issues', title, body: (u!.reply || it.title).slice(0, 140), href: '/visits' });
       }

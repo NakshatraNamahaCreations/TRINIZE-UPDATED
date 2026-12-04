@@ -67,7 +67,7 @@ export function Owners() {
   if (!LIVE) {
     return (
       <>
-        <PageHead title="Owners" sub="The owner portal." />
+        <PageHead title="Owners" sub="What flat owners see in the app’s owner portal — rent, repairs and documents for their flat." />
         <Empty icon={Key} title="Connect the console to the API" body="Owner access, documents and payouts are kept on the server. Set VITE_API_URL to use them." />
       </>
     );

@@ -38,6 +38,41 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
   });
 
   /**
+   * The whole discussion feed, as residents see it plus what is held or hidden (QA S-04: the committee could only see
+   * flagged items, so an ordinary post couldn't be checked from the web). Newest first; `state` narrows it.
+   */
+  app.get('/:aid/posts', async req => {
+    const { aid } = await staff(req);
+    const { state } = parse(z.object({ state: z.enum(['all', 'published', 'held', 'hidden']).default('all') }), req.query);
+    const rows = await db.select({
+      id: posts.id, number: posts.number, title: posts.title, body: posts.body, state: posts.state, pinned: posts.pinned, createdAt: posts.createdAt, by: users.name,
+      unit: sql<string | null>`(select u.code from unit_members m join units u on u.id = m.unit_id where m.user_id = ${posts.authorId} limit 1)`,
+      replies: sql<number>`(select count(*)::int from replies r where r.post_id = ${posts.id})`,
+      reactions: sql<number>`(select count(*)::int from reactions x where x.post_id = ${posts.id})`,
+    }).from(posts).leftJoin(users, eq(users.id, posts.authorId))
+      .where(and(eq(posts.associationId, aid), state === 'all' ? undefined : eq(posts.state, state))).orderBy(desc(posts.createdAt)).limit(200);
+    return rows.map(({ number, ...p }) => ({ ...p, ref: 'D-' + number, by: p.by ?? 'Former resident' }));
+  });
+
+  /** Hide a post from the feed, or put a hidden one back — always with a reason, which goes to the audit log. */
+  app.post('/:aid/posts/:ref/visibility', async req => {
+    const { aid, s } = await staff(req, ['admin', 'moderator', 'operator']);
+    const { ref } = parse(Aid.extend({ ref: z.string().regex(/^D-\d+$/) }), req.params);
+    const b = parse(z.object({ visible: z.boolean(), reason: z.string().trim().min(3, 'Say why').max(300), message: z.string().trim().max(500).optional() }), req.body);
+    const [p] = await db.select().from(posts).where(and(eq(posts.associationId, aid), eq(posts.number, Number(ref.slice(2)))));
+    if (!p) throw notFound('Post');
+    const to = b.visible ? 'published' : 'hidden';
+    if (p.state === to) return { ref, state: to };
+    await db.update(posts).set({ state: to }).where(eq(posts.id, p.id));
+    await audit(db, aid, s.userId, s.name, `discussion ${ref} ${b.visible ? 'restored' : 'hidden'} · reason: “${b.reason}”`);
+    if (p.authorId) {
+      await notify(db, [p.authorId], { kind: 'discussions', title: 'Update on your discussion post',
+        body: b.message || (b.visible ? 'A moderator reviewed your post and it’s visible again.' : 'A moderator removed your post under the community guidelines.'), href: '/profile/account' });
+    }
+    return { ref, state: to };
+  });
+
+  /**
    * Decide an item. Allowed publishes held content; Hidden removes it; Warned author / Rewrite suggested
    * keep it out of view, tell the author, and (for a warning) count against their standing.
    */
@@ -137,7 +172,8 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
     const { aid } = await staff(req);
     return db.select({
       id: events.id, title: events.title, description: events.description, location: events.location, startsAt: events.startsAt, minutes: events.minutes, capacity: events.capacity,
-      going: sql<number>`${events.baseGoing} + (select count(*)::int from rsvps v where v.event_id = ${events.id} and v.status = 'Going')`,
+      // counted from the RSVPs only: events.base_going was demo padding (374 RSVPs from 7 residents, QA S-03)
+      going: sql<number>`(select count(*)::int from rsvps v where v.event_id = ${events.id} and v.status = 'Going')`,
       waitlist: sql<number>`(select count(*)::int from rsvps v where v.event_id = ${events.id} and v.status = 'Waitlist')`,
     }).from(events).where(and(eq(events.associationId, aid), sql`${events.startsAt} + make_interval(mins => ${events.minutes}) >= now()`)).orderBy(events.startsAt);
   });
@@ -147,7 +183,7 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
     const list = await db.select().from(polls).where(eq(polls.associationId, aid)).orderBy(desc(polls.createdAt));
     const opts = await db.select({
       pollId: pollOptions.pollId, label: pollOptions.label, position: pollOptions.position,
-      votes: sql<number>`${pollOptions.baseVotes} + (select count(*)::int from votes v where v.option_id = ${pollOptions.id})`,
+      votes: sql<number>`(select count(*)::int from votes v where v.option_id = ${pollOptions.id})`, // cast votes only (QA S-03)
     }).from(pollOptions).innerJoin(polls, eq(polls.id, pollOptions.pollId)).where(eq(polls.associationId, aid)).orderBy(pollOptions.position);
     return list.map(p => ({
       id: p.id, question: p.question, eligibility: p.eligibility, closesAt: p.closesAt, closed: !!p.closedAt || p.closesAt.getTime() < Date.now(),
@@ -193,11 +229,10 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
     return { closed: true };
   });
 
-  /** votes on a poll: the ones cast in the app plus any counted before it */
+  /** votes on a poll: the ones cast in the app (QA S-03 — no seeded "votes counted before" any more) */
   const votesOn = async (pollId: string) => {
     const [cast] = (await db.select({ n: sql<number>`count(*)::int` }).from(votes).where(eq(votes.pollId, pollId))) as [{ n: number }];
-    const [base] = (await db.select({ n: sql<number>`coalesce(sum(${pollOptions.baseVotes}), 0)::int` }).from(pollOptions).where(eq(pollOptions.pollId, pollId))) as [{ n: number }];
-    return cast.n + base.n;
+    return cast.n;
   };
 
   /**
@@ -260,7 +295,7 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
     if (!e) throw notFound('Event');
     const moved = (b.startsAt !== undefined && new Date(b.startsAt).getTime() !== e.startsAt.getTime()) || (b.location !== undefined && b.location !== e.location);
     if (b.startsAt && moved && new Date(b.startsAt).getTime() <= Date.now()) throw conflict('starts_in_past', 'The start time must be in the future.');
-    const people = await attendees(id), going = e.baseGoing + people.filter(p => p.status === 'Going').length;
+    const people = await attendees(id), going = people.filter(p => p.status === 'Going').length;
     if (b.capacity !== undefined && b.capacity < going) throw conflict('below_going', `${going} ${going === 1 ? 'person is' : 'people are'} already going, so the capacity can’t be lower than that.`);
     const { startsAt, ...rest } = b;
     const [now] = await db.update(events).set({ ...rest, ...(startsAt ? { startsAt: new Date(startsAt) } : {}) }).where(eq(events.id, id)).returning();

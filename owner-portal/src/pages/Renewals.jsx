@@ -58,7 +58,7 @@ export function Renewals() {
           {LIVE && weekPlan().map(r => <li key={r.head} style={{ margin: '7px 0' }}><Ink>{r.head}</Ink> — {r.text}</li>)}
           {!LIVE && <>
           <li style={{ margin: '7px 0' }}><Ink>Prestige Lakeside Habitat (15 days, ₹11.6L)</Ink> — healthy, so this is an uplift conversation, not a rescue. They asked for the community module in August; price it into the renewal.</li>
-          <li style={{ margin: '7px 0' }}><Ink>Nandi Hills (4 days, ₹30.2K)</Ink> — the import bug is the whole story. Fix ISS-2038, run the import for them, and onboarding moves before the trial closes.</li>
+          <li style={{ margin: '7px 0' }}><Ink>Nandi Hills (4 days, ₹30.2K)</Ink> — the import bug is the whole story. Fix SUP-2038, run the import for them, and onboarding moves before the trial closes.</li>
           <li style={{ margin: '7px 0' }}><Ink>Coastal Grove (12 days, ₹74.8K)</Ink> — verification is a 20-minute internal task blocking ₹74.8K. Do it today.</li>
           <li style={{ margin: '7px 0' }}><Ink>Green Meadows (already 15 days late)</Ink> — chase the ₹2,016, but the real problem is a 68% → 61% adoption slide. Money alone will not hold this account.</li>
           </>}

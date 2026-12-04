@@ -7,11 +7,10 @@ import { Btn, Card, Header, Meta, Screen, Sect, Txt } from '@/components/ui';
 import { LANGS, useT, type Key } from '@/i18n';
 import { confirm } from '@/lib/confirm';
 import { dues, rupees } from '@/lib/dues';
-import { DEMO } from '@/lib/flags';
 import { useFocusEffect } from '@/lib/refresh';
 import { formatPhone, useAuth } from '@/store/auth';
 import { ME, SOCIETY } from '@/store/data';
-import { TRY_TOTAL, useStore } from '@/store/store';
+import { useStore } from '@/store/store';
 import { C } from '@/theme';
 import { showPhone } from '@/lib/phone';
 
@@ -40,12 +39,6 @@ export default function Profile() {
         </View>
       </Card>
 
-      {DEMO && !LIVE && <>
-        <Sect title={t('profile.demo')} />
-        <Card delay={60} style={{ paddingVertical: 4 }}>
-          <NavRow icon="compass-outline" title={t('tour.title')} sub={t('profile.tour.s', { done: Object.keys(state.tried).length, total: TRY_TOTAL })} onPress={() => router.push('/tour')} last />
-        </Card>
-      </>}
 
       <Sect title={t('profile.prefs')} />
       <Card delay={120} style={{ paddingVertical: 4 }}>

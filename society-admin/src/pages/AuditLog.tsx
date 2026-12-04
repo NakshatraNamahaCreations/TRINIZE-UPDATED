@@ -13,7 +13,7 @@ const isSystem = (a: AuditEntry) => a.who.startsWith('System');
 /** what part of the console an entry is about, read from its own wording */
 const AREAS: [string, PillTone, RegExp][] = [
   ['Issues', 'acc', /\bISS-\d+|work order|vendor|\bSLA\b/i],
-  ['Moderation', 'warn', /\bMOD-\d+|moderation|removed a|abuse-guard|threshold/i],
+  ['Moderation', 'warn', /\bMOD-\d+|moderation|removed a|abuse-guard|threshold|discussion D-\d+/i],
   ['Residents', 'bad', /standing of|restricted|suspended|reactivated|member verified|warned/i],
   ['Announcements', 'acc', /announcement|\bAN-\d+|message sent|notice/i],
   ['Events & polls', 'good', /\bevent|\bpoll|\bRSVP|\bvote/i],
@@ -57,6 +57,13 @@ export function AuditLog() {
     .filter(a => !actor || a.who === actor)
     .filter(a => !term || (a.who + ' ' + a.what).toLowerCase().includes(term));
   const shown = list.slice(0, limit);
+  // the same person doing the same thing several times in a row ("rearranged the towers" ×5) reads as one line (QA S-10);
+  // the count is kept, and every entry is still in the export
+  const runs: { a: AuditEntry; n: number; first: AuditEntry }[] = [];
+  for (const a of shown) {
+    const prev = runs[runs.length - 1];
+    if (prev && prev.a.who === a.who && prev.a.what === a.what && dayOf(prev.a) === dayOf(a)) { prev.n++; prev.first = a; } else runs.push({ a, n: 1, first: a });
+  }
   const tally = (key: (a: AuditEntry) => string) => { const m = new Map<string, number>(); all.forEach(a => m.set(key(a), (m.get(key(a)) ?? 0) + 1)); return [...m.entries()].sort((x, y) => y[1] - x[1]); };
   const areas = tally(a => areaOf(a)[0]);
   const actors = tally(a => a.who);
@@ -102,18 +109,18 @@ export function AuditLog() {
             <span className="num">{filtered ? `${list.length} of ${all.length} entries match` : `${all.length} entries`}</span>
             {filtered && <button className="tbl-clear" onClick={clear}>Clear filters</button>}
           </div>
-          {shown.map((a, i) => {
+          {runs.map(({ a, n, first }, i) => {
             const [name, tone] = areaOf(a);
             const d = dayOf(a);
             return (
               <div key={i}>
-                {(i === 0 || dayOf(shown[i - 1]) !== d) && <div className="day-h">{d}</div>}
+                {(i === 0 || dayOf(runs[i - 1]!.a) !== d) && <div className="day-h">{d}</div>}
                 <div className="audit-line">
                   <ActorIcon who={a.who} />
                   <div className="aud-body">
-                    <span className="who">{a.who}</span> <span>{a.what}</span>
+                    <span className="who">{a.who}</span> <span>{a.what}</span>{n > 1 && <b className="num" style={{ marginLeft: 6, color: 'var(--ink2)' }} title={`${n} times in a row`}>×{n}</b>}
                   </div>
-                  <span className="when"><Pill tone={tone}>{name}</Pill><span className="num">{clock(a)}</span></span>
+                  <span className="when"><Pill tone={tone}>{name}</Pill><span className="num">{n > 1 ? `${clock(first)}–${clock(a)}` : clock(a)}</span></span>
                 </div>
               </div>
             );

@@ -182,7 +182,7 @@ describe('operator portal', () => {
     const a = (await t.call('GET', `/v1/ops/associations/${t.associationId}`, { token: op })).body;
     expect(a.onApp.units).toBe(5);
     expect(a.committee[0].role).toBe('President');
-    expect(a.tickets.map((x: { ref: string }) => x.ref)).toContain('ISS-2043');
+    expect(a.tickets.map((x: { ref: string }) => x.ref)).toContain('SUP-2043');
     expect(a.modules.every((m: { included: boolean }) => m.included)).toBe(true); // Enterprise includes everything
   });
 
@@ -199,14 +199,14 @@ describe('operator portal', () => {
   it('assigns, answers and resolves a support ticket, and logs it all', async () => {
     const tix = (await t.call('GET', '/v1/ops/tickets', { token: op })).body;
     expect(tix[0].slaState).toBe('met'); // ordered by SLA time; the oldest one is resolved
-    const open = tix.find((x: { ref: string }) => x.ref === 'ISS-2038');
+    const open = tix.find((x: { ref: string }) => x.ref === 'SUP-2038');
     expect(open.slaState).toBe('risk');
     expect((await t.call('POST', `/v1/ops/tickets/${open.id}/assign`, { token: op, body: { assignee: 'Imran Qureshi' } })).body.status).toBe('In progress');
     expect((await t.call('POST', `/v1/ops/tickets/${open.id}/reply`, { token: op, body: { text: 'Fixed in today’s import build.', resolve: true } })).body.slaState).toBe('met');
     expect((await t.call('GET', `/v1/ops/tickets/${open.id}`, { token: op })).body.replies[0].by).toBe('Ravi Kulkarni');
     const feed = (await t.call('GET', '/v1/ops/activity', { token: op })).body.map((f: { what: string }) => f.what);
-    expect(feed[0]).toBe('resolved ISS-2038');
-    expect(feed).toContain('assigned ISS-2038 to Imran Qureshi');
+    expect(feed[0]).toBe('resolved SUP-2038');
+    expect(feed).toContain('assigned SUP-2038 to Imran Qureshi');
   });
 
   it('changes a plan, which changes the modules included', async () => {

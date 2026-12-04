@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1098310465829",
+    "project_id": "trinize",
+    "storage_bucket": "trinize.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1098310465829:android:9fcd0191ee32b506a702cc",
+        "android_client_info": {
+          "package_name": "com.trinize.resident"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDlOxFJIPjkJxSiovpRSoaEZ1Ik24F8Kbc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

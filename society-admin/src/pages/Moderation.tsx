@@ -1,8 +1,11 @@
 import { ChatCircleText, EyeSlash, NotePencil, Heart, Robot, ShieldCheck, ShieldWarning, Sparkle, UserMinus, Warning } from '@phosphor-icons/react';
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { TableCard } from '../components/TableCard';
 import { TemplatePicker, TemplatesDrawer, useTemplates } from '../components/Templates';
-import type { ModTemplate } from '../lib/live';
+import { postsLive, postVisibilityLive, type FeedPost, type ModTemplate } from '../lib/live';
+import { ApiError, LIVE } from '../lib/api';
+import { promptBox } from '../lib/dialog';
+import { useToast } from '../components/toast-context';
 import { Avatar, Empty, IconTile, PageHead, Pill, Stat } from '../components/ui';
 import { sevTone, userTone } from '../lib/format';
 import { GUIDANCE, type ModAction, type ModItem } from '../store/data';
@@ -69,9 +72,55 @@ function ModCard({ m, templates }: { m: ModItem; templates: ModTemplate[] }) {
   );
 }
 
+/**
+ * Every post in the community feed, not only the flagged ones (QA S-04): the committee can read what residents see,
+ * and hide a post (or put it back) — always with a reason, which goes to the audit log; the author is told.
+ */
+function Feed() {
+  const toast = useToast();
+  const [rows, setRows] = useState<FeedPost[] | null>(null);
+  const [err, setErr] = useState('');
+  const load = useCallback(() => { postsLive().then(r => { setRows(r); setErr(''); }).catch(e => setErr(e instanceof ApiError ? e.message : 'Couldn’t load the feed.')); }, []);
+  useEffect(load, [load]);
+  const toggle = async (p: FeedPost) => {
+    const hide = p.state !== 'hidden';
+    const reason = await promptBox(hide ? `Hide ${p.ref}?
+It disappears from the residents’ feed. The author is told it was removed; your reason goes to the audit log.` : `Show ${p.ref} again?
+It returns to the residents’ feed. Your reason goes to the audit log.`,
+      '', { placeholder: hide ? 'e.g. Privacy — shows a neighbour’s number plate' : 'e.g. Reviewed with the author', required: true, confirm: hide ? 'Hide post' : 'Show again' });
+    if (!reason?.trim()) return;
+    try { await postVisibilityLive(p.ref, !hide, reason.trim()); toast(hide ? `${p.ref} hidden` : `${p.ref} is visible again`); load(); }
+    catch (e) { toast(e instanceof ApiError ? e.message : 'That didn’t go through.'); }
+  };
+  if (err) return <div className="panel"><Empty icon={Warning} title="Couldn’t load the feed" body={err} /></div>;
+  if (!rows) return <div className="panel"><Empty icon={ChatCircleText} title="Loading the feed…" body="" /></div>;
+  return (
+    <TableCard rows={rows} noun="post" search={p => [p.ref, p.by, p.title, p.body, p.unit ?? '']} placeholder="Search posts by author, flat or text"
+      filters={[{ key: 'state', label: 'State', get: p => (p.state === 'published' ? 'Visible' : p.state === 'held' ? 'Held for review' : 'Hidden') }]}
+      csv={{ name: 'community-posts', head: ['Ref', 'Author', 'Flat', 'Title', 'State', 'Replies', 'Reactions', 'Posted'], row: p => [p.ref, p.by, p.unit ?? '', p.title, p.state, p.replies, p.reactions, p.createdAt] }}>{(page, sl) => (<div className="a-tbl-wrap">
+      <table className="a-tbl">
+        <tbody>
+          <tr><th className="sl">Sl. no.</th><th>Post</th><th>Author</th><th>State</th><th>Activity</th><th /></tr>
+          {page.map((p, rowNo) => (
+            <tr key={p.id} style={p.state === 'hidden' ? { opacity: 0.6 } : undefined}>
+              <td className="sl num">{sl(rowNo)}</td>
+              <td><span className="cell-id num">{p.ref}</span><div className="cell-t" style={{ fontWeight: 600 }}>{p.title}</div>{p.body.trim() !== p.title.trim() && <div className="cell-m">{p.body.length > 160 ? p.body.slice(0, 157) + '…' : p.body}</div>}</td>
+              <td data-l="Author"><span className="who-cell"><Avatar name={p.by} size={26} />{p.by}</span>{p.unit && <div className="cell-m num">{p.unit}</div>}</td>
+              <td data-l="State"><Pill tone={p.state === 'published' ? 'good' : p.state === 'held' ? 'warn' : 'bad'}>{p.state === 'published' ? 'Visible' : p.state === 'held' ? 'Held' : 'Hidden'}</Pill></td>
+              <td data-l="Activity" className="num">{p.replies} replies · {p.reactions} reactions<div className="cell-m">{new Date(p.createdAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</div></td>
+              <td><button className="a-btn ghost sm" onClick={() => toggle(p)}>{p.state === 'hidden' ? 'Show again' : 'Hide'}</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!rows.length && <Empty icon={ChatCircleText} title="No posts yet" body="Posts residents write in Discussions appear here." />}
+    </div>)}</TableCard>
+  );
+}
+
 export function Moderation() {
   const { state } = useStore();
-  const [tab, setTab] = useState<'open' | 'done'>('open');
+  const [tab, setTab] = useState<'open' | 'done' | 'feed'>('open');
   const [sev, setSev] = useState<'All' | ModItem['sev']>('All');
   const open = state.modqueue.filter(m => m.state === 'open');
   const queue = open.filter(m => sev === 'All' || m.sev === sev);
@@ -94,6 +143,7 @@ export function Moderation() {
         <div className="filters">
           <button className={tab === 'open' ? 'on' : ''} onClick={() => setTab('open')}>Needs review · {open.length}</button>
           <button className={tab === 'done' ? 'on' : ''} onClick={() => setTab('done')}>Resolved · {done.length}</button>
+          {LIVE && <button className={tab === 'feed' ? 'on' : ''} onClick={() => setTab('feed')}>All posts</button>}
         </div>
         <button className="a-btn ghost" style={{ marginLeft: 'auto' }} onClick={() => setManage(true)}><NotePencil size={14} />Suggestion templates</button>
         {tab === 'open' && open.length > 0 && (
@@ -126,6 +176,7 @@ export function Moderation() {
           {!done.length && <Empty icon={ShieldCheck} title="No decisions yet" body="Items you decide move here, with the action taken." />}
         </div>)}</TableCard>
       )}
+      {tab === 'feed' && <Feed />}
       {manage && <TemplatesDrawer onClose={() => setManage(false)} onChange={tpl.setList} />}
     </>
   );

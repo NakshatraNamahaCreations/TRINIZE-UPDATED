@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { DB } from '../db/client.js';
 import { aiSettings, associations, moderationItems, notifications, standings, unitMembers, units, userSettings, type NotifKind } from '../db/schema.js';
 import { forbidden } from './http.js';
+import { pushTo } from './push.js';
 import type { Threshold } from './safety.js';
 
 type Writer = Pick<DB, 'insert' | 'select' | 'selectDistinct'>;
@@ -15,17 +16,20 @@ export async function thresholdOf(db: Writer, associationId: string): Promise<Th
 }
 
 /**
- * In-app notification, respecting the resident's own switches. Push delivery (FCM) hooks in here once a
- * Firebase project exists; quiet hours will apply to push only — the in-app list always records it.
+ * In-app notification, respecting the resident's own switches, then a push to their phones (lib/push.ts:
+ * plain lock-screen words, quiet hours apply to push only — the in-app list always records it).
  */
-export async function notify(db: Writer, userIds: string[], n: { kind: NotifKind; title: string; body: string; href?: string }) {
+export async function notify(db: Writer, userIds: string[], n: { kind: NotifKind; title: string; body: string; href?: string; urgent?: boolean }) {
   if (!userIds.length) return;
   const prefs = await db.select({ userId: userSettings.userId, notif: userSettings.notif }).from(userSettings).where(inArray(userSettings.userId, userIds));
   const off = new Set(prefs.filter(p => p.notif[n.kind] === false).map(p => p.userId));
   // "discussions" is off by default, so residents without saved settings follow the defaults
   const saved = new Set(prefs.map(p => p.userId));
   const to = userIds.filter(u => (saved.has(u) ? !off.has(u) : DEFAULT_NOTIF[n.kind]));
-  if (to.length) await db.insert(notifications).values(to.map(userId => ({ userId, kind: n.kind, title: n.title, body: n.body, href: n.href ?? null })));
+  if (!to.length) return;
+  await db.insert(notifications).values(to.map(userId => ({ userId, kind: n.kind, title: n.title, body: n.body, href: n.href ?? null })));
+  // and a nudge to their phones — after this call returns, so a caller's transaction has finished first; never awaited
+  setTimeout(() => { void pushTo(to, { kind: n.kind, href: n.href, urgent: n.urgent }); }, 0);
 }
 
 /** every verified resident of a society — for announcements */

@@ -171,6 +171,7 @@ export default function VpmDashboard() {
     { icon: 'download-outline', label: t('dash.qExport'), onPress: () => void exportReport() },
     { icon: 'person-add-outline', label: t('dash.qVendor'), onPress: () => { setVendorForm(v => !v); setCastForm(false); } },
     { icon: 'calendar-outline', label: t('dash.qVisit'), onPress: () => router.push({ pathname: '/manage/[aid]/visits', params: { aid, name: name ?? '' } }) },
+    { icon: 'clipboard-outline', label: t('ins.title'), onPress: () => router.push({ pathname: '/manage/[aid]/inspections', params: { aid } }) },
     { icon: 'list-outline', label: t('dash.qRequests'), onPress: () => router.push({ pathname: '/manage/[aid]', params: { aid, name: name ?? '' } }) },
     { icon: 'chatbubbles-outline', label: t('dash.qMessages'), onPress: () => router.push({ pathname: '/manage/[aid]/messages', params: { aid, name: name ?? '' } }) },
   ];

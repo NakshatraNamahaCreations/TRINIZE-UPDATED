@@ -2,7 +2,7 @@ import {
   PlusJakartaSans_400Regular, PlusJakartaSans_500Medium, PlusJakartaSans_600SemiBold,
   PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold, useFonts,
 } from '@expo-google-fonts/plus-jakarta-sans';
-import { Stack, usePathname, useRouter } from 'expo-router';
+import { Stack, usePathname, useRouter, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
@@ -16,6 +16,7 @@ import { TourProvider } from '@/components/Tutorial';
 import { LangProvider } from '@/i18n';
 import { SplashScreen } from '@/lib/native';
 import { setupNotifications } from '@/lib/notify';
+import { onPushTap, registerPush } from '@/lib/push';
 import { loadBoot, type Boot } from '@/lib/persist';
 import { AuthProvider, useAuth } from '@/store/auth';
 import { StoreProvider } from '@/store/store';
@@ -33,6 +34,9 @@ function RootStack() {
   // signing in lands on "/", the residents' home; a property manager has no such screen, so take them to their societies
   const router = useRouter();
   const path = usePathname();
+  // signed in (on this launch or a new sign-in): this phone gets pushes; a tapped one opens its screen
+  useEffect(() => { if (signedIn) void registerPush(); }, [signedIn]);
+  useEffect(() => onPushTap(href => router.navigate(href as Href)), [router]);
   useEffect(() => {
     if (vpm && !path.startsWith('/manage') && !path.startsWith('/legal')) router.replace('/manage');
     // a guard always starts at the gate itself, never part-way into the entry form
@@ -45,11 +49,12 @@ function RootStack() {
         <Stack.Screen name="(tabs)" />
       </Stack.Protected>
       {/* a property manager's number gets their societies instead of the resident tabs */}
-      <Stack.Protected guard={vpm}>
+      {/* signing out from inside these left the router on a route that no longer existed: "Unmatched Route" (QA A-03) */}
+      <Stack.Protected guard={vpm} redirectTo={signedIn ? '/' : '/login'}>
         <Stack.Screen name="(vpm)" />
       </Stack.Protected>
       {/* a security guard's number gets the gate */}
-      <Stack.Protected guard={guard}>
+      <Stack.Protected guard={guard} redirectTo={signedIn ? '/' : '/login'}>
         <Stack.Screen name="(guard)" />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>

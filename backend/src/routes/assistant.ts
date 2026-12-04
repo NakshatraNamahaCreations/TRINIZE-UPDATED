@@ -34,6 +34,9 @@ type Reply = {
   flagged?: { level: 'warn' | 'block'; words: string[] };
 };
 
+/** residents' clock: the assistant reads and writes times in India time, not the server's */
+const IST = 'Asia/Kolkata';
+
 export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginAsync => async app => {
   const me = async (req: FastifyRequest) => residentOf(db, await userIdFrom(req, config.JWT_SECRET));
   const settings = async (aid: string) => {
@@ -49,7 +52,8 @@ export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginA
 
   /** live records the assistant may quote: what's on, what's open, and the resident's own tickets */
   const liveRecords = async (r: Resident) => {
-    const day = (d: Date) => d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+    // India time, whatever the server's clock is set to: at 7:32 PM a "10 AM–2 PM" shutdown has ended (QA A-20)
+    const day = (d: Date) => d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: IST }) + ', ' + d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: IST });
     const [notices, upcoming, openPolls, mine] = await Promise.all([
       db.select().from(announcements).where(eq(announcements.associationId, r.associationId)).orderBy(desc(announcements.publishedAt)).limit(6),
       db.select().from(events).where(and(eq(events.associationId, r.associationId), gte(events.startsAt, new Date()))).orderBy(asc(events.startsAt)).limit(8),
@@ -74,7 +78,7 @@ export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginA
    * says which screen to open — so "download my receipt" works with or without a model.
    */
   const selfService = async (r: Resident) => {
-    const day = (d: Date | string) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    const day = (d: Date | string) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: IST });
     const [owes, open, paid, gate, unit, files] = await Promise.all([
       unitBalances(db, r.associationId).then(m => m.get(r.unitId) ?? 0),
       db.select().from(bills).where(and(eq(bills.unitId, r.unitId), isNull(bills.cancelledAt))).orderBy(asc(bills.dueDate)).then(l => l.filter(b => dueOf(b) > 0)),
@@ -131,6 +135,10 @@ export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginA
    * before anything reaches a model, and the model only ever sees approved documents and live records.
    */
   app.post('/assistant/chat', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async req => {
+    // one deadline for the whole answer (QA A-05: 45–60 s of "typing…"): moderation and every model call share 15 s;
+    // what can't be answered by then is answered by quoting the matching record
+    const deadline = Date.now() + 15_000;
+    const left = () => deadline - Date.now();
     const r = await me(req);
     const { text } = parse(z.object({ text: z.string().trim().min(1).max(2000) }), req.body);
     await quota.take('chat', r.userId); // each resident's own allowance: a few a minute, a daily cap
@@ -146,15 +154,7 @@ export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginA
       return reply;
     };
 
-    // word lists first (instant, free); if they pass and AI is connected, a second opinion for rude sentences no list can catch
-    const rules = checkSafety(text, await thresholdOf(db, r.associationId));
-    const safety = rules.level !== 'safe' || !ai.enabled ? rules : ((await ai.moderate(text)) ?? rules);
-    if (safety.level !== 'safe') {
-      // not answered and not kept: the app takes the message back and offers to help rephrase it
-      const named = safety.words.length ? `I noticed ${safety.words.slice(0, 3).map(w => '“' + w + '”').join(', ')} — that` : 'That';
-      return { text: `${named} may land badly with your neighbours. Let’s keep our community respectful 💜`, source: null, chips: ['Start over'], flagged: { level: safety.level, words: safety.words } } satisfies Reply;
-    }
-
+    // an emergency first, before anything else is checked or loaded: someone stuck in a lift who swears still gets SOS at once
     const understood = understand(text);
     if (isEmergency(understood)) {
       const numbers = await db.select({ name: contacts.name, phone: contacts.phone }).from(contacts)
@@ -164,17 +164,32 @@ export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginA
       if (!calls.some(([, p]) => p === '112')) calls.push(['National emergency · 112', '112']);
       return done({
         text: 'Press SOS to alert the security team right now — they see it at the gate at once. If someone is hurt, in danger or stuck in a lift, also call a number below.\n\nI have not contacted any emergency service myself. Once everyone is safe, I can log an issue for the committee.',
-        source: 'Emergency contacts · Directory', chips: ['Open the Directory', 'Report an issue'], sos: true, calls,
+        // never "Report an issue" here: an emergency is SOS and a phone call, not a ticket (QA A-06)
+        source: 'Emergency contacts · Directory', chips: ['Open the Directory'], sos: true, calls,
       });
+    }
+
+    // word lists first (instant, free); if they pass and AI is connected, a second opinion for rude sentences no list can catch.
+    // That second opinion runs while the records load (QA A-05: the steps one after another took most of a minute).
+    const rules = checkSafety(text, await thresholdOf(db, r.associationId));
+    const opinion = rules.level !== 'safe' || !ai.enabled ? Promise.resolve(null) : ai.moderate(text);
+    const loading = Promise.all([
+      db.select({ title: knowledgeDocs.title, section: knowledgeDocs.section, body: knowledgeDocs.body }).from(knowledgeDocs).where(eq(knowledgeDocs.associationId, r.associationId)),
+      liveRecords(r), selfService(r),
+    ]);
+    loading.catch(() => {}); // awaited below; a refusal returns before that
+    const safety = (await opinion) ?? rules;
+    if (safety.level !== 'safe') {
+      // not answered and not kept: the app takes the message back and offers to help rephrase it
+      const named = safety.words.length ? `I noticed ${safety.words.slice(0, 3).map(w => '“' + w + '”').join(', ')} — that` : 'That';
+      return { text: `${named} may land badly with your neighbours. Let’s keep our community respectful 💜`, source: null, chips: ['Start over'], flagged: { level: safety.level, words: safety.words } } satisfies Reply;
     }
 
     if (!cfg.qna) return done({ text: 'Community Q&A is currently switched off by your society admin. You can still report an issue or contact the society office.', source: null, chips: ['Report an issue'] });
 
-    const docs = await db.select({ title: knowledgeDocs.title, section: knowledgeDocs.section, body: knowledgeDocs.body }).from(knowledgeDocs).where(eq(knowledgeDocs.associationId, r.associationId));
-    const live = await liveRecords(r);
-    const self = await selfService(r);
+    const [docs, live, self] = await loading;
     // notices are searchable like documents, so "when is the water shutdown" finds AN-118
-    const library = [...docs, ...live.notices.map(a => ({ title: `Announcement ${a.ref}`, section: a.title, body: `${a.body} [Notice details — audience: ${a.audience}; from: ${a.byName}; posted on ${a.publishedAt.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}. The posting date is when the notice went up, not when what it describes happens.]` }))];
+    const library = [...docs, ...live.notices.map(a => ({ title: `Announcement ${a.ref}`, section: a.title, body: `${a.body} [Notice details — audience: ${a.audience}; from: ${a.byName}; posted on ${a.publishedAt.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: IST })}. The posting date is when the notice went up, not when what it describes happens.]` }))];
 
     if (ai.enabled) {
       const history = remember
@@ -190,15 +205,16 @@ export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginA
         const key = answerKey(r.associationId, text, shared);
         const kept = await storedAnswer(db, key);
         if (kept) return done({ text: kept.text, source: kept.sources.join(' · '), link: self.linkFor(text) });
-        const general = await ai.answer(text, { docs: shared, today: live.today, history: [] });
+        const general = await ai.answer(text, { docs: shared, today: live.today, history: [], timeoutMs: left() });
         if (general && general.sources.length) {
           await storeAnswer(db, r.associationId, key, general);
           return done({ text: general.text, source: general.sources.join(' · '), link: self.linkFor(text) });
         }
         // not in the shared information: ask again below with everything, and keep nothing
       }
-      // the live records always go in: "what's on this week" or "where is my issue" is answered from them
-      const out = await ai.answer(text, { docs: [...candidates, ...live.docs, ...self.docs], today: live.today, history });
+      // the live records always go in: "what's on this week" or "where is my issue" is answered from them —
+      // a second call only when there is time left for it; otherwise the quoted record below
+      const out = left() > 4_000 ? await ai.answer(text, { docs: [...candidates, ...live.docs, ...self.docs], today: live.today, history, timeoutMs: left() }) : null;
       if (out) return done({ text: out.text, source: out.sources.length ? out.sources.join(' · ') : null, chips: out.sources.length ? undefined : CHIPS, link: out.sources.length ? self.linkFor(text) : undefined, offer: out.sources.length ? undefined : 'ask_office' });
       // the model was unavailable — fall through to the quoted-passage answer rather than failing
     }

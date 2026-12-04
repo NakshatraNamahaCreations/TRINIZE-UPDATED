@@ -13,6 +13,7 @@ import { HttpError } from './lib/http.js';
 import { sessionLive } from './lib/sessions.js';
 import { noAi, type Ai } from './lib/ai.js';
 import { messengerFrom, type Messenger } from './lib/messenger.js';
+import { expoPusher, setPusher, type Pusher } from './lib/push.js';
 import { accessGuard } from './lib/access.js';
 import { blockedError, isBlocked, userIdFrom } from './lib/auth.js';
 import { planGuard } from './lib/plans.js';
@@ -49,7 +50,7 @@ import { withBudget } from './lib/budget.js';
 
 export type Deps = { config: Config; db: DB; sms: SmsProvider; ai: Ai; messenger: Messenger; quota: AiQuota };
 
-export async function buildApp(given: Omit<Deps, 'ai' | 'messenger' | 'quota'> & { ai?: Ai; messenger?: Messenger; quota?: AiQuota }) {
+export async function buildApp(given: Omit<Deps, 'ai' | 'messenger' | 'quota'> & { ai?: Ai; messenger?: Messenger; quota?: AiQuota; pusher?: Pusher }) {
   // the AI is held to each society's monthly spending cap (lib/budget.ts)
   const deps: Deps = { ...given, ai: withBudget(given.ai ?? noAi, given.db, parsePrices(given.config.AI_PRICES)), messenger: given.messenger ?? messengerFrom(given.config), quota: given.quota ?? AiQuota.from(given.config, given.db) };
   const app = Fastify({
@@ -122,6 +123,8 @@ export async function buildApp(given: Omit<Deps, 'ai' | 'messenger' | 'quota'> &
   // each request gets its own record of whose it is, so the AI tokens it uses are counted against the right person and society
   app.addHook('onRequest', (_req, _reply, done) => withUsageContext(() => done()));
   deps.ai.setUsageSink?.(usageSink(deps.db));
+  // phones get a push for each in-app notification once PUSH=expo (lib/push.ts); tests pass their own
+  setPusher(given.pusher ?? (deps.config.PUSH === 'expo' ? expoPusher(deps.config.EXPO_ACCESS_TOKEN) : null), deps.db);
   app.addHook('onRequest', planGuard(deps.db));
   // and each person on its team to the sections they were given
   app.addHook('onRequest', accessGuard(deps.db, deps.config.JWT_SECRET));

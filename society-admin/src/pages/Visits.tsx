@@ -192,10 +192,10 @@ export function Visits() {
                         <div style={small}>{[i.resident && `${i.resident.name}${i.resident.unit ? ' · ' + i.resident.unit : ''}`, i.location].filter(Boolean).join(' · ')}</div>
                       </td>
                       <td>{i.kind === 'Request' ? 'Resident request' : i.kind}</td>
-                      <td><Pill tone={i.status === 'Done' ? 'good' : 'acc'}>{i.status}</Pill></td>
+                      <td><Pill tone={i.status === 'Done' ? 'good' : i.status === 'Follow-up' ? 'warn' : 'acc'}>{i.status}</Pill></td>
                       <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
-                        <IconBtn icon={i.status === 'Done' ? ArrowCounterClockwise : Check} label={i.status === 'Done' ? 'Not done' : 'Mark done'} tone={i.status === 'Done' ? undefined : 'good'} disabled={busy}
-                          onClick={() => void run(() => updateItem(i.id, { status: i.status === 'Done' ? 'Scheduled' : 'Done' }))} />
+                        <IconBtn icon={i.status === 'Scheduled' ? Check : ArrowCounterClockwise} label={i.status === 'Scheduled' ? 'Mark done' : 'Not done'} tone={i.status === 'Scheduled' ? 'good' : undefined} disabled={busy}
+                          onClick={() => void run(() => updateItem(i.id, { status: i.status === 'Scheduled' ? 'Done' : 'Scheduled' }))} />
                         <IconBtn icon={Trash} label="Remove" tone="danger" disabled={busy} onClick={async () => { if (await confirmBox(`Remove “${i.title}” from this visit?`)) void run(() => removeItem(i.id), 'Removed'); }} />
                       </td>
                     </tr>

@@ -271,13 +271,13 @@ export const commsRoutes = ({ config, db, messenger, ai }: Deps): FastifyPluginA
       .from(conversationMessages).where(inArray(conversationMessages.conversationId, ids)).orderBy(desc(conversationMessages.createdAt));
     const unread = await db.select({ conversationId: conversationMessages.conversationId, n: sql<number>`count(*)::int` }).from(conversationMessages)
       .where(and(inArray(conversationMessages.conversationId, ids), eq(conversationMessages.fromRole, forStaff ? 'resident' : 'staff'), isNull(conversationMessages.readAt))).groupBy(conversationMessages.conversationId);
-    const who = forStaff ? await db.select({ id: users.id, name: users.name, unit: units.code }).from(users)
+    const who = forStaff ? await db.select({ id: users.id, name: users.name, phone: users.phone, unit: units.code, unitId: units.id }).from(users)
       .leftJoin(unitMembers, eq(unitMembers.userId, users.id)).leftJoin(units, eq(units.id, unitMembers.unitId)).where(inArray(users.id, list.map(c => c.userId))) : [];
     return list.map(c => {
       const l = last.find(x => x.conversationId === c.id), p = who.find(x => x.id === c.userId);
       return { id: c.id, subject: c.subject, topic: c.topic, status: c.status, lastMessageAt: c.lastMessageAt, createdAt: c.createdAt,
         preview: l ? l.text.slice(0, 120) : '', lastFrom: l?.fromRole ?? null, unread: unread.find(x => x.conversationId === c.id)?.n ?? 0,
-        ...(forStaff ? { resident: p?.name ?? 'Resident', unit: p?.unit ?? null, userId: c.userId } : {}) };
+        ...(forStaff ? { resident: p?.name ?? 'Resident', unit: p?.unit ?? null, unitId: p?.unitId ?? null, phone: p?.phone ?? null, userId: c.userId } : {}) };
     });
   };
   const thread = async (c: Conv, reader: 'resident' | 'staff') => {

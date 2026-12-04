@@ -23,6 +23,9 @@ const CATEGORIES = ['Billing', 'Bug', 'Data', 'Access', 'Feature', 'Other'] as c
  *   /v1/admin/:aid/plan · /admin/:aid/support                                  a society: what it is on, and writing to Trinize
  *   /v1/auth/staff/password                                                    any staff member changing their own password
  */
+/** support tickets (society ↔ Trinize) read SUP-, apart from residents' ISS- requests (QA S-12); they are looked up by id, so nothing old breaks */
+const SUP = (n: number) => 'SUP-' + n;
+
 export const platformRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app => {
   const uid = (req: FastifyRequest) => userIdFrom(req, config.JWT_SECRET);
   const operator = async (req: FastifyRequest) => staffOf(db, await uid(req), null, ['operator']);
@@ -173,7 +176,7 @@ export const platformRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
       names: Object.fromEntries((Object.keys(FEATURES) as Feature[]).map(k => [k, FEATURES[k].name])), plans: PLANS.map(p => ({ name: p, ...c.plans[p] })) };
   });
 
-  const ticketOut = (t: typeof supportTickets.$inferSelect) => ({ id: t.id, ref: 'ISS-' + t.number, category: t.category, title: t.title, raisedBy: t.raisedBy, priority: t.priority, status: t.status, assignee: t.assignee, createdAt: t.createdAt, resolvedAt: t.resolvedAt,
+  const ticketOut = (t: typeof supportTickets.$inferSelect) => ({ id: t.id, ref: SUP(t.number), category: t.category, title: t.title, raisedBy: t.raisedBy, priority: t.priority, status: t.status, assignee: t.assignee, createdAt: t.createdAt, resolvedAt: t.resolvedAt,
     slaState: t.status === 'Resolved' ? 'met' : t.slaDueAt.getTime() < Date.now() ? 'over' : 'ok' });
   const mine = async (aid: string, id: string) => {
     const [t] = await db.select().from(supportTickets).where(and(eq(supportTickets.id, id), eq(supportTickets.associationId, aid)));
@@ -196,7 +199,7 @@ export const platformRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
       const [row] = await tx.insert(supportTickets).values({ number: next, associationId: aid, category: b.category, title: b.title, raisedBy: s.name, source: `Society office · ${s.title ?? s.role}`, priority: b.priority, slaDueAt: new Date(Date.now() + SLA_HOURS[b.priority] * 3600e3) }).returning();
       await tx.insert(ticketReplies).values({ ticketId: row!.id, byUserId: s.userId, byName: s.name, text: b.details });
       const [soc] = await tx.select({ name: associations.name }).from(associations).where(eq(associations.id, aid));
-      await tx.insert(opsActivity).values({ who: s.name, what: `raised ISS-${next} · ${b.title} · ${soc?.name ?? ''}` });
+      await tx.insert(opsActivity).values({ who: s.name, what: `raised ${SUP(next)} · ${b.title} · ${soc?.name ?? ''}` });
       return row!;
     });
     return reply.status(201).send(await thread(t));
@@ -212,7 +215,7 @@ export const platformRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
     const { text } = parse(z.object({ text: z.string().trim().min(1).max(4000) }), req.body);
     await db.insert(ticketReplies).values({ ticketId: t.id, byUserId: s.userId, byName: s.name, text });
     const [now] = t.status === 'Resolved' ? await db.update(supportTickets).set({ status: 'In progress', resolvedAt: null }).where(eq(supportTickets.id, t.id)).returning() : [t];
-    await log(s.name, `${t.status === 'Resolved' ? 'reopened' : 'replied on'} ISS-${t.number}`);
+    await log(s.name, `${t.status === 'Resolved' ? 'reopened' : 'replied on'} ${SUP(t.number)}`);
     return thread(now!);
   });
 };

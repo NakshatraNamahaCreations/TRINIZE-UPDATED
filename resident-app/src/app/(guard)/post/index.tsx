@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, KeyboardAvoidingView, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUI } from '@/components/Overlay';
@@ -7,7 +7,7 @@ import { Btn, Card, EmptyState, Icon, IconTile, Input, Meta, Pill, Row, Segmente
 import { useT } from '@/i18n';
 import { ApiError } from '@/lib/api';
 import { confirm } from '@/lib/confirm';
-import { checkPass, gateList, guardDecide, handOver, ICON, keepParcel, letIn, markExit, post, titleOf, TONE, watchGate, when, type Decision, type GateTab, type Post, type Visit } from '@/lib/gate';
+import { checkPass, gateList, guardDecide, handOver, ICON, keepParcel, letIn, markExit, post, undoExit, titleOf, TONE, watchGate, when, type Decision, type GateTab, type Post, type Visit } from '@/lib/gate';
 import { emergency } from '@/lib/emergency';
 import { ImagePicker } from '@/lib/native';
 import { useAuth } from '@/store/auth';
@@ -40,6 +40,10 @@ export default function GuardPost() {
   const [alerts, setAlerts] = useState(0);
   /** the parcel being handed over, with what the guard has typed */
   const [handing, setHanding] = useState<{ id: string; code: string; name: string } | null>(null);
+  /** an exit just marked, which the guard can take back for a few seconds (QA A-21) */
+  const [undo, setUndo] = useState<{ id: string; name: string } | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current); }, []);
 
   const fail = useCallback((e: unknown) => toast(e instanceof ApiError ? e.message : t('live.failed'), 'alert-circle'), [toast, t]);
   const load = useCallback(async (which: GateTab, quiet = false) => {
@@ -61,6 +65,25 @@ export default function GuardPost() {
     setBusy(id);
     try { await job(); toast(done, 'checkmark-circle'); setFound(null); setHanding(null); await load(tab, true); } catch (e) { fail(e); }
     setBusy(null);
+  };
+  /** mark exit, then offer Undo for six seconds instead of a plain "Exit recorded" */
+  const exit = async (v: Visit, photo?: string) => {
+    setBusy(v.id);
+    try {
+      await markExit(v.id, photo);
+      if (undoTimer.current) clearTimeout(undoTimer.current);
+      setUndo({ id: v.id, name: titleOf(v) });
+      undoTimer.current = setTimeout(() => setUndo(null), 6000);
+      setFound(null); await load(tab, true);
+    } catch (e) { fail(e); }
+    setBusy(null);
+  };
+  const takeBack = async () => {
+    const u = undo;
+    if (!u) return;
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    setUndo(null);
+    try { await undoExit(u.id); toast(t('guard.outUndone', { name: u.name }), 'arrow-undo'); await load(tab, true); } catch (e) { fail(e); }
   };
   const byPhone = (v: Visit, d: Decision) => confirm(t('guard.phoneT'), t('guard.phoneB', { unit: v.unit ?? '' }), t(d === 'approve' ? 'guard.saidYes' : d === 'gate' ? 'guard.saidKeep' : 'guard.saidNo'), t('common.cancel'),
     () => { void run(v.id, () => guardDecide(v.id, d), t('guard.recorded')); }, { tone: d === 'reject' ? 'danger' : 'primary', icon: 'call' });
@@ -86,10 +109,10 @@ export default function GuardPost() {
     if (v.status === 'Approved' || v.status === 'Expected') return <Btn full icon="enter-outline" label={t('guard.letIn')} onPress={() => run(v.id, () => letIn(v.id), t('guard.inDone'))} disabled={b} style={{ marginTop: 10 }} />;
     if (v.status === 'Inside') return v.kind === 'delivery'
       ? <Row style={{ marginTop: 10, gap: 6 }}>
-        <Btn icon="camera-outline" variant="soft" label={t('guard.outPhoto')} disabled={b} style={{ flex: 1 }} onPress={async () => { const p = await snap(); if (p) void run(v.id, () => markExit(v.id, p), t('guard.outDone')); }} />
-        <Btn icon="exit-outline" label={t('guard.out')} onPress={() => run(v.id, () => markExit(v.id), t('guard.outDone'))} disabled={b} style={{ flex: 1 }} />
+        <Btn icon="camera-outline" variant="soft" label={t('guard.outPhoto')} disabled={b} style={{ flex: 1 }} onPress={async () => { const p = await snap(); if (p) void exit(v, p); }} />
+        <Btn icon="exit-outline" label={t('guard.out')} onPress={() => exit(v)} disabled={b} style={{ flex: 1 }} />
       </Row>
-      : <Btn full icon="exit-outline" label={t('guard.out')} onPress={() => run(v.id, () => markExit(v.id), t('guard.outDone'))} disabled={b} style={{ marginTop: 10 }} />;
+      : <Btn full icon="exit-outline" label={t('guard.out')} onPress={() => exit(v)} disabled={b} style={{ marginTop: 10 }} />;
     if (v.status === 'AtGate' && !v.keptAt) return (
       <Row style={{ marginTop: 10, gap: 6 }}>
         <Btn icon="camera-outline" variant="soft" label={t('guard.keepPhoto')} disabled={b} style={{ flex: 1 }} onPress={async () => { const p = await snap(); if (p) void run(v.id, () => keepParcel(v.id, p), t('guard.keptDone')); }} />
@@ -135,7 +158,7 @@ export default function GuardPost() {
           )}
         </View>
       )}
-      {tab === 'today' && <Meta style={{ marginTop: 6 }}>{[v.enteredAt && t('guard.inAt', { when: when(v.enteredAt) }), v.exitedAt && t('guard.outAt', { when: when(v.exitedAt) }), v.decidedByName && tx('via', v.decidedVia ?? '') + ' · ' + v.decidedByName, v.note].filter(Boolean).join(' · ')}</Meta>}
+      {tab === 'today' && <Meta style={{ marginTop: 6 }}>{[v.enteredAt && t('guard.inAt', { when: when(v.enteredAt) }), v.exitedAt && t('guard.outAt', { when: when(v.exitedAt) }), v.decidedByName && (v.decidedVia === 'pass' ? t('guard.viaPass', { host: v.decidedByName }) : tx('via', v.decidedVia ?? '') + ' · ' + v.decidedByName), v.note].filter(Boolean).join(' · ')}</Meta>}
       {tab !== 'today' && actions(v)}
     </Card>
   );
@@ -198,6 +221,15 @@ export default function GuardPost() {
       </ScrollView>
 
       <View style={[s.fab, { bottom: insets.bottom + 16 }]}>
+        {undo && (
+          <View style={s.undo} accessibilityLiveRegion="polite">
+            <Icon name="checkmark-circle" size={18} color="#fff" />
+            <Txt w={600} style={{ color: '#fff', fontSize: 13.5, flex: 1 }} numberOfLines={1}>{t('guard.outDoneFor', { name: undo.name })}</Txt>
+            <Pressable onPress={takeBack} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('guard.undo')} style={s.undoBtn}>
+              <Txt w={800} style={{ color: '#C9B8FF', fontSize: 14 }}>{t('guard.undo')}</Txt>
+            </Pressable>
+          </View>
+        )}
         <Btn full variant="gradient" icon="add" label={t('guard.new')} onPress={() => router.push('/post/new')} style={{ paddingVertical: 15 }} textStyle={{ fontSize: 15 }} />
       </View>
     </KeyboardAvoidingView>
@@ -205,6 +237,8 @@ export default function GuardPost() {
 }
 
 const s = StyleSheet.create({
+  undo: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#1F1B2E', borderRadius: 14, paddingLeft: 14, paddingRight: 6, minHeight: 52, marginBottom: 10 },
+  undoBtn: { paddingHorizontal: 14, minHeight: 44, justifyContent: 'center' },
   hdr: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingBottom: 10, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: C.line },
   out: { width: 40, height: 40, borderRadius: 12, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   pass: { marginHorizontal: 14, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line, borderRadius: 14, padding: 12 },

@@ -33,7 +33,7 @@ export const ASSOC = [
    committee:[['Sudhakar Rao','Joint secretary','+91 98455 30021']],
    usage:[70,72,73,75,78,80,82,84,85,86,87,87], tickets:2, ticketsPrev:1, logins:210,
    note:'Small but healthy. One invoice part paid for 80 days.',
-   tl:[['Invoice part paid','TRZ-INV-2026-0055 · ₹9,000 outstanding','80 days ago',1],['Committee role change raised a ticket','ISS-2033 · sign-in after role change','15 Aug 2026',0]]},
+   tl:[['Invoice part paid','TRZ-INV-2026-0055 · ₹9,000 outstanding','80 days ago',1],['Committee role change raised a ticket','SUP-2033 · sign-in after role change','15 Aug 2026',0]]},
   {id:'asn-4', n:'Green Meadows Villas', city:'Mysuru', type:'Villa', plan:'Starter', bill:'monthly', state:'Active', pay:'Past due',
    plots:84, owners:61, adopt:73, annual:12096, renew:'15 Aug 2026', days:-15, mrr:1008, c:'#FCEFD9', tc:'#A44207', ini:'GM',
    admin:'Bhagya Lakshmi', role:'President', ph:'+91 97310 55884', em:'greenmeadows.rwa@gmail.com', reg:'KA/MYS/RWA/2019/0231', since:'11 Mar 2025',
@@ -42,7 +42,7 @@ export const ASSOC = [
    committee:[['Bhagya Lakshmi','President','+91 97310 55884']],
    usage:[68,68,67,66,66,65,64,64,63,62,62,61], tickets:1, ticketsPrev:0, logins:96,
    note:'Two invoices overdue and usage sliding. Access restricts at 30 days past due.',
-   tl:[['Second invoice went overdue','TRZ-INV-2026-0104 · ₹1,008','5 days ago',1],['Kannada language request raised','ISS-2029 · resident app','11 Aug 2026',0],['Logins down 34% quarter on quarter','Adoption slipping from 68% → 61%','01 Aug 2026',1]]},
+   tl:[['Second invoice went overdue','TRZ-INV-2026-0104 · ₹1,008','5 days ago',1],['Kannada language request raised','SUP-2029 · resident app','11 Aug 2026',0],['Logins down 34% quarter on quarter','Adoption slipping from 68% → 61%','01 Aug 2026',1]]},
   {id:'asn-5', n:'Nandi Hills Plotted Layout', city:'Chikkaballapur', type:'Plotted', plan:'Starter', bill:'monthly', state:'Active', pay:'Trial',
    plots:210, owners:38, adopt:18, annual:30240, renew:'03 Sep 2026', days:4, trial:true, mrr:2520, c:'#F3E8FF', tc:'#7C3AED', ini:'NH',
    admin:'Nagesh Gowda', role:'Secretary', ph:'+91 99456 22013', em:'nandihills.layout@gmail.com', reg:'KA/CBP/RWA/2021/0114', since:'04 Aug 2026',
@@ -51,7 +51,7 @@ export const ASSOC = [
    committee:[['Nagesh Gowda','Secretary','+91 99456 22013']],
    usage:[0,0,0,0,0,0,0,0,4,9,14,18], tickets:1, ticketsPrev:0, logins:41,
    note:'Trial ends in 4 days at 18% owner onboarding — the number that decides conversion.',
-   tl:[['Trial ends in 4 days','₹30,240/yr at stake','03 Sep 2026',1],['Bulk owner import failing','ISS-2038 · two owners per plot rejected','17 Aug 2026',1],['Trial started','210 plots · Starter','04 Aug 2026',0]]},
+   tl:[['Trial ends in 4 days','₹30,240/yr at stake','03 Sep 2026',1],['Bulk owner import failing','SUP-2038 · two owners per plot rejected','17 Aug 2026',1],['Trial started','210 plots · Starter','04 Aug 2026',0]]},
   {id:'asn-6', n:'Coastal Grove Residency', city:'Mangaluru', type:'Mixed', plan:'Professional', bill:'yearly', state:'Pending', pay:'Trial',
    plots:340, owners:0, adopt:0, annual:74800, renew:'11 Sep 2026', days:12, trial:true, mrr:6233, c:'#E6EEFB', tc:'#1F5FB0', ini:'CG',
    admin:"Ronald D'Souza", role:'President', ph:'+91 98450 71190', em:'coastalgrove.rwa@gmail.com', reg:'KA/MNG/RWA/2022/0308', since:'12 Aug 2026',
@@ -81,14 +81,14 @@ export const INVOICES = [
 ];
 
 export const ISSUES = [
-  {id:'ISS-2043', cat:'Billing', t:'Completed job payment not reflecting in the vendor ledger', by:'Mahesh Kulkarni', src:'Associate · Sunrise Plumbing Co.', a:'asn-2', pri:'Medium', pm:'Unassigned', raised:'Yesterday', sla:'12h left', slaState:'ok', st:'Open'},
-  {id:'ISS-2041', cat:'Billing', t:"Maintenance invoices show last year's per-sqft rate", by:'Ashok Menon', src:'End user · Treasurer', a:'asn-2', pri:'High', pm:'Sanjana Rao', raised:'2 days ago', sla:'6h over', slaState:'over', st:'In progress'},
-  {id:'ISS-2040', cat:'Bug', t:'Associate app fails to upload job completion photos', by:'Shalini Prabhu', src:'Associate · GreenLeaf Housekeeping', a:'asn-1', pri:'High', pm:'Imran Qureshi', raised:'2 days ago', sla:'8h left', slaState:'ok', st:'In progress'},
-  {id:'ISS-2038', cat:'Data', t:'Bulk owner import rejects rows with two owners per plot', by:'Nagesh Gowda', src:'End user · Secretary', a:'asn-5', pri:'High', pm:'Unassigned', raised:'3 days ago', sla:'4h left', slaState:'risk', st:'Open'},
-  {id:'ISS-2033', cat:'Access', t:'Committee member cannot sign in after role change', by:'Sudhakar Rao', src:'End user · Joint secretary', a:'asn-1', pri:'Medium', pm:'Sanjana Rao', raised:'5 days ago', sla:'20h left', slaState:'ok', st:'In progress'},
-  {id:'ISS-2029', cat:'Feature', t:'Request a Kannada option on the resident app', by:'Bhagya Lakshmi', src:'End user · Resident, Villa 27', a:'asn-4', pri:'Low', pm:'Lalitha Gowda', raised:'9 days ago', sla:'96h left', slaState:'ok', st:'Open'},
-  {id:'ISS-2022', cat:'Bug', t:'Visit schedule shows old dates after a job was reassigned', by:'Ravi Teja', src:'Associate · AquaPure Water Systems', a:'asn-3', pri:'Low', pm:'Lalitha Gowda', raised:'14 days ago', sla:'Met', slaState:'met', st:'Resolved'},
-  {id:'ISS-2018', cat:'Bug', t:'Visitor pass QR expires an hour early', by:'Ritu Malhotra', src:'End user · Resident T4-1108', a:'asn-3', pri:'Medium', pm:'Imran Qureshi', raised:'16 days ago', sla:'Met', slaState:'met', st:'Resolved'},
+  {id:'SUP-2043', cat:'Billing', t:'Completed job payment not reflecting in the vendor ledger', by:'Mahesh Kulkarni', src:'Associate · Sunrise Plumbing Co.', a:'asn-2', pri:'Medium', pm:'Unassigned', raised:'Yesterday', sla:'12h left', slaState:'ok', st:'Open'},
+  {id:'SUP-2041', cat:'Billing', t:"Maintenance invoices show last year's per-sqft rate", by:'Ashok Menon', src:'End user · Treasurer', a:'asn-2', pri:'High', pm:'Sanjana Rao', raised:'2 days ago', sla:'6h over', slaState:'over', st:'In progress'},
+  {id:'SUP-2040', cat:'Bug', t:'Associate app fails to upload job completion photos', by:'Shalini Prabhu', src:'Associate · GreenLeaf Housekeeping', a:'asn-1', pri:'High', pm:'Imran Qureshi', raised:'2 days ago', sla:'8h left', slaState:'ok', st:'In progress'},
+  {id:'SUP-2038', cat:'Data', t:'Bulk owner import rejects rows with two owners per plot', by:'Nagesh Gowda', src:'End user · Secretary', a:'asn-5', pri:'High', pm:'Unassigned', raised:'3 days ago', sla:'4h left', slaState:'risk', st:'Open'},
+  {id:'SUP-2033', cat:'Access', t:'Committee member cannot sign in after role change', by:'Sudhakar Rao', src:'End user · Joint secretary', a:'asn-1', pri:'Medium', pm:'Sanjana Rao', raised:'5 days ago', sla:'20h left', slaState:'ok', st:'In progress'},
+  {id:'SUP-2029', cat:'Feature', t:'Request a Kannada option on the resident app', by:'Bhagya Lakshmi', src:'End user · Resident, Villa 27', a:'asn-4', pri:'Low', pm:'Lalitha Gowda', raised:'9 days ago', sla:'96h left', slaState:'ok', st:'Open'},
+  {id:'SUP-2022', cat:'Bug', t:'Visit schedule shows old dates after a job was reassigned', by:'Ravi Teja', src:'Associate · AquaPure Water Systems', a:'asn-3', pri:'Low', pm:'Lalitha Gowda', raised:'14 days ago', sla:'Met', slaState:'met', st:'Resolved'},
+  {id:'SUP-2018', cat:'Bug', t:'Visitor pass QR expires an hour early', by:'Ritu Malhotra', src:'End user · Resident T4-1108', a:'asn-3', pri:'Medium', pm:'Imran Qureshi', raised:'16 days ago', sla:'Met', slaState:'met', st:'Resolved'},
 ];
 
 export const PROPERTY_MANAGERS = ['Sanjana Rao', 'Imran Qureshi', 'Lalitha Gowda', 'Prakash Reddy', 'Vinod Kamat'];
@@ -126,8 +126,8 @@ export const BILLED = [['Mar',210000,205000],['Apr',232000,228000],['May',256000
 
 export const FEED = [
   {who:'System', what:'invoice TRZ-INV-2026-0104 crossed its due date · Green Meadows Villas', when:'5 days ago'},
-  {who:'Imran Qureshi', what:'picked up ISS-2040 · associate photo upload bug', when:'2 days ago'},
-  {who:'System', what:'SLA breached on ISS-2041 · Prestige Lakeside Habitat', when:'Yesterday'},
+  {who:'Imran Qureshi', what:'picked up SUP-2040 · associate photo upload bug', when:'2 days ago'},
+  {who:'System', what:'SLA breached on SUP-2041 · Prestige Lakeside Habitat', when:'Yesterday'},
   {who:'Sanjana Rao', what:'requested a demo of the Community Engagement module', when:'18 Aug 2026'},
   {who:'System', what:'trial started · Nandi Hills Plotted Layout · 210 plots', when:'04 Aug 2026'},
 ];

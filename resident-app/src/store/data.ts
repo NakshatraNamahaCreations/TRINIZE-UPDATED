@@ -50,6 +50,8 @@ export type Issue = {
   slaState: 'ok' | 'over' | 'met'; tl: TimelineStep[];
   /** admin/vendor-only notes — never rendered in the resident app */
   internal: { w: string; n: string }[];
+  /** connected: the server says notes exist without sending them (demo: `internal` itself) */
+  notesExist?: boolean;
   updates?: IssueUpdate[];
 };
 export type ModItem = {

@@ -13,8 +13,8 @@ import { associations, issues, users } from './schema.js';
 
 export type SiteVisitStatus = 'Planned' | 'Done' | 'Cancelled';
 export type SiteItemKind = 'Inspection' | 'Meeting' | 'Follow-up' | 'Request';
-/** Requested = a resident asked and the manager hasn't answered yet */
-export type SiteItemStatus = 'Requested' | 'Scheduled' | 'Done' | 'Declined';
+/** Requested = a resident asked and the manager hasn't answered yet; Follow-up = looked at on the visit, needs more work */
+export type SiteItemStatus = 'Requested' | 'Scheduled' | 'Done' | 'Follow-up' | 'Declined';
 
 export const sitePlans = pgTable('site_visit_plans', {
   associationId: uuid('association_id').primaryKey().references(() => associations.id, { onDelete: 'cascade' }),

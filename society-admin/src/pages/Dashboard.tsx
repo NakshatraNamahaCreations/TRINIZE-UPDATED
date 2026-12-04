@@ -31,15 +31,17 @@ export function Dashboard() {
   const activePolls = state.polls.filter(p => !p.closed);
   const votes = activePolls.reduce((a, p) => a + p.opts.reduce((x, o) => x + o.v, 0), 0);
   const going = state.events.reduce((a, e) => a + e.going, 0);
+  // the denominators a committee member checks a number against (QA S-03): flats and people actually on the app
+  const flats = new Set(state.users.map(u => u.unit)).size;
   const avgRead = Math.round(state.announcements.reduce((a, x) => a + x.read, 0) / Math.max(1, state.announcements.length));
 
   const kpis: Kpi[] = [
     { label: 'Open issues', value: open.length, sub: `${resolved} resolved · 30 days`, to: '/issues?filter=Open', icon: Ticket, bg: '#EFEAFE', fg: '#6D28D9' },
     { label: 'SLA breached', value: slaOver.length, sub: 'response SLA missed', to: '/issues?filter=SLA breached', hot: slaOver.length > 0, icon: Alarm, bg: '#FDE9E7', fg: '#B42318' },
     { label: 'Moderation queue', value: openMod.length, sub: 'awaiting review', to: '/moderation', hot: openMod.length > 0, icon: ShieldWarning, bg: '#FEF0DC', fg: '#B54708' },
-    { label: 'Active polls', value: activePolls.length, sub: `${votes} votes so far`, to: '/events-polls', icon: ChartBar, bg: '#E3F3FC', fg: '#0369A1' },
-    { label: 'Event RSVPs', value: going, sub: `across ${state.events.length} upcoming events`, to: '/events-polls', icon: CalendarCheck, bg: '#E4F7EE', fg: '#067647' },
-    { label: 'Announcements', value: state.announcements.length, sub: `avg read rate ${avgRead}%`, to: '/announcements', icon: Megaphone, bg: '#E0E7FF', fg: '#4338CA' },
+    { label: 'Active polls', value: activePolls.length, sub: `${votes} of ${activePolls.length * flats} possible votes · one per flat`, to: '/events-polls', icon: ChartBar, bg: '#E3F3FC', fg: '#0369A1' },
+    { label: 'Event RSVPs', value: going, sub: `${state.events.length} upcoming events · ${state.users.length} residents on the app`, to: '/events-polls', icon: CalendarCheck, bg: '#E4F7EE', fg: '#067647' },
+    { label: 'Announcements', value: state.announcements.length, sub: `avg read rate per notice ${avgRead}%`, to: '/announcements', icon: Megaphone, bg: '#E0E7FF', fg: '#4338CA' },
     { label: 'Gratitudes', value: state.gratitudes, sub: 'private notes · each one audited', to: '/audit', icon: Heart, bg: '#FCE7F3', fg: '#BE185D' },
   ];
 
@@ -50,7 +52,6 @@ export function Dashboard() {
   const lead = busiest && busiest.total > 0 ? [...busiest.p.opts].sort((a, b) => b.v - a.v)[0] : undefined;
   const quiet = state.announcements.filter(a => a.ack && a.read < 50)[0];
   const owners = state.users.filter(u => u.role === 'Owner').length;
-  const flats = new Set(state.users.map(u => u.unit)).size;
   const standing = state.users.filter(u => u.status !== 'Active').length;
 
   // SLA breaches first, then unacknowledged reports, then the moderation queue, then high-priority work

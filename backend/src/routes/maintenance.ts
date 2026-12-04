@@ -10,7 +10,7 @@ import { notify } from '../lib/community.js';
 import { changes, badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js';
 import { addExpense, payExpense } from '../lib/finance.js';
 import { byCode, byRole, chartOf } from '../lib/ledger.js';
-import { CATEGORIES, COMMON_ASSETS, createIssue, loadIssue, parseRef, ref } from '../lib/issues.js';
+import { CATEGORIES, COMMON_ASSETS, createIssue, loadIssue, OTHER_ASSET, parseRef, ref } from '../lib/issues.js';
 import { applyEstimate, maintenanceReport, staffOfSociety, sweep } from '../lib/maintenance.js';
 
 const Aid = z.object({ aid: z.uuid() });
@@ -53,9 +53,31 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
       title: z.string().trim().min(4).max(120), details: z.string().trim().max(2000).optional(), category: z.enum(CATEGORIES), asset: z.enum(COMMON_ASSETS),
       location: z.string().trim().max(80).optional(), priority: z.enum(['Low', 'Medium', 'High', 'Emergency']), photoUrl: z.string().optional(),
     }), req.body);
+    if (b.asset === OTHER_ASSET && !b.location) throw badRequest('where_needed', 'Say where it is.');
     const row = await createIssue(db, { ...b, photoUrl: ownFile(b.photoUrl) ?? undefined, location: b.location || b.asset, scope: 'common', via: 'form', associationId: r.associationId, reporterId: r.userId, reporterName: r.name, unitId: null });
     await announceNew(db, row.associationId, row.number, row.title, row.priority);
     return reply.status(201).send(await loadIssue(db, r.associationId, row.number, { viewerId: r.userId }));
+  });
+
+  /**
+   * Before a request is raised: is the same problem already open? (QA A-12 — "Streetlight near Gate 2" was filed twice.)
+   * Shared equipment: any open common-area request on the same asset, or the same trade at the same place, by anyone —
+   * shown without who raised it. Inside the flat: only this resident's own open requests in that trade.
+   */
+  app.get('/issues/similar', async req => {
+    const r = await residentOf(db, await uid(req));
+    const q = parse(z.object({
+      scope: z.enum(['unit', 'common']), category: z.enum(CATEGORIES), asset: z.enum(COMMON_ASSETS).optional(), location: z.string().trim().max(80).optional(),
+    }), req.query);
+    const open = sql`${issues.status} not in ('Resolved', 'Closed') and ${issues.createdAt} > now() - interval '30 days'`;
+    const same = q.scope === 'common'
+      ? and(eq(issues.scope, 'common'), q.asset && q.asset !== OTHER_ASSET
+        ? sql`(${issues.asset} = ${q.asset} or (${issues.category} = ${q.category} and ${issues.location} = ${q.location ?? q.asset}))`
+        : and(eq(issues.category, q.category), q.location ? eq(issues.location, q.location) : undefined))
+      : and(eq(issues.reporterId, r.userId), eq(issues.category, q.category));
+    const rows = await db.select({ number: issues.number, title: issues.title, status: issues.status, createdAt: issues.createdAt, reporterId: issues.reporterId })
+      .from(issues).where(and(eq(issues.associationId, r.associationId), open, same)).orderBy(desc(issues.createdAt)).limit(3);
+    return rows.map(x => ({ ref: ref(x.number), title: x.title, status: x.status, createdAt: x.createdAt, mine: x.reporterId === r.userId }));
   });
 
   /** the resident ↔ office conversation inside a ticket */

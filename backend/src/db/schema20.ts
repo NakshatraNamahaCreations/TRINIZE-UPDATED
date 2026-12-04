@@ -13,7 +13,7 @@ import { visits } from './schema5.js';
 export const visitAlerts = pgTable('visit_alerts', {
   visitId: uuid('visit_id').primaryKey().references(() => visits.id, { onDelete: 'cascade' }),
   associationId: uuid('association_id').notNull().references(() => associations.id, { onDelete: 'cascade' }),
-  kind: text('kind').$type<'overstay'>().notNull(),
+  kind: text('kind').$type<'overstay' | 'parcel'>().notNull(),
   /** who was told, for the record: "manager ×2 · delivery person (sms)" */
   sentTo: text('sent_to').notNull().default(''),
   sentAt: timestamp('sent_at', { withTimezone: true }).defaultNow().notNull(),

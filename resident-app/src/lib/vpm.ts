@@ -14,12 +14,12 @@ export type Society = {
   unread?: number; visitRequests?: number;
 };
 /** a request that needs the manager first, from any of their societies */
-export type Attention = { aid: string; society: string; ref: string; title: string; category: string; priority: 'Low' | 'Medium' | 'High' | 'Emergency'; status: Status; slaDueAt: string; overdue: boolean };
+export type Attention = { aid: string; society: string; ref: string; title: string; category: string; priority: 'Low' | 'Medium' | 'High' | 'Emergency'; status: Status; slaDueAt: string; overdue: boolean; createdAt?: string; unit?: string | null };
 export type Status = 'Submitted' | 'Acknowledged' | 'Assigned' | 'In Progress' | 'On Hold' | 'Resolved' | 'Closed';
 export type VendorState = 'Assigned' | 'Accepted' | 'Scheduled' | 'Visited' | 'Completed';
 export type Ticket = {
   ref: string; title: string; category: string; location: string; priority: 'Low' | 'Medium' | 'High' | 'Emergency'; status: Status;
-  reporter: string | null; unit: string | null; vendor: string | null; scope: 'unit' | 'common'; asset: string | null;
+  reporter: string | null; reporterPhone?: string | null; unit: string | null; vendor: string | null; scope: 'unit' | 'common'; asset: string | null;
   vendorState: VendorState | null; scheduledAt: string | null; costEstimate: number | null; costActual: number | null;
   approval: 'none' | 'pending' | 'approved' | 'rejected'; accessNote: string | null; escalated: boolean; rating: number | null;
   /** the flat's yes or no on an interior repair's estimate, and the bill or quote behind it (/files/…) */
@@ -40,6 +40,11 @@ export const vpmMe = () => api<{ user: { name: string; phone?: string | null }; 
 const A = (aid: string) => `/v1/admin/${aid}`;
 
 export const tickets = (aid: string) => api<Ticket[]>('GET', `${A(aid)}/issues`);
+export const CATEGORIES = ['Electrical', 'Plumbing', 'Lifts', 'Sanitation', 'HVAC', 'Pest control', 'Appliance', 'Security', 'General maintenance'] as const;
+export type Category = (typeof CATEGORIES)[number];
+/** a request the manager logs: something found on site, or what a resident said in a message (then it is theirs, on their flat) */
+export const logIssue = (aid: string, b: { title: string; details?: string; category: Category; location: string; priority: Ticket['priority']; scope: 'unit' | 'common'; unitId?: string; reporterId?: string }) =>
+  api<Ticket>('POST', `${A(aid)}/issues`, b);
 export const ticket = (aid: string, ref: string) => api<Ticket>('GET', `${A(aid)}/issues/${ref}`);
 export const vendors = async (aid: string) => (await api<Vendor[]>('GET', `${A(aid)}/vendor-list`)).filter(v => v.active);
 export const move = (aid: string, ref: string, to: Status, o: { note?: string; vendorId?: string; accessNote?: string } = {}) =>
@@ -75,7 +80,7 @@ export const rupees = (n: number) => '₹' + n.toLocaleString('en-IN');
 /* ---------- the weekly on-site visit ---------- */
 export type SiteKind = 'Inspection' | 'Meeting' | 'Follow-up' | 'Request';
 export type SiteItem = {
-  id: string; date: string | null; time: string | null; title: string; location: string; kind: SiteKind; status: 'Requested' | 'Scheduled' | 'Done' | 'Declined';
+  id: string; date: string | null; time: string | null; title: string; location: string; kind: SiteKind; status: 'Requested' | 'Scheduled' | 'Done' | 'Follow-up' | 'Declined';
   extra: boolean; note: string; reply: string; ref: string | null; issueStatus: Status | null; resident: { name: string; unit: string | null } | null; createdAt: string;
 };
 export type SiteDay = {
@@ -87,18 +92,23 @@ export type SitePlan = { weekday: number; start: string; end: string };
 export type SiteBoard = { plan: SitePlan | null; today: string; days: SiteDay[]; requests: SiteItem[] };
 
 const SV = (aid: string) => `${A(aid)}/site-visits`;
-export const siteBoard = (aid: string) => api<SiteBoard>('GET', `${SV(aid)}?days=21`);
+/** the visit days from `from` (today when left out) for `days` days, plus any visit still open from before */
+export const siteBoard = (aid: string, from?: string, days = 21) => api<SiteBoard>('GET', `${SV(aid)}?days=${days}${from ? '&from=' + from : ''}`);
 export const savePlan = (aid: string, p: SitePlan) => api<SitePlan>('PUT', `${SV(aid)}/plan`, p);
 export const setDay = (aid: string, date: string, o: { status?: 'Planned' | 'Done' | 'Cancelled'; note?: string; start?: string; end?: string }) => api('PUT', `${SV(aid)}/days/${date}`, o);
-export const addSiteItem = (aid: string, o: { date: string; time?: string; title: string; location?: string; kind: Exclude<SiteKind, 'Request'> }) => api<SiteItem>('POST', `${SV(aid)}/items`, o);
-export const updateSiteItem = (aid: string, id: string, o: { status?: 'Scheduled' | 'Done' | 'Declined'; date?: string; time?: string | null; reply?: string }) => api<SiteItem>('PUT', `${SV(aid)}/items/${id}`, o);
+export const addSiteItem = (aid: string, o: { date: string; time?: string; title: string; location?: string; kind: Exclude<SiteKind, 'Request'>; issueRef?: string; note?: string }) => api<SiteItem>('POST', `${SV(aid)}/items`, o);
+export const updateSiteItem = (aid: string, id: string, o: { status?: 'Scheduled' | 'Done' | 'Follow-up' | 'Declined'; date?: string; time?: string | null; reply?: string }) => api<SiteItem>('PUT', `${SV(aid)}/items/${id}`, o);
 export const removeSiteItem = (aid: string, id: string) => api('DELETE', `${SV(aid)}/items/${id}`);
 /** arrive on site (only on the day), and leave with a report residents see */
 export const checkIn = (aid: string, date: string) => api('POST', `${SV(aid)}/days/${date}/check-in`);
 export const checkOut = (aid: string, date: string, report: string) => api<{ returned: number }>('POST', `${SV(aid)}/days/${date}/check-out`, { report });
 
 /* ---------- residents' messages to the office ---------- */
-export type Convo = { id: string; subject: string; topic: string; status: 'Open' | 'Closed'; lastMessageAt: string; preview: string; lastFrom: 'resident' | 'staff' | null; unread: number; resident: string; unit: string | null };
+export type Convo = {
+  id: string; subject: string; topic: string; status: 'Open' | 'Closed'; lastMessageAt: string; preview: string; lastFrom: 'resident' | 'staff' | null; unread: number; resident: string; unit: string | null;
+  /** the resident's number and flat, for a call or a request logged on their behalf */
+  phone?: string | null; unitId?: string | null; userId?: string;
+};
 export type ConvoMsg = { id: string; from: 'resident' | 'staff'; by: string; text: string; attachmentUrl: string | null; at: string; readAt: string | null };
 export const inbox = (aid: string) => api<Convo[]>('GET', `${A(aid)}/conversations`);
 export const convo = (aid: string, id: string) => api<Convo & { messages: ConvoMsg[] }>('GET', `${A(aid)}/conversations/${id}`);
@@ -120,6 +130,8 @@ export const opsStats = (aid: string) => api<OpsStats>('GET', `${A(aid)}/stats/o
 /** the staff assistant: a question answered from the society's records, with the rows it used */
 export type AiCard = { key: string; title: string; headline: string; columns: string[]; rows: string[][] };
 export const askAssistant = (aid: string, text: string) => api<{ text: string; cards: AiCard[]; refused?: boolean }>('POST', `${A(aid)}/assistant/ask`, { text });
+/** a reply to a resident, drafted from what they wrote — for the manager to edit before sending */
+export const draftReply = (aid: string, details: string) => api<{ title: string; body: string }>('POST', `${A(aid)}/assistant/draft`, { kind: 'Resident reply', details });
 export const draftNotice = (aid: string, details: string) => api<{ title: string; body: string }>('POST', `${A(aid)}/assistant/draft`, { kind: 'Maintenance notice', details });
 
 export const addVendor = (aid: string, v: { name: string; category: string; phone: string }) => api<Vendor>('POST', `${A(aid)}/vendor-list`, v);
@@ -154,3 +166,9 @@ export type MyRatings = {
   recent: { aid: string; society: string; ref: string; title: string; category: string; rating: number; at: string | null }[];
 };
 export const myRatings = () => api<MyRatings>('GET', '/v1/vpm/ratings');
+
+/* ---------- the manager's own alerts ---------- */
+export type Alert = { id: string; kind: string; title: string; body: string; href: string | null; read: boolean; createdAt: string };
+export const alerts = () => api<Alert[]>('GET', '/v1/notifications');
+export const readAlert = (id: string) => api('POST', `/v1/notifications/${id}/read`);
+export const readAllAlerts = () => api('POST', '/v1/notifications/read-all');

@@ -16,6 +16,9 @@ import { forgetPlans, modulesWith, planConfig, type PlanConfig } from '../lib/pl
 const Id = z.object({ id: z.uuid() });
 const DAY = 864e5;
 /** calendar days from today to a date, counted on India-time days: 27 Nov → 1 Dec is 4, whatever the hour */
+/** support tickets (society ↔ Trinize) read SUP-, apart from residents' ISS- requests (QA S-12); they are looked up by id, so nothing old breaks */
+const SUP = (n: number) => 'SUP-' + n;
+
 export const calendarDaysTo = (at: Date, now = Date.now()) => {
   const ist = (t: number) => Math.floor((t + 330 * 60_000) / DAY);
   return ist(at.getTime()) - ist(now);
@@ -210,7 +213,7 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
       ...a,
       towers, committee, homes,
       invoices: inv.map(i => ({ ...i, state: invoiceState(i) })),
-      tickets: tix.map(({ number, ...t }) => ({ ...t, ref: 'ISS-' + number })),
+      tickets: tix.map(({ number, ...t }) => ({ ...t, ref: SUP(number) })),
       modules: modulesWith(await planConfig(db)).map(m => ({ ...m, included: PLAN_RANK[a.plan] >= PLAN_RANK[m.from] })),
     };
   });
@@ -289,7 +292,7 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
   const ticketOut = <T extends { number: number; slaDueAt: Date; status: string }>(t: T) => {
     const { number, ...rest } = t;
     const left = t.slaDueAt.getTime() - Date.now();
-    return { ...rest, ref: 'ISS-' + number, slaState: t.status === 'Resolved' ? 'met' : left < 0 ? 'over' : left < 6 * 3600e3 ? 'risk' : 'ok' };
+    return { ...rest, ref: SUP(number), slaState: t.status === 'Resolved' ? 'met' : left < 0 ? 'over' : left < 6 * 3600e3 ? 'risk' : 'ok' };
   };
 
   app.get('/tickets', async req => {
@@ -312,7 +315,7 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
     const { assignee } = parse(z.object({ assignee: z.string().trim().min(2).max(80) }), req.body);
     const [t] = await db.update(supportTickets).set({ assignee, status: sql`case when ${supportTickets.status} = 'Open' then 'In progress' else ${supportTickets.status} end` }).where(eq(supportTickets.id, id)).returning();
     if (!t) throw notFound('Ticket');
-    await log(op.name, `assigned ISS-${t.number} to ${assignee}`);
+    await log(op.name, `assigned ${SUP(t.number)} to ${assignee}`);
     return ticketOut(t);
   });
 
@@ -324,7 +327,7 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
     if (!t) throw notFound('Ticket');
     await db.insert(ticketReplies).values({ ticketId: id, byUserId: op.userId, byName: op.name, text: b.text });
     const [u] = b.resolve ? await db.update(supportTickets).set({ status: 'Resolved', resolvedAt: new Date() }).where(eq(supportTickets.id, id)).returning() : [t];
-    await log(op.name, `${b.resolve ? 'resolved' : 'replied on'} ISS-${t.number}`);
+    await log(op.name, `${b.resolve ? 'resolved' : 'replied on'} ${SUP(t.number)}`);
     return ticketOut(u!);
   });
 

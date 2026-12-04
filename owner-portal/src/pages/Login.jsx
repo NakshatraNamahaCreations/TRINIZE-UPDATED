@@ -117,7 +117,7 @@ export function Login() {
           <div className="ac-logo"><div className="logo-t">T</div><b>Trinize</b></div>
           <Icon3D name="office_building" size={52} className="ac-hero" />
           <h1>Welcome back</h1>
-          <p className="ac-sub">Sign in to the Trinize owner portal</p>
+          <p className="ac-sub">Sign in to the Trinize Operator console</p>
 
           {!LIVE && <div className="demo-box">
             <Icon3D name="key" size={28} />

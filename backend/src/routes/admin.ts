@@ -275,6 +275,7 @@ export const adminRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync
   app.get('/:aid/audit', async req => {
     const { aid } = await staff(req);
     return db.select({ actor: auditLog.actor, action: auditLog.action, at: auditLog.createdAt }).from(auditLog)
-      .where(eq(auditLog.associationId, aid)).orderBy(desc(auditLog.createdAt)).limit(200);
+      // 600: the gate's let-ins and exits are recorded too (QA S-10), so 200 rows reached back only a day or two
+      .where(eq(auditLog.associationId, aid)).orderBy(desc(auditLog.createdAt)).limit(600);
   });
 };

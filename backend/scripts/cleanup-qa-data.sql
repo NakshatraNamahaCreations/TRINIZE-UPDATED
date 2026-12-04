@@ -1,6 +1,6 @@
 -- =====================================================================================
 -- TRINIZE — one-off clean-up of test and seed data on the live database
--- (client QA retest, 27 Nov 2026: B-04, S-03, O-02)
+-- (client QA retest, 27 Nov 2026: B-04, S-03, O-02; audit 1 Dec 2026: A-19)
 --
 -- DO NOT RUN WITHOUT A BACKUP. Steps:
 --
@@ -22,6 +22,8 @@
 \set duplicate_issues ''
 -- O-02: also set the subscription's home count to the homes set up in the app (true / false)
 \set fix_homes false
+-- A-19: a demo event to delete, by its exact title, e.g. 'Diwali evening at the clubhouse' ('' = none)
+\set demo_event ''
 
 BEGIN;
 
@@ -101,6 +103,14 @@ FROM subscriptions s JOIN target t ON t.id = s.association_id;
 UPDATE subscriptions s SET plots = (SELECT count(*) FROM units u WHERE u.association_id = s.association_id)
 FROM target t WHERE s.association_id = t.id AND :fix_homes
   AND (SELECT count(*) FROM units u WHERE u.association_id = t.id) > 0;
+
+-- -------------------------------------------------------------------------------------
+-- A-19 (only when demo_event is set): a demo event that was never real, such as the
+-- "Diwali evening" dated after Diwali. Its RSVPs go with it (on delete cascade).
+-- -------------------------------------------------------------------------------------
+SELECT 'A-19 demo event to delete' AS step, e.title, e.starts_at
+FROM events e JOIN target t ON t.id = e.association_id WHERE :'demo_event' <> '' AND e.title = :'demo_event';
+DELETE FROM events e USING target t WHERE e.association_id = t.id AND :'demo_event' <> '' AND e.title = :'demo_event';
 
 -- Dry run by default. Change to COMMIT only after reading the output above.
 ROLLBACK;

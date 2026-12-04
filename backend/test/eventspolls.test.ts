@@ -79,8 +79,11 @@ describe('the office corrects and removes polls and events', () => {
   });
 
   it('will not lower capacity below the people already going, and keeps other roles out', async () => {
-    const full = (await A('GET', '/events')).body.find((e: { going: number }) => e.going > 1);
-    expect((await A('PUT', `/events/${full.id}`, { capacity: full.going - 1 })).body.error.code).toBe('below_going');
+    // two residents going (RSVPs are what count, QA S-03), so the capacity can't drop to one
+    const full = (await A('GET', '/events')).body.find((e: { startsAt: string }) => new Date(e.startsAt).getTime() > Date.now());
+    const karthik = (await t.signIn(DEMO.tenantPhone)).accessToken;
+    for (const token of [resident, karthik]) await t.call('POST', `/v1/events/${full.id}/rsvp`, { token });
+    expect((await A('PUT', `/events/${full.id}`, { capacity: 1 })).body.error.code).toBe('below_going');
     expect((await t.call('DELETE', `/v1/admin/${t.associationId}/events/${full.id}`, { token: resident })).status).toBe(403);
     expect((await t.call('PUT', `/v1/admin/${t.associationId}/polls/${full.id}`, { token: resident, body: { closesAt: soon(2) } })).status).toBe(403);
   });

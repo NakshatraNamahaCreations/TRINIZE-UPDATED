@@ -1,9 +1,11 @@
-import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useFocusEffect as useRouterFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { Image, KeyboardAvoidingView, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { IssueUpdates, ReopenModal, UpdateComposer } from '@/components/IssueFollowUp';
 import { useUI } from '@/components/Overlay';
 import { Btn, Card, EmptyState, Header, Icon, Meta, Pill, Row, Screen, Sect, Txt } from '@/components/ui';
+import { useMinute } from '@/lib/useMinute';
+import { refreshIfStale } from '@/lib/refresh';
 import { useT } from '@/i18n';
 import type { IssueStatus } from '@/store/data';
 import { API_URL, ApiError, LIVE } from '@/lib/api';
@@ -66,6 +68,9 @@ export default function IssueDetail() {
   const { state, actions } = useStore();
   const { toast } = useUI();
   const { t, tr, tx } = useT();
+  useMinute();
+  // opened from a notification or the list: read the latest status from the server (QA A-02)
+  useRouterFocusEffect(useCallback(() => { refreshIfStale(); }, []));
   const [stars, setStars] = useState(0);
   const [reopening, setReopening] = useState(false);
   const i = state.issues.find(x => x.id === id && x.mine);
@@ -73,6 +78,8 @@ export default function IssueDetail() {
   if (!i) return <Screen header={<Header title={t('issue.title')} back="/issues" />}><EmptyState icon="ticket-outline" title={t('issue.nf.t')} body={t('issue.nf.b')} /></Screen>;
 
   const resolved = i.status === 'Resolved';
+  // a closed issue is finished: every step is done and nothing is pending
+  const closed = i.status === 'Closed';
   const next = STEPS[STEPS.indexOf(i.status) + 1] ?? 'Closed';
 
   return (
@@ -94,7 +101,7 @@ export default function IssueDetail() {
       <Card>
         <View style={s.tl}>
           {i.tl.map((step, idx) => {
-            const done = idx < i.tl.length - 1 || resolved;
+            const done = idx < i.tl.length - 1 || resolved || closed;
             return (
               <View key={idx} style={s.step}>
                 <View style={[s.node, { backgroundColor: done ? C.good : C.acc }, !done && s.nodeCur]} />
@@ -104,7 +111,7 @@ export default function IssueDetail() {
               </View>
             );
           })}
-          {!resolved && (
+          {!resolved && !closed && (
             <View style={s.step}>
               <View style={[s.node, { backgroundColor: '#D6DDE8' }]} />
               <Txt w={700} style={{ fontSize: 12, color: C.ink3 }}>{tx('status', next)}</Txt>
@@ -126,17 +133,19 @@ export default function IssueDetail() {
               </View>
               <Meta style={{ marginTop: 4 }}>{t('issue.private')}</Meta>
             </>
-          ) : <Meta>{t('issue.internal')}</Meta>}
+          ) : (i.internal.length > 0 || i.notesExist) ? <Meta>{t('issue.internal')}</Meta> : null}
         </View>
       </Card>
       <IssueUpdates issue={i} />
-      <IssueChat issueId={i.id} />
+      {/* one place to write to the office: a message, or a photo with a line about it while the issue is open */}
+      <IssueChat issueId={i.id} canPhoto={!resolved && i.status !== 'Closed'} />
       {resolved
         ? <>
           <Btn full icon="checkmark-done" label={t('issue.confirm')} onPress={() => actions.confirmFixed(i.id)} />
           <Btn full variant="ghost" icon="refresh" label={t('issue.reopen')} onPress={() => setReopening(true)} />
         </>
-        : i.status === 'Closed' ? null
+        : i.status === 'Closed' || LIVE ? null
+        // the offline demo has no office to message: its comment box stays
         : <><Sect title={t('issue.comment')} /><UpdateComposer issueId={i.id} /></>}
     </Screen>
     <ReopenModal issueId={i.id} visible={reopening} onClose={() => setReopening(false)} />

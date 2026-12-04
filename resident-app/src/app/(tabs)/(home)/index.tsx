@@ -271,10 +271,11 @@ export default function Home() {
         </LinearGradient>
       </Pressable>
 
-      {albums.length > 0 && <>
+      {/* an album with no photos yet is a grey box on Home (QA A-19): only albums with something to show */}
+      {albums.some(a => a.count > 0) && <>
       <Sect title={t('home.moments')} action={t('common.viewAll')} onAction={() => router.push('/gallery')} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingHorizontal: 14, paddingVertical: 6 }}>
-        {albums.slice(0, 8).map((m, i) => { const name = m.titleKey ? t(m.titleKey) : m.title; return (
+        {albums.filter(a => a.count > 0).slice(0, 8).map((m, i) => { const name = m.titleKey ? t(m.titleKey) : m.title; return (
           <FadeIn key={m.id} delay={stagger(i, 70)}>
             <Pressable onPress={() => router.push({ pathname: '/gallery', params: { album: m.id } })} accessibilityLabel={name} style={({ pressed }) => pressed && { opacity: 0.8 }}>
               <View style={s.moment}>

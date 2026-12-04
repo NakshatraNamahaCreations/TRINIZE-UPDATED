@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { events } from '../src/db/schema.js';
 import { DEMO } from '../src/db/seed.js';
 import { testApp } from './helpers.js';
 
@@ -84,10 +86,14 @@ describe('resident', () => {
     const up = (await t.call('GET', '/v1/events', { token })).body;
     const full = up.find((e: { title: string }) => e.title === 'Badminton Court Finals');
     const open = up.find((e: { title: string }) => e.title === 'Yoga by the Lake');
+    // seats are counted from real RSVPs only (QA S-03): a one-seat event, taken by Karthik, leaves Ananya on the waitlist
+    await t.db.update(events).set({ capacity: 1 }).where(eq(events.id, full.id));
+    const karthik = (await t.signIn(DEMO.tenantPhone)).accessToken;
+    expect((await t.call('POST', `/v1/events/${full.id}/rsvp`, { token: karthik })).body.status).toBe('Going');
     expect((await t.call('POST', `/v1/events/${full.id}/rsvp`, { token })).body.status).toBe('Waitlist');
     expect((await t.call('POST', `/v1/events/${open.id}/rsvp`, { token })).body.status).toBe('Going');
     const again = (await t.call('GET', '/v1/events', { token })).body.find((e: { id: string }) => e.id === open.id);
-    expect(again.going).toBe(39);
+    expect(again.going).toBe(1);
     expect(again.mine).toBe('Going');
   });
 
@@ -107,7 +113,7 @@ describe('resident', () => {
     expect((await t.call('POST', `/v1/polls/${old.id}/vote`, { token, body: { optionId: old.options[0].id } })).body.error.code).toBe('poll_closed');
     const after = (await t.call('GET', '/v1/polls', { token: karthik })).body.find((p: { id: string }) => p.id === yoga.id);
     expect(after.myOptionId).toBe(yoga.options[0].id);
-    expect(after.options[0].votes).toBe(49);
+    expect(after.options[0].votes).toBe(1); // the one vote cast — no seeded counts (QA S-03)
   });
 
   it('returns the directory in its three groups', async () => {

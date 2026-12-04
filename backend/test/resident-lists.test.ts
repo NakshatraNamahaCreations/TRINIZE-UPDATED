@@ -72,6 +72,22 @@ describe('a status change by the office reaches the resident (A-02)', () => {
   });
 });
 
+describe('the directory and the notifications (A-01: "No matches" in Directory, only the phone’s own notifications)', () => {
+  it('the same contacts the office lists, in every group', async () => {
+    const office = (await get(A('/directory'), admin)) as { group: string; name: string }[];
+    const mine = (await get('/v1/directory', resident)) as Record<'committee' | 'emergency' | 'vendors', { name: string }[]>;
+    expect(office.length).toBeGreaterThan(0);
+    for (const g of ['committee', 'emergency', 'vendors'] as const) {
+      expect(mine[g].map(c => c.name).sort(), g).toEqual(office.filter(c => c.group === g).map(c => c.name).sort());
+    }
+  });
+
+  it('the office’s status change is in the resident’s notifications, from the server', async () => {
+    const list = (await get('/v1/notifications', resident)) as { kind: string; title: string; body: string; href: string | null }[];
+    expect(list.some(n => n.kind === 'issues' && /^Update on ISS-\d+$/.test(n.title) && n.body === 'Our electrician will visit tomorrow morning.' && n.href?.startsWith('/issues/'))).toBe(true);
+  });
+});
+
 describe('a notice for some towers only (the property manager’s Notice screen)', () => {
   it('reaches residents of those towers and nobody else', async () => {
     const vpm = (await t.signIn(DEMO.vpmPhone)).accessToken;

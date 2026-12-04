@@ -1,3 +1,4 @@
+import { forgetPush, pushToken } from '@/lib/push';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, ApiError, bindTokens, LIVE, setTokens, type Tokens } from '@/lib/api';
 import { saveAuth, type SavedAuth } from '@/lib/persist';
@@ -94,7 +95,9 @@ export function AuthProvider({ initial, children }: { initial?: SavedAuth; child
     completeSignIn: () => setSignedIn(true),
     signOut: () => {
       // tell the server to end this device's session; signing out locally doesn't wait for it
-      if (LIVE && tokens) api('POST', '/v1/auth/logout', { refreshToken: tokens.refresh }, { auth: false }).catch(() => {});
+      // …and stop pushing to this phone for this person
+      if (LIVE && tokens) api('POST', '/v1/auth/logout', { refreshToken: tokens.refresh, pushToken: pushToken() ?? undefined }, { auth: false }).catch(() => {});
+      forgetPush();
       setTokens(null);
       setSignedIn(false);
       setPhone('');

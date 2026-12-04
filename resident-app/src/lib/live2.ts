@@ -40,12 +40,27 @@ const toReply = (r: ApiReply): Reply => {
   if (r.authorId) people.set(r.by, r.authorId);
   return { id: r.id, by: r.by, unit: r.unit ?? '', text: r.text, when: ago(r.createdAt), held: r.state === 'held' };
 };
+/**
+ * The server titles a post with its first line, so the body began with the title again (QA A-18).
+ * The body shown is what comes after it: nothing for a one-line post, the rest of the line when the title was cut short.
+ */
+export function bodyAfterTitle(title: string, body: string) {
+  const text = body.trim();
+  const nl = text.indexOf('\n');
+  const first = (nl < 0 ? text : text.slice(0, nl)).trim();
+  const rest = nl < 0 ? '' : text.slice(nl + 1).trim();
+  if (title === first) return rest;
+  const cut = title.endsWith('…') ? title.slice(0, -1) : null;
+  if (cut && first.startsWith(cut)) return ('…' + first.slice(cut.length) + (rest ? '\n' + rest : '')).trim();
+  return text;
+}
+
 function toPost(p: ApiPost): Discussion {
   postIds.set(p.ref, p.id);
   if (p.authorId) people.set(p.by, p.authorId);
   const likes = Object.values(p.reactions).reduce((a, b) => a + b, 0);
   return {
-    id: p.ref, title: p.title, body: p.body, by: p.by, unit: p.unit ?? '', when: ago(p.createdAt), comments: p.comments, likes,
+    id: p.ref, title: p.title, body: bodyAfterTitle(p.title, p.body), by: p.by, unit: p.unit ?? '', when: ago(p.createdAt), comments: p.comments, likes,
     state: p.state, pinned: p.pinned, myReact: p.myReaction, reacts: p.reactions,
     ...(p.replies ? { thread: p.replies.map(toReply) } : {}),
   };
@@ -173,12 +188,15 @@ export const fetchAskedQuestions = (before?: string) => api<HistoryPage<AskedQue
 export const fetchActiveDays = () => api<ActiveDays>('GET', '/v1/me/history/days');
 
 /** one part of the community sync failing leaves that part as it was, instead of failing all of them (QA A-01) */
-const soft = <T,>(name: string, p: Promise<T>): Promise<T | undefined> =>
-  p.catch((e: unknown) => { console.warn(`[sync] community/${name} failed`, e); return undefined; });
+/** …but it is still reported (failed), so the screen showing it says so instead of drawing an empty list as the truth */
+const softly = <T,>(name: string, p: Promise<T>, failed: { name: string; error: unknown }[]): Promise<T | undefined> =>
+  p.catch((error: unknown) => { console.warn(`[sync] community/${name} failed`, error); failed.push({ name, error }); return undefined; });
 
 /** The community side, in one go — joins fetchAll() from live.ts on every sync. Each part is kept separate: undefined = didn't load. */
 export async function fetchCommunity() {
   await fetchMe(); // first: "mine" checks across the screens compare against ME
+  const failed: { name: string; error: unknown }[] = [];
+  const soft = <T,>(name: string, p: Promise<T>) => softly(name, p, failed);
   const [discussions, gratitudes, notifs, settings, family, suggestions, directory, blocked, impact, ai] = await Promise.all([
     soft('posts', fetchPosts()), soft('gratitudes', fetchGratitudes()), soft('notifications', fetchNotifs()), soft('settings', fetchSettings()),
     soft('family', fetchFamily()), soft('suggestions', fetchSuggestions()), soft('directory', fetchDirectory()), soft('blocked', fetchBlocked()),
@@ -186,5 +204,5 @@ export async function fetchCommunity() {
     api<Impact>('POST', '/v1/me/impact').catch(() => null),
     soft('ai settings', fetchAiSettings()),
   ]);
-  return { discussions, gratitudes, notifs, settings, family, suggestions, directory, blocked, impact, ai, who: { me: { ...ME }, society: { ...SOCIETY } } };
+  return { discussions, gratitudes, notifs, settings, family, suggestions, directory, blocked, impact, ai, failed, who: { me: { ...ME }, society: { ...SOCIETY } } };
 }

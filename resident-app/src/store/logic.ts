@@ -317,7 +317,7 @@ export function aiReply(d: Draft<State>, text: string) {
   if (/\b(fire|smoke|gas leak|accident|injured|injury|bleeding|unconscious|emergency|ambulance|intruder|burglar|theft|robbery|trapped)\b/.test(t)
     || /\b(call|dial|ring|phone)\s+(1(01|08|12))\b/.test(t) || liftTrap) {
     aiSay(d, 'Press SOS to alert the security team right now — they see it at the gate at once. If someone is hurt, in danger or stuck in a lift, also call a number below.\n\nI have not contacted any emergency service myself. Once everyone is safe, I can log an issue for the committee.',
-      'Community Handbook v3 · §12 Emergency procedure', ['Open the Directory', 'Report an issue', 'Start over'], EMERGENCY_CALLS, true);
+      'Community Handbook v3 · §12 Emergency procedure', ['Open the Directory', 'Start over'], EMERGENCY_CALLS, true); // never "Report an issue" for an emergency (QA A-06)
     return;
   }
 

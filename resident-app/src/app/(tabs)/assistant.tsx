@@ -63,7 +63,7 @@ function IssuePreview({ d, creating, onConfirm, onCancel }: { d: IssueDraft; cre
 export default function Assistant() {
   const router = useRouter();
   const { state, actions } = useStore();
-  const { t, tr } = useT();
+  const { t } = useT();
   const { toast } = useUI();
   const c = state.chat;
   const [input, setInput] = useState('');
@@ -196,12 +196,7 @@ export default function Assistant() {
           : (
             <View key={m.id} style={[s.msg, s.ai]}>
               <Txt style={{ fontSize: 13, lineHeight: 19 }}>{m.text}</Txt>
-              {!!m.source && (
-                <View style={s.src}>
-                  <Icon name="document-text-outline" size={13} color={C.ink3} style={{ marginTop: 1 }} />
-                  <Txt style={{ fontSize: 12, color: C.ink3, flex: 1 }}>{tr('ai.source', { src: <Txt w={700} style={{ fontSize: 12, color: C.ai }}>{m.source}</Txt> })}</Txt>
-                </View>
-              )}
+              {!!m.source && <SourceLine src={m.source} />}
             </View>
           ))}
         {c.log.map((m, i) => {
@@ -210,15 +205,22 @@ export default function Assistant() {
           const last = i === c.log.length - 1 && !c.busy;
           return (
             <View key={i} style={{ gap: 8 }}>
+              {m.sos && (
+                // first, above the reply, and largest: one tap to the SOS screen (QA A-06), which alerts the security team at the gate
+                <Pressable onPress={() => router.navigate('/emergency')} accessibilityRole="button" accessibilityLabel={t('ai.sos')}
+                  style={({ pressed }) => [s.sosBtn, pressed && { opacity: 0.85 }]}>
+                  <Icon name="alert-circle" size={22} color="#fff" />
+                  <View style={{ flex: 1 }}>
+                    <Txt w={800} style={{ fontSize: 15, color: '#fff' }}>{t('ai.sos')}</Txt>
+                    <Txt style={{ fontSize: 12, color: 'rgba(255,255,255,.9)' }}>{t('ai.sosSub')}</Txt>
+                  </View>
+                  <Icon name="chevron-forward" size={18} color="#fff" />
+                </Pressable>
+              )}
               <View style={[s.msg, s.ai]}>
                 {/* the greeting is written for whoever is signed in, in their language (an older phone may still hold the demo "Hi Ananya!") */}
                 <Txt style={{ fontSize: 13, lineHeight: 19 }}>{m.welcome || (i === 0 && m.text.startsWith('Hi Ananya! I')) ? t('ai.welcome', { name: ME.first ? ' ' + ME.first : '' }) : m.text}</Txt>
-                {m.src && (
-                  <View style={s.src}>
-                    <Icon name="document-text-outline" size={13} color={C.ink3} style={{ marginTop: 1 }} />
-                    <Txt style={{ fontSize: 12, color: C.ink3, flex: 1 }}>{tr('ai.source', { src: <Txt w={700} style={{ fontSize: 12, color: C.ai }}>{m.src}</Txt> })}</Txt>
-                  </View>
-                )}
+                {m.src && <SourceLine src={m.src} />}
                 {/* a server answer can be rated once; the office sees the rating, the question and the answer — not who rated it */}
                 {!!m.ask && (
                   <View style={s.rate}>
@@ -238,18 +240,6 @@ export default function Assistant() {
                   </View>
                 )}
               </View>
-              {m.sos && (
-                // first and largest: one tap to the SOS screen, which alerts the security team at the gate
-                <Pressable onPress={() => router.navigate('/emergency')} accessibilityRole="button" accessibilityLabel={t('ai.sos')}
-                  style={({ pressed }) => [s.sosBtn, pressed && { opacity: 0.85 }]}>
-                  <Icon name="alert-circle" size={22} color="#fff" />
-                  <View style={{ flex: 1 }}>
-                    <Txt w={800} style={{ fontSize: 15, color: '#fff' }}>{t('ai.sos')}</Txt>
-                    <Txt style={{ fontSize: 12, color: 'rgba(255,255,255,.9)' }}>{t('ai.sosSub')}</Txt>
-                  </View>
-                  <Icon name="chevron-forward" size={18} color="#fff" />
-                </Pressable>
-              )}
               {!!m.calls?.length && (
                 <View style={s.calls}>
                   {m.calls.map(([label, phone]) => (
@@ -302,6 +292,37 @@ export default function Assistant() {
       <KindnessGuard safety={guard} onEdit={editMyself} onRewrite={canRewrite ? rewriteForMe : undefined} />
     </KeyboardAvoidingView>
   );
+}
+
+/**
+ * "Source: Announcement AN-118" opens that notice; a live record opens its screen (QA A-13). A handbook passage
+ * has no screen of its own, so its source is plain text rather than a link that does nothing.
+ */
+function sourceHref(src: string): Href | null {
+  const an = /Announcement (AN-\d+)/.exec(src);
+  if (an) return `/announcements/${an[1]}` as Href;
+  if (/^Upcoming events/.test(src)) return '/events';
+  if (/^Open polls/.test(src)) return '/polls';
+  if (/^Your issues/.test(src)) return '/issues';
+  if (/^Your (dues|payments)/.test(src)) return '/dues';
+  if (/^Your visitors/.test(src)) return '/gate';
+  if (/^Emergency contacts/.test(src)) return '/emergency';
+  return null;
+}
+function SourceLine({ src }: { src: string }) {
+  const { tr, t } = useT();
+  const router = useRouter();
+  const href = sourceHref(src);
+  const line = (
+    <>
+      <Icon name="document-text-outline" size={13} color={C.ink3} style={{ marginTop: 1 }} />
+      <Txt style={{ fontSize: 12, color: C.ink3, flex: 1 }}>{tr('ai.source', { src: <Txt w={700} style={{ fontSize: 12, color: href ? C.ai : C.ink2, textDecorationLine: href ? 'underline' : 'none' }}>{src}</Txt> })}</Txt>
+      {href && <Icon name="chevron-forward" size={13} color={C.ai} style={{ marginTop: 1 }} />}
+    </>
+  );
+  return href
+    ? <Pressable onPress={() => router.navigate(href)} accessibilityRole="link" accessibilityLabel={t('ai.openSource', { src })} hitSlop={6} style={({ pressed }) => [s.src, pressed && { opacity: 0.6 }]}>{line}</Pressable>
+    : <View style={s.src}>{line}</View>;
 }
 
 const s = StyleSheet.create({

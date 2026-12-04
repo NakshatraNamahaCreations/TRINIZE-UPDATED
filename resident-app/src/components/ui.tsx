@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter, type Href } from 'expo-router';
+import { useNavigation, useRouter, type Href } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, TextInput, View, type LayoutRectangle, type StyleProp, type ScrollViewInstance, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -154,6 +154,15 @@ export function Input({ style, ...rest }: TextInputProps) {
 /* ---------- header + screen ---------- */
 export function Header({ title, back, bell }: { title: ReactNode; back?: Href; bell?: boolean }) {
   const router = useRouter();
+  // Back stays inside this screen's own stack: router.back() walked the app-wide history and could land in another
+  // tab (QA A-09 — back from an issue opened in My Issues went to Home › Visitors). At a stack's first screen, Back goes
+  // to the parent this screen names instead.
+  const navigation = useNavigation();
+  const goBack = () => {
+    const st = navigation.getState();
+    if (st?.type === 'stack' && (st.index ?? 0) > 0) navigation.goBack();
+    else if (back) router.navigate(back);
+  };
   const insets = useSafeAreaInsets();
   const { state } = useStore();
   const { t } = useT();
@@ -165,7 +174,7 @@ export function Header({ title, back, bell }: { title: ReactNode; back?: Href; b
         <Pressable
           hitSlop={12}
           accessibilityLabel={t('common.back')}
-          onPress={() => (router.canGoBack() ? router.back() : router.navigate(back))}
+          onPress={goBack}
           style={s.back}
         >
           <Icon name="chevron-back" size={24} color={C.ink2} />
@@ -257,6 +266,7 @@ const s = StyleSheet.create({
   hdr: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingBottom: 10, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: C.line },
   back: { marginLeft: -6 },
   hdrTitle: { fontSize: 16 },
-  bDot: { position: 'absolute', top: -4, right: -5, backgroundColor: C.red, borderRadius: 999, minWidth: 15, height: 15, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
-  bDotText: { color: '#fff', fontSize: 8.5 },
+  // the count sits dead centre: Android's extra font padding is off and the line is as tall as the circle's inside
+  bDot: { position: 'absolute', top: -4, right: -4, backgroundColor: C.red, borderRadius: 999, minWidth: 16, height: 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3, borderWidth: 1.5, borderColor: '#fff' },
+  bDotText: { color: '#fff', fontSize: 9, lineHeight: 13, textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false },
 });

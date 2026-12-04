@@ -95,7 +95,7 @@ describe('the platform: plans, societies, super admins and support', () => {
     const made = await A('POST', '/support', { category: 'Billing', title: 'Maintenance bills show the wrong rate', details: 'November bills were generated at last year’s per-sqft rate for Tower 4.', priority: 'High' });
     expect(made.status).toBe(201);
     expect(made.body).toMatchObject({ category: 'Billing', priority: 'High', status: 'Open', raisedBy: 'Sanjana Rao', slaState: 'ok' });
-    expect(made.body.ref).toMatch(/^ISS-\d+$/);
+    expect(made.body.ref).toMatch(/^SUP-\d+$/); // support tickets read SUP-, residents' requests ISS- (QA S-12)
     expect(made.body.replies).toEqual([expect.objectContaining({ by: 'Sanjana Rao', mine: true, text: expect.stringContaining('per-sqft rate') })]);
     // it is in the super admin's list, for the right society
     const seen = (await O('GET', '/tickets')).body.find((x: { ref: string }) => x.ref === made.body.ref);
