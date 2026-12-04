@@ -4,7 +4,8 @@ export type Session = { name: string; email: string; role: string; initials: str
 
 /** `setup`: the account must turn on two-step sign-in first (QA S-02) — a secret to scan, then a code */
 export type TwoStepSetup = { setupToken: string; secret: string; otpauthUrl: string };
-export type SignInResult = { ok: true } | { ok: false; error: string; setup?: TwoStepSetup };
+/** `code`: two-step is on — the authenticator code is asked for next (the ticket proves the password was right) */
+export type SignInResult = { ok: true } | { ok: false; error: string; setup?: TwoStepSetup; code?: { mfaToken: string } };
 
 export type Auth = {
   user: Session | null;
@@ -16,6 +17,11 @@ export type Auth = {
   signOut: (why?: string) => void;
   /** the 6-digit code from the authenticator app just set up: turns two-step on and signs in */
   finishSetup: (setupToken: string, code: string) => Promise<SignInResult>;
+  /** the second step: the code from the authenticator app */
+  finishCode: (mfaToken: string, code: string) => Promise<SignInResult>;
+  /** lost the phone: text a one-time code to the mobile on the account (returns the masked number), then check it */
+  recoverStart: (mfaToken: string) => Promise<{ ok: true; to: string } | { ok: false; error: string }>;
+  recoverFinish: (mfaToken: string, code: string) => Promise<SignInResult>;
 };
 
 /** Demo-only account — there is no backend; the real build uses Trinize OTP login. */

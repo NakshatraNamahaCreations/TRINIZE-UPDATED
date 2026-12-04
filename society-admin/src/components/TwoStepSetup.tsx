@@ -71,7 +71,7 @@ export function TwoStepSetup({ setup, onDone, onCancel }: { setup: Setup; onDone
         {busy ? <><CircleNotch size={16} className="spin" />Checking…</> : <>Turn on and sign in<ArrowRight size={16} /></>}
       </button>
       <button type="button" className="a-btn ghost lg" onClick={onCancel} style={{ marginTop: 8 }}>Back to sign-in</button>
-      <p style={{ fontSize: 12, color: 'var(--ink3)', margin: '10px 0 0' }}>From now on you’ll enter a code from this app each time you sign in. Lost your phone? Ask your society admin to reset your password — you then set this up again at the next sign-in.</p>
+      <p style={{ fontSize: 12, color: 'var(--ink3)', margin: '10px 0 0' }}>From now on you’ll enter a code from this app each time you sign in. If you lose your phone, you can reset this from the sign-in page with a code texted to your mobile.</p>
     </form>
   );
 }

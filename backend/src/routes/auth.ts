@@ -2,7 +2,8 @@ import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
-import { otpCodes, pushTokens, refreshTokens, staffRoles, unitMembers, units, users, vendors } from '../db/schema.js';
+import { otpCodes, pushTokens, refreshTokens, staffRoles, staffSessions, unitMembers, units, users, vendors } from '../db/schema.js';
+import { audit } from '../lib/audit.js';
 import { jwtVerify, SignJWT } from 'jose';
 import { blockedError, isBlocked, issueSession, rotateRefresh, userIdFrom } from '../lib/auth.js';
 import { newSecret, otpauthUrl, verifyCode } from '../lib/totp.js';
@@ -209,6 +210,79 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
       if (!fits(scope, roles)) throw new HttpError(403, 'wrong_console', NOT_FIT[scope]);
       return consoleSession(reply, scope, user, roles);
     }
+    return { ...(await issueSession(db, config.JWT_SECRET, user.id)), user: { id: user.id, name: user.name, email: user.email }, roles };
+  });
+
+  /**
+   * Lost the phone with the authenticator app (QA S-02 follow-up): after the password, a one-time code is texted to
+   * the mobile number on the account; entering it turns two-step off, and the sign-in carries on — straight into
+   * setting it up again for a role that must have it.
+   *
+   * These codes are kept apart from the app's sign-in codes (their own key in otp_codes) and are always random:
+   * the fixed test code never opens this door, or a password alone would be enough to undo two-step.
+   */
+  const recoverKey = (phone: string) => '2fa:' + phone;
+  const mask = (phone: string) => phone.replace(/\d(?=\d{4})/g, '•');
+  const ticketUser = async (mfaToken: string, scope: Scope | null) => {
+    let userId: string;
+    try {
+      const { payload } = await jwtVerify(mfaToken, key, { issuer: 'trinize-mfa' });
+      userId = payload.sub!;
+      if ((payload.scp ?? null) !== scope) throw new Error('console changed');
+    } catch {
+      throw unauthorized('That sign-in attempt expired. Start again.');
+    }
+    const [user] = await db.select().from(users).where(and(eq(users.id, userId), isNull(users.deletedAt)));
+    if (!user?.totpEnabled) throw unauthorized('That sign-in attempt expired. Start again.');
+    return user;
+  };
+  const NO_MOBILE = 'There is no mobile number on your account to send a code to. Ask your society admin to reset your password — you then set two-step up again at the next sign-in.';
+  app.post('/staff/mfa/recover/start', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async req => {
+    const scope = modeOf(req);
+    const { mfaToken } = parse(z.object({ mfaToken: z.string().min(20) }), req.body);
+    const user = await ticketUser(mfaToken, scope);
+    if (!user.phone) throw badRequest('no_mobile', NO_MOBILE);
+    const k = recoverKey(user.phone);
+    const recent = await db.select({ createdAt: otpCodes.createdAt }).from(otpCodes)
+      .where(and(eq(otpCodes.phone, k), gt(otpCodes.createdAt, new Date(Date.now() - 3600e3)))).orderBy(desc(otpCodes.createdAt));
+    const wait = recent[0] ? RESEND_S - Math.floor((Date.now() - recent[0].createdAt.getTime()) / 1000) : 0;
+    if (wait > 0) throw new HttpError(429, 'resend_wait', `Wait ${wait} seconds before asking for a new code.`);
+    if (recent.length >= 3) throw new HttpError(429, 'too_many_codes', 'Too many codes requested. Try again in an hour, or ask your society admin to reset your password.');
+    const code = sixDigits();
+    await db.insert(otpCodes).values({ phone: k, codeHash: hashOtp(config.JWT_SECRET, k, code), expiresAt: new Date(Date.now() + OTP_TTL_S * 1000) });
+    await sms.sendOtp(user.phone, code);
+    return { sent: true, to: mask(user.phone), expiresIn: OTP_TTL_S, resendIn: RESEND_S };
+  });
+  app.post('/staff/mfa/recover/finish', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const scope = modeOf(req);
+    const { mfaToken, code } = parse(z.object({ mfaToken: z.string().min(20), code: z.string().regex(/^\d{6}$/, 'The code has 6 digits') }), req.body);
+    const user = await ticketUser(mfaToken, scope);
+    if (!user.phone) throw badRequest('no_mobile', NO_MOBILE);
+    const k = recoverKey(user.phone);
+    const [otp] = await db.select().from(otpCodes).where(and(eq(otpCodes.phone, k), isNull(otpCodes.consumedAt))).orderBy(desc(otpCodes.createdAt)).limit(1);
+    if (!otp || otp.expiresAt.getTime() < Date.now()) throw badRequest('code_expired', 'That code has expired. Ask for a new one.');
+    if (otp.attempts >= MAX_ATTEMPTS) throw new HttpError(429, 'too_many_attempts', 'Too many wrong tries. Ask for a new code.');
+    if (!safeEqual(otp.codeHash, hashOtp(config.JWT_SECRET, k, code))) {
+      await db.update(otpCodes).set({ attempts: sql`${otpCodes.attempts} + 1` }).where(eq(otpCodes.id, otp.id));
+      throw badRequest('wrong_code', 'That code isn’t right. Check the text message and try again.');
+    }
+    await db.update(otpCodes).set({ consumedAt: new Date() }).where(eq(otpCodes.id, otp.id));
+    const roles = await rolesOf(user.id);
+    if (scope && !fits(scope, roles)) throw new HttpError(403, 'wrong_console', NOT_FIT[scope]);
+    // two-step is off — and every console session the old phone might still hold ends with it
+    await db.update(users).set({ totpEnabled: false, totpSecret: null }).where(eq(users.id, user.id));
+    await db.update(staffSessions).set({ revokedAt: new Date(), endedBy: 'revoked' }).where(and(eq(staffSessions.userId, user.id), isNull(staffSessions.revokedAt)));
+    for (const aid of new Set(roles.map(r => r.associationId).filter((x): x is string => !!x))) {
+      await audit(db, aid, user.id, user.name, 'Reset two-step sign-in with a code sent to their mobile');
+    }
+    if (needsTwoStep(roles) && user.email) {
+      // the role must have it: straight into setting it up on the new phone
+      const secret = newSecret();
+      await db.update(users).set({ totpSecret: secret }).where(eq(users.id, user.id));
+      const setupToken = await new SignJWT({ setup: true, ...(scope ? { scp: scope } : {}) }).setProtectedHeader({ alg: 'HS256' }).setSubject(user.id).setIssuer('trinize-mfa-setup').setExpirationTime('15m').sign(key);
+      return { mfaSetupRequired: true, setupToken, secret, otpauthUrl: otpauthUrl(secret, user.email) };
+    }
+    if (scope) return consoleSession(reply, scope, user, roles);
     return { ...(await issueSession(db, config.JWT_SECRET, user.id)), user: { id: user.id, name: user.name, email: user.email }, roles };
   });
 

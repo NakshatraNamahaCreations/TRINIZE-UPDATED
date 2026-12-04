@@ -1,4 +1,3 @@
-import { promptBox } from '../lib/dialog';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router';
 import { api, ApiError, keepAlive, LIVE, onSessionEnded, refresh, setAccess, type SessionInfo } from '../lib/api';
@@ -128,15 +127,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { ok: true };
     }
     try {
-      let res = await api<SessionInfo | { mfaRequired: true; mfaToken: string } | ({ mfaSetupRequired: true } & TwoStepSetup)>('POST', '/v1/auth/staff/login', { email: email.trim(), password }, { auth: false });
+      const res = await api<SessionInfo | { mfaRequired: true; mfaToken: string } | ({ mfaSetupRequired: true } & TwoStepSetup)>('POST', '/v1/auth/staff/login', { email: email.trim(), password }, { auth: false });
       // admins and the committee must use two-step sign-in: the sign-in page walks them through setting it up
       if ('mfaSetupRequired' in res) return { ok: false, error: '', setup: { setupToken: res.setupToken, secret: res.secret, otpauthUrl: res.otpauthUrl } };
-      if ('mfaRequired' in res) {
-        // two-step sign-in is on for this account: ask for the authenticator code
-        const code = (await promptBox('Two-step sign-in', '', { body: 'Enter the 6-digit code from your authenticator app.', placeholder: '123456', type: 'number', confirm: 'Verify', required: true }))?.trim() ?? '';
-        if (!/^\d{6}$/.test(code)) return { ok: false, error: 'A 6-digit authenticator code is needed to finish signing in.' };
-        res = await api<SessionInfo>('POST', '/v1/auth/staff/mfa', { mfaToken: res.mfaToken, code }, { auth: false });
-      }
+      // two-step sign-in is on for this account: the sign-in page asks for the authenticator code
+      if ('mfaRequired' in res) return { ok: false, error: '', code: { mfaToken: res.mfaToken } };
       if (!adopt(res)) return { ok: false, error: NOT_SOCIETY };
       setNotice(null);
       say(STARTED); // other open tabs pick the session up
@@ -158,7 +153,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [adopt]);
 
-  const value = useMemo(() => ({ user, restoring, notice, signIn, signOut, finishSetup }), [user, restoring, notice, signIn, signOut, finishSetup]);
+  const started = useCallback((res: SessionInfo): SignInResult => {
+    if (!adopt(res)) return { ok: false, error: NOT_SOCIETY };
+    setNotice(null);
+    say(STARTED);
+    return { ok: true };
+  }, [adopt]);
+  const failed = (e: unknown): { ok: false; error: string } => ({ ok: false, error: e instanceof ApiError ? e.message : 'That didn’t work. Please try again.' });
+  const finishCode = useCallback(async (mfaToken: string, code: string): Promise<SignInResult> => {
+    try { return started(await api<SessionInfo>('POST', '/v1/auth/staff/mfa', { mfaToken, code: code.trim() }, { auth: false })); } catch (e) { return failed(e); }
+  }, [started]);
+  const recoverStart = useCallback(async (mfaToken: string) => {
+    try { const r = await api<{ to: string }>('POST', '/v1/auth/staff/mfa/recover/start', { mfaToken }, { auth: false }); return { ok: true as const, to: r.to }; } catch (e) { return failed(e); }
+  }, []);
+  const recoverFinish = useCallback(async (mfaToken: string, code: string): Promise<SignInResult> => {
+    try {
+      const res = await api<SessionInfo | ({ mfaSetupRequired: true } & TwoStepSetup)>('POST', '/v1/auth/staff/mfa/recover/finish', { mfaToken, code: code.trim() }, { auth: false });
+      if ('mfaSetupRequired' in res) return { ok: false, error: '', setup: { setupToken: res.setupToken, secret: res.secret, otpauthUrl: res.otpauthUrl } };
+      return started(res);
+    } catch (e) { return failed(e); }
+  }, [started]);
+
+  const value = useMemo(() => ({ user, restoring, notice, signIn, signOut, finishSetup, finishCode, recoverStart, recoverFinish }), [user, restoring, notice, signIn, signOut, finishSetup, finishCode, recoverStart, recoverFinish]);
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
 }
 

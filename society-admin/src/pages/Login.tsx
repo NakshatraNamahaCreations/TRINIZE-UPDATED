@@ -2,6 +2,7 @@ import { ArrowRight, CircleNotch, EnvelopeSimple, Eye, EyeSlash, Heart, Key, Loc
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { DEMO_ACCOUNT, useAuth, type TwoStepSetup as Setup } from '../auth/auth-context';
+import { TwoStepCode } from '../components/TwoStepCode';
 import { TwoStepSetup } from '../components/TwoStepSetup';
 import { useToast } from '../components/toast-context';
 import { LIVE } from '../lib/api';
@@ -31,6 +32,8 @@ export function Login() {
   const [error, setError] = useState('');
   // the account must turn on two-step sign-in before the console opens (QA S-02)
   const [setup, setSetup] = useState<Setup | null>(null);
+  // two-step is on: the authenticator code (or, with a lost phone, a code texted to their mobile) comes next
+  const [ticket, setTicket] = useState<string | null>(null);
 
   if (user) return <Navigate to={from} replace />;
 
@@ -45,7 +48,7 @@ export function Login() {
     setBusy(true);
     const res = await signIn(email, password, remember);
     setBusy(false);
-    if (!res.ok) { if (res.setup) { setSetup(res.setup); return; } setError(res.error); return; }
+    if (!res.ok) { if (res.setup) { setSetup(res.setup); return; } if (res.code) { setTicket(res.code.mfaToken); return; } setError(res.error); return; }
     toast('Welcome back', LIVE ? 'Signed in to your society’s console' : 'Signed in to ' + SOCIETY.name);
     nav(from, { replace: true });
   };
@@ -90,6 +93,10 @@ export function Login() {
               nav(from, { replace: true });
               return null;
             }} />
+        ) : ticket ? (
+          <TwoStepCode mfaToken={ticket} onCancel={() => { setTicket(null); setPassword(''); }}
+            onSetup={s => { setTicket(null); setSetup(s); }}
+            onDone={() => { toast('Welcome back', LIVE ? 'Signed in to your society’s console' : 'Signed in to ' + SOCIETY.name); nav(from, { replace: true }); }} />
         ) : (
         <form className="login-card" onSubmit={submit} noValidate>
           <div className="login-brand mobile">
