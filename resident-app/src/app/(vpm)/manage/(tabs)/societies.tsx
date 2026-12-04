@@ -1,20 +1,13 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
-import { kit, TabTop, Tag } from '@/components/vpm/Kit';
-import { EmptyState, FadeIn, Icon, Meta, Txt, type IconName } from '@/components/ui';
+import { health, kit, TabTop, Tag } from '@/components/vpm/Kit';
+import { EmptyState, FadeIn, Icon, Meta, Txt } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
 import { addDays, clock, dayMonth, todayIst, weekdayOf } from '@/lib/manager';
-import { myRatings, type MyRatings, type Society } from '@/lib/vpm';
+import { myRatings, type MyRatings } from '@/lib/vpm';
 import { allVisits, useHub, type HubVisit } from '@/lib/vpmHub';
 import { C } from '@/theme';
-
-/** how a society is doing, from its own numbers: late requests and open emergencies first */
-function health(so: Society): { key: Key; icon: IconName; fg: string; bg: string } {
-  if (so.emergencies > 0 || so.overdue >= 2) return { key: 'pm.soc.atRisk', icon: 'warning-outline', fg: C.bad, bg: C.badBg };
-  if (so.overdue === 1 || so.fresh >= 3) return { key: 'pm.soc.watch', icon: 'eye-outline', fg: '#9A6700', bg: '#FDF3DC' };
-  return { key: 'pm.soc.onTrack', icon: 'checkmark-circle-outline', fg: C.good, bg: C.goodBg };
-}
 
 /** The societies the manager looks after: how each is doing, and when they are next there. */
 export default function VpmSocieties() {
@@ -46,6 +39,18 @@ export default function VpmSocieties() {
       <TabTop title={t('pm.soc.title')} />
       <ScrollView refreshControl={<RefreshControl refreshing={loading} onRefresh={() => reload(true)} tintColor={C.acc} />}>
         {!!hours && <Meta style={{ fontSize: 13.5, paddingHorizontal: 18, marginBottom: 12 }}>{hours}</Meta>}
+        {/* the portfolio pages: everyone, every vendor and the figures across all the societies here */}
+        {list.length > 0 && (
+          <View style={s.manage}>
+            {([['people-outline', 'pmx.res.title', '/manage/residents'], ['construct-outline', 'pmx.ven.title', '/manage/vendors'], ['bar-chart-outline', 'pmx.rep.title', '/manage/reports']] as const).map(([ic, label, href]) => (
+              <Pressable key={href} onPress={() => router.push(href)} accessibilityRole="button" accessibilityLabel={t(label)}
+                style={({ pressed }) => [s.manageBtn, pressed && { opacity: 0.8 }]}>
+                <Icon name={ic} size={18} color={C.acc} />
+                <Txt w={700} style={{ fontSize: 13, color: C.ink }} numberOfLines={1}>{t(label)}</Txt>
+              </Pressable>
+            ))}
+          </View>
+        )}
         {me && !list.length && <EmptyState icon="business-outline" title={t('mgr.none')} body={t('mgr.noneB')} />}
         {list.map((so, i) => {
           const h = health(so);
@@ -98,4 +103,7 @@ const s = StyleSheet.create({
     shadowColor: '#2A1A6E', shadowOpacity: 0.05, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 1 },
   nums: { flexDirection: 'row', marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.line },
   next: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: C.line },
+  manage: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginBottom: 14 },
+  manageBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, paddingHorizontal: 8,
+    backgroundColor: '#fff', borderRadius: 14, borderWidth: 1, borderColor: C.accBorder },
 });

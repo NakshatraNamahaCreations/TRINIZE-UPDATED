@@ -2,8 +2,9 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useUI } from '@/components/Overlay';
-import { actNow, isLate, isOpen, kit, ReqCard, slaLine, statusWord, TabTop } from '@/components/vpm/Kit';
-import { EmptyState, Icon, Txt } from '@/components/ui';
+import { Chips, Label } from '@/components/Chips';
+import { actNow, isLate, isOpen, kit, ReqCard, Sheet, slaLine, statusWord, TabTop } from '@/components/vpm/Kit';
+import { Btn, EmptyState, Icon, Input, Txt } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
 import { ApiError } from '@/lib/api';
 import { tickets, type Ticket } from '@/lib/vpm';
@@ -13,13 +14,14 @@ import { C } from '@/theme';
 type Tab = 'act' | 'open' | 'fixed';
 type Row = Ticket & { aid: string; society: string };
 const WEEK = 7 * 86_400_000;
+const PRIORITIES: Ticket['priority'][] = ['Emergency', 'High', 'Medium', 'Low'];
 const fixedAt = (r: Row) => Date.parse([...r.timeline].reverse().find(e => e.status === 'Resolved' || e.status === 'Closed')?.at ?? r.createdAt);
 
 /** Every request in every society the manager looks after: what to act on now, everything open, and what was fixed this week. */
 export default function VpmRequests() {
   const { tab: start } = useLocalSearchParams<{ tab?: string }>();
   const router = useRouter();
-  const { t } = useT();
+  const { t, tx } = useT();
   const { toast } = useUI();
   const hub = useHub();
   const { me, boards, reload } = hub;
@@ -29,6 +31,12 @@ export default function VpmRequests() {
   const [seen, setSeen] = useState(start);
   if (start !== seen) { setSeen(start); if (valid(start)) setTab(start); }
   const [soc, setSoc] = useState<string | null>(null);
+  // a request found by its number, title, flat, resident or vendor
+  const [q, setQ] = useState('');
+  // narrowed to one priority and one kind of work
+  const [pri, setPri] = useState<Ticket['priority'] | 'all'>('all');
+  const [cat, setCat] = useState<string>('all');
+  const [filtering, setFiltering] = useState(false);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [loading, setLoading] = useState(false);
   // when the list was read: "fixed this week" counts back from then
@@ -52,7 +60,10 @@ export default function VpmRequests() {
 
   // what is planned for an on-site visit is said so, instead of its status
   const onVisit = new Set(Object.values(boards).flatMap(b => b.days.flatMap(d => d.items.filter(i => i.status === 'Scheduled' && i.ref).map(i => i.ref!))));
-  const all = (rows ?? []).filter(r => !soc || r.aid === soc);
+  const k = q.trim().toLowerCase();
+  const cats = [...new Set((rows ?? []).map(r => r.category))].sort();
+  const narrowed = (pri !== 'all' ? 1 : 0) + (cat !== 'all' ? 1 : 0);
+  const all = (rows ?? []).filter(r => (!soc || r.aid === soc) && (pri === 'all' || r.priority === pri) && (cat === 'all' || r.category === cat) && (!k || `${r.ref} ${r.title} ${r.unit ?? ''} ${r.reporter ?? ''} ${r.vendor ?? ''} ${r.category}`.toLowerCase().includes(k)));
   const lists: Record<Tab, Row[]> = {
     act: all.filter(actNow).sort((a, b) => rank(a) - rank(b) || Date.parse(a.slaDueAt) - Date.parse(b.slaDueAt)),
     open: all.filter(isOpen).sort((a, b) => rank(a) - rank(b) || Date.parse(a.slaDueAt) - Date.parse(b.slaDueAt)),
@@ -90,9 +101,30 @@ export default function VpmRequests() {
               })}
             </ScrollView>
           )}
+          <View style={s.search}>
+            <Icon name="search" size={17} color={C.ink3} />
+            <Input value={q} onChangeText={setQ} placeholder={t('pmx.r.search')} accessibilityLabel={t('pmx.r.search')} returnKeyType="search" style={s.searchIn} />
+            {!!q && <Pressable onPress={() => setQ('')} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('common.close')}><Icon name="close-circle" size={18} color={C.ink3} /></Pressable>}
+            <Pressable onPress={() => setFiltering(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('pmx.f.open')} style={[s.filter, narrowed > 0 && s.filterOn]}>
+              <Icon name="options-outline" size={18} color={narrowed ? '#fff' : C.ink2} />
+              {narrowed > 0 && <Txt w={800} style={{ fontSize: 12, color: '#fff' }}>{narrowed}</Txt>}
+            </Pressable>
+          </View>
+          {narrowed > 0 && (
+            <View style={s.on}>
+              {pri !== 'all' && <Pressable onPress={() => setPri('all')} accessibilityRole="button" accessibilityLabel={t('pmx.f.remove', { what: tx('pri', pri) })} style={s.onChip}>
+                <Txt w={700} style={{ fontSize: 12.5, color: C.acc }}>{tx('pri', pri)}</Txt><Icon name="close" size={14} color={C.acc} />
+              </Pressable>}
+              {cat !== 'all' && <Pressable onPress={() => setCat('all')} accessibilityRole="button" accessibilityLabel={t('pmx.f.remove', { what: tx('cat', cat) })} style={s.onChip}>
+                <Txt w={700} style={{ fontSize: 12.5, color: C.acc }}>{tx('cat', cat)}</Txt><Icon name="close" size={14} color={C.acc} />
+              </Pressable>}
+            </View>
+          )}
         </View>
 
-        {rows !== null && !shown.length && <EmptyState icon="checkmark-done-outline" title={t(tab === 'act' ? 'pm.r.noneAct' : tab === 'open' ? 'mgr.noActive' : 'mgr.noDone')} />}
+        {rows !== null && !shown.length && (k || narrowed
+          ? <EmptyState icon="search" title={k ? t('pmx.r.noMatch', { q: q.trim() }) : t('pmx.f.none')} action={narrowed ? t('pmx.f.clear') : undefined} onAction={() => { setPri('all'); setCat('all'); }} />
+          : <EmptyState icon="checkmark-done-outline" title={t(tab === 'act' ? 'pm.r.noneAct' : tab === 'open' ? 'mgr.noActive' : 'mgr.noDone')} />)}
         {shown.map((r, i) => (
           <ReqCard key={r.aid + r.ref} index={i} category={r.category} title={r.title}
             where={`${r.society} · ${r.scope === 'common' ? t('pm.common') : r.unit ?? r.location}`}
@@ -107,6 +139,17 @@ export default function VpmRequests() {
         </Pressable>
         <View style={kit.end} />
       </ScrollView>
+
+      <Sheet visible={filtering} onClose={() => setFiltering(false)} title={t('pmx.f.title')}>
+        <Label>{t('pmx.f.priority')}</Label>
+        <Chips items={[['all', t('pmx.f.any')] as const, ...PRIORITIES.map(p => [p, tx('pri', p)] as const)]} value={pri} onChange={setPri} />
+        <Label>{t('pmx.f.category')}</Label>
+        <Chips items={[['all', t('pmx.f.any')] as const, ...cats.map(c => [c, tx('cat', c)] as const)]} value={cat} onChange={setCat} />
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 16 }}>
+          <Btn variant="ghost" label={t('pmx.f.clear')} onPress={() => { setPri('all'); setCat('all'); }} style={{ flex: 1, marginHorizontal: 0 }} />
+          <Btn label={t('pmx.f.show', { n: lists[tab].length })} onPress={() => setFiltering(false)} style={{ flex: 1, marginHorizontal: 0 }} />
+        </View>
+      </Sheet>
     </View>
   );
 }
@@ -119,7 +162,13 @@ const s = StyleSheet.create({
   segItem: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 12, paddingVertical: 10 },
   segOn: { backgroundColor: '#fff', shadowColor: '#2A1A6E', shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
   segN: { minWidth: 22, height: 20, borderRadius: 10, paddingHorizontal: 6, backgroundColor: C.dimBg, alignItems: 'center', justifyContent: 'center' },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginTop: 10, paddingLeft: 12, paddingRight: 10, backgroundColor: '#fff', borderRadius: 14, borderWidth: 1, borderColor: C.line },
+  searchIn: { flex: 1, borderWidth: 0, backgroundColor: 'transparent', marginBottom: 0, minHeight: 42, paddingVertical: 8 },
   chips: { gap: 8, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
+  filter: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 32, minWidth: 32, paddingHorizontal: 7, borderRadius: 10, justifyContent: 'center', backgroundColor: C.dimBg },
+  filterOn: { backgroundColor: '#1D1640' },
+  on: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginHorizontal: 16, marginTop: 8 },
+  onChip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6, backgroundColor: C.accBg },
   chip: { borderRadius: 999, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', paddingHorizontal: 16, paddingVertical: 9 },
   chipOn: { backgroundColor: '#1D1640', borderColor: '#1D1640' },
   log: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginHorizontal: 16, marginTop: 4, borderRadius: 18, borderWidth: 1.5, borderStyle: 'dashed', borderColor: C.accBorder, paddingVertical: 15, backgroundColor: '#fff' },

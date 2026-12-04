@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Linking, Pressable, RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUI } from '@/components/Overlay';
 import { Btn, Icon, IconTile, Input, Meta, Pill, Txt, type IconName } from '@/components/ui';
@@ -9,17 +9,21 @@ import { useT, type Key } from '@/i18n';
 import { ApiError } from '@/lib/api';
 import { confirm } from '@/lib/confirm';
 import { clock, dayMonth, weekdayOf } from '@/lib/manager';
+import { showPhone } from '@/lib/phone';
 import { useFocusEffect } from '@/lib/refresh';
 import {
-  addMyNote, addVendor, askAssistant, broadcast, draftNotice, notes as loadNotes, opsStats, removeNote, setNote, siteBoard, tickets,
-  type AiCard, type Note, type OpsStats, type SiteBoard, type Ticket,
+  addMyNote, addVendor, askAssistant, broadcast, directory, draftNotice, notes as loadNotes, opsStats, removeNote, setNote, siteBoard, tickets,
+  type AiCard, type Contact, type Note, type OpsStats, type SiteBoard, type Ticket,
 } from '@/lib/vpm';
 import { C } from '@/theme';
 
 const OPEN = '#5B3FE0', PROGRESS = '#3B6EF0', VENDOR = '#C77B0B', DONE = '#12A36B';
 const PRI = { Emergency: 'bad', High: 'bad', Medium: 'warn', Low: 'dim' } as const;
 const STATUS = (s: Ticket['status']) => (s === 'Resolved' || s === 'Closed' ? 'good' : s === 'Submitted' ? 'acc' : s === 'Assigned' ? 'warn' : 'dim');
-type Section = 'ops' | 'board' | 'tickets' | 'notes';
+type Section = 'ops' | 'board' | 'tickets' | 'notes' | 'contacts';
+/* who the manager calls at the society: the committee and the security office first; hospitals, police and fire on asking.
+   Vendors have their own screen. */
+const FIRST = ['committee', 'emergency'], MORE = ['hospital', 'police', 'fire'];
 type Ai = { kind: 'answer'; text: string; cards: AiCard[] } | { kind: 'draft'; title: string; body: string };
 
 /** One titled block of the dashboard; shows its own error instead of leaving the screen empty. */
@@ -56,6 +60,8 @@ export default function VpmDashboard() {
   const [board, setBoard] = useState<SiteBoard | null>(null);
   const [list, setList] = useState<Ticket[] | null>(null);
   const [mine, setMine] = useState<Note[] | null>(null);
+  const [contacts, setContacts] = useState<Contact[] | null>(null);
+  const [allContacts, setAllContacts] = useState(false);
   const [errs, setErrs] = useState<Partial<Record<Section, string>>>({});
   const [loading, setLoading] = useState(false);
   const [ai, setAi] = useState<Ai | null>(null);
@@ -82,7 +88,7 @@ export default function VpmDashboard() {
       p.then(v => { set(v); setErrs(e => ({ ...e, [key]: undefined })); }).catch(e => setErrs(x => ({ ...x, [key]: msg(e) })));
     await Promise.all([
       part('ops', opsStats(aid), setOps), part('board', siteBoard(aid), setBoard),
-      part('tickets', tickets(aid), setList), part('notes', loadNotes(aid), setMine),
+      part('tickets', tickets(aid), setList), part('notes', loadNotes(aid), setMine), part('contacts', directory(aid), setContacts),
     ]);
     setLoading(false);
   }, [aid, msg]);
@@ -309,6 +315,33 @@ export default function VpmDashboard() {
           {!!board?.requests.length && <Meta style={{ marginTop: 8, color: C.warn }}>{t('mgr.visitReqN', { n: board.requests.length })}</Meta>}
         </Panel>
 
+        {/* who to call at the society */}
+        <Panel title={t('pmx.c.title')} icon="call" error={errs.contacts}
+          action={(contacts ?? []).some(c => MORE.includes(c.group)) ? (allContacts ? t('pmx.c.less') : t('pmx.c.more')) : undefined} onAction={() => setAllContacts(v => !v)}>
+          {contacts && !contacts.some(c => FIRST.includes(c.group)) && <Meta>{t('pmx.c.none')}</Meta>}
+          {[...FIRST, ...(allContacts ? MORE : [])].map(g => {
+            const here = (contacts ?? []).filter(c => c.group === g).sort((a, b) => a.position - b.position);
+            if (!here.length) return null;
+            return (
+              <View key={g} style={{ marginTop: 4 }}>
+                <Txt w={800} style={{ fontSize: 11.5, color: C.ink2, letterSpacing: 0.4, marginTop: 6 }}>{t(('pmx.c.g.' + g) as Key).toUpperCase()}</Txt>
+                {here.map((c, idx) => (
+                  <View key={c.id} style={[s.row, idx > 0 && s.line]}>
+                    <View style={{ flex: 1 }}>
+                      <Txt w={700} style={{ fontSize: 13.5 }} numberOfLines={1}>{c.name}</Txt>
+                      <Meta numberOfLines={1}>{[c.role, showPhone(c.phone)].filter(Boolean).join(' · ')}</Meta>
+                    </View>
+                    <Pressable onPress={() => void Linking.openURL('tel:' + c.phone.replace(/[^\d+]/g, '')).catch(() => toast(showPhone(c.phone), 'call-outline'))}
+                      hitSlop={6} accessibilityRole="button" accessibilityLabel={t('pmx.c.call', { name: c.name })} style={s.call}>
+                      <Icon name="call" size={16} color={C.good} />
+                    </Pressable>
+                  </View>
+                ))}
+              </View>
+            );
+          })}
+        </Panel>
+
         {/* where requests stand */}
         {ops && <Panel title={t('dash.overview')} icon="pie-chart">
           <View style={s.stack}>
@@ -452,6 +485,7 @@ const s = StyleSheet.create({
   q: { flexBasis: '30%', flexGrow: 1, alignItems: 'center', gap: 6, paddingVertical: 10, borderRadius: 12, backgroundColor: C.bg },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9 },
   line: { borderTopWidth: 1, borderTopColor: C.line },
+  call: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: C.goodBg },
   stack: { flexDirection: 'row', height: 14, borderRadius: 7, overflow: 'hidden', backgroundColor: C.dimBg, marginBottom: 10 },
   legend: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
   legendI: { flexDirection: 'row', alignItems: 'center', gap: 6 },

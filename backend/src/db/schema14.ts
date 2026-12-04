@@ -41,6 +41,8 @@ export const siteVisits = pgTable('site_visits', {
   checkedOutAt: timestamp('checked_out_at', { withTimezone: true }),
   /** what was done on the visit, written when the manager leaves; residents and the office see it */
   report: text('report').notNull().default(''),
+  /** when the report went to residents; null while it is a draft (checked out without sending it) */
+  reportPublishedAt: timestamp('report_published_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, t => [unique().on(t.associationId, t.date)]);
 

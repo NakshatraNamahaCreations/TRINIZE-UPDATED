@@ -3,8 +3,9 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useUI } from '@/components/Overlay';
-import { Avatar, Check, clockOf, Head, kit, Panel, ReqCard, slaLine, TabTop } from '@/components/vpm/Kit';
-import { FadeIn, Icon, Meta, Txt } from '@/components/ui';
+import { ago, Avatar, Check, clockOf, Head, kit, Panel, ReqCard, slaLine, TabTop } from '@/components/vpm/Kit';
+import { sortTasks, TaskMeta } from '@/components/vpm/Tasks';
+import { FadeIn, Icon, Meta, Txt, type IconName } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
 import { ApiError } from '@/lib/api';
 import { greeting } from '@/lib/greeting';
@@ -36,7 +37,15 @@ export default function VpmToday() {
   const openVisit = (v: HubVisit) => router.push({ pathname: '/manage/[aid]/visit/[date]', params: { aid: v.aid, date: v.date } });
   const goTab = (path: '/manage/requests' | '/manage/messages' | '/manage/visits', params?: Record<string, string>) => router.navigate(params ? { pathname: path, params } : path);
 
-  const open = tasks.filter(n => !n.done);
+  /* everything else that needs the manager, besides requests: residents waiting for an answer, visit reports
+     residents haven't had yet, and residents' asks for the on-site visit */
+  const waitingList = convos.filter(waitingReply).sort((a, b) => Date.parse(a.lastMessageAt) - Date.parse(b.lastMessageAt));
+  const unsent = visits.filter(v => !!v.checkedOutAt && v.reportPublishedAt === null);
+  const asks = societies.map(so => ({ so, n: hub.boards[so.id]?.requests.length ?? 0 })).filter(x => x.n > 0);
+  const nothing = !!me && !me.attention.length && !waitingList.length && !unsent.length && !asks.length;
+
+  // what is overdue or due today comes first, then what is coming up
+  const open = sortTasks(tasks.filter(n => !n.done), todayIst());
   const toggle = async (id: string, aid: string, done: boolean) => {
     setTasks(l => l.map(n => (n.id === id ? { ...n, done } : n)));
     try { await setNote(aid, id, done); } catch (e) {
@@ -119,7 +128,7 @@ export default function VpmToday() {
         )}
 
         {!!me && <Head title={t('pm.today.needs')} right={me.attention.length ? t('pm.seeAll') : undefined} onRight={() => goTab('/manage/requests', { tab: 'act' })} />}
-        {!!me && !me.attention.length && (
+        {nothing && (
           <Panel style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View style={[s.nextIc, { backgroundColor: C.goodBg }]}><Icon name="checkmark-circle" size={22} color={C.good} /></View>
             <View style={{ flex: 1 }}><Txt w={800} style={{ fontSize: 14.5 }}>{t('mgr.allClear')}</Txt><Meta>{t('mgr.allClearB')}</Meta></View>
@@ -128,6 +137,20 @@ export default function VpmToday() {
         {(me?.attention ?? []).slice(0, 4).map((i, idx) => (
           <ReqCard key={i.aid + i.ref} index={idx} category={i.category} title={i.title} where={[i.society, i.unit].filter(Boolean).join(' · ')}
             sla={slaLine(i, t)} onPress={() => router.push({ pathname: '/manage/[aid]/[ref]', params: { aid: i.aid, ref: i.ref } })} />
+        ))}
+        {unsent.map(v => (
+          <Attn key={'r' + v.aid + v.date} icon="clipboard-outline" tone="warn" title={t('pmx.today.report', { name: v.societyName })}
+            sub={t('pmx.today.reportB', { day: `${t(('vpm.dy.' + weekdayOf(v.date)) as Key)} ${dayMonth(v.date)}` })} onPress={() => openVisit(v)} />
+        ))}
+        {waitingList.slice(0, 3).map(c => (
+          <Attn key={'m' + c.aid + c.id} icon="chatbubble-ellipses-outline" tone="acc" title={t('pmx.today.waiting', { name: c.resident })}
+            sub={[c.unit, c.society, ago(c.lastMessageAt, t)].filter(Boolean).join(' · ')}
+            onPress={() => router.push({ pathname: '/manage/[aid]/messages/[id]', params: { aid: c.aid, id: c.id } })} />
+        ))}
+        {waitingList.length > 3 && <Attn icon="chatbubbles-outline" tone="acc" title={t('pmx.today.moreWaiting', { n: waitingList.length - 3 })} onPress={() => goTab('/manage/messages')} />}
+        {asks.map(({ so, n }) => (
+          <Attn key={'a' + so.id} icon="hand-left-outline" tone="warn" title={t('pmx.today.asks', { n, name: so.short })} sub={t('pmx.today.asksB')}
+            onPress={() => router.push({ pathname: '/manage/[aid]/visits', params: { aid: so.id, name: so.short } })} />
         ))}
 
         {!!me && <>
@@ -171,7 +194,7 @@ export default function VpmToday() {
               <Check on={n.done} onPress={() => void toggle(n.id, n.aid, !n.done)} label={n.text} />
               <View style={{ flex: 1 }}>
                 <Txt w={700} style={{ fontSize: 14.5, lineHeight: 20 }}>{n.text}</Txt>
-                <Meta style={{ marginTop: 2 }}>{n.society}</Meta>
+                <TaskMeta n={n} society={n.society} today={todayIst()} onRef={ref => router.push({ pathname: '/manage/[aid]/[ref]', params: { aid: n.aid, ref } })} />
               </View>
             </Panel>
           ))}
@@ -187,6 +210,23 @@ export default function VpmToday() {
         <View style={kit.end} />
       </ScrollView>
     </View>
+  );
+}
+
+/** something besides a request that needs the manager: a resident waiting, a report not sent, a visit ask */
+function Attn({ icon, tone, title, sub, onPress }: { icon: IconName; tone: 'acc' | 'warn'; title: string; sub?: string; onPress: () => void }) {
+  const [fg, bg] = tone === 'warn' ? ['#9A6700', '#FDF3DC'] : [C.acc, C.accBg];
+  return (
+    <FadeIn>
+      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={sub ? `${title}. ${sub}` : title} style={({ pressed }) => [s.attn, pressed && { opacity: 0.85 }]}>
+        <View style={[s.attnIc, { backgroundColor: bg }]}><Icon name={icon} size={19} color={fg} /></View>
+        <View style={{ flex: 1 }}>
+          <Txt w={700} style={{ fontSize: 14.5 }} numberOfLines={2}>{title}</Txt>
+          {!!sub && <Meta style={{ marginTop: 2 }} numberOfLines={1}>{sub}</Meta>}
+        </View>
+        <Icon name="chevron-forward" size={17} color={C.ink3} />
+      </Pressable>
+    </FadeIn>
   );
 }
 
@@ -244,4 +284,6 @@ const s = StyleSheet.create({
   slotDot: { width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: C.ink3, backgroundColor: '#fff' },
   tomorrow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginBottom: 6, backgroundColor: '#fff', borderRadius: 18, borderWidth: 1, borderColor: C.line, padding: 14 },
   task: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, marginBottom: 10 },
+  attn: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginBottom: 10, backgroundColor: '#fff', borderRadius: 20, borderWidth: 1, borderColor: C.line, padding: 14 },
+  attnIc: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
 });

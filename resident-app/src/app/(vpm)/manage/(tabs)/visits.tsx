@@ -1,10 +1,15 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
-import { Head, kit, Panel, TabTop, Tag } from '@/components/vpm/Kit';
-import { FadeIn, Icon, Meta, Txt } from '@/components/ui';
+import { Chips, Label } from '@/components/Chips';
+import { useUI } from '@/components/Overlay';
+import { TimePicker } from '@/components/TimePicker';
+import { Head, kit, Panel, Sheet, TabTop, Tag } from '@/components/vpm/Kit';
+import { Btn, FadeIn, Icon, Input, Meta, Txt } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
+import { ApiError } from '@/lib/api';
 import { addDays, clock, dayMonth, todayIst, weekdayOf } from '@/lib/manager';
+import { setDay as planDay } from '@/lib/vpm';
 import { allVisits, mondayIst, useHub, type HubVisit } from '@/lib/vpmHub';
 import { C } from '@/theme';
 
@@ -12,6 +17,7 @@ import { C } from '@/theme';
 export default function VpmVisits() {
   const router = useRouter();
   const { t } = useT();
+  const { toast } = useUI();
   const hub = useHub();
   const { me, boards, loading, reload } = hub;
   useFocusEffect(useCallback(() => { void reload(); }, [reload]));
@@ -30,6 +36,39 @@ export default function VpmVisits() {
   const pct = me?.week && me.band ? Math.min(1, me.week.hours / me.band.max) : 0;
   const open = (v: HubVisit) => router.push({ pathname: '/manage/[aid]/visit/[date]', params: { aid: v.aid, date: v.date } });
   const dayTitle = (d: string) => (d === today ? t('vpm.today') : d === addDays(today, 1) ? t('pm.tomorrow') : t(('vpm.day.' + weekdayOf(d)) as Key));
+
+  /* ---------- a visit outside the regular slot ---------- */
+  const [extra, setExtra] = useState(false);
+  const [xSoc, setXSoc] = useState<string | null>(null);
+  const [xDay, setXDay] = useState<string | null>(null);
+  const [xFrom, setXFrom] = useState('10:00');
+  const [xTo, setXTo] = useState('12:00');
+  const [xWhy, setXWhy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const nextTwoWeeks = Array.from({ length: 14 }, (_, i) => addDays(today, i));
+  const mins = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+  const xHours = Math.max(0, (mins(xTo) - mins(xFrom)) / 60);
+  // over the week's planned hours: said before it is added, not after
+  const over = !!xDay && !!me?.week && !!me.band && xDay < addDays(mondayIst(), 7) && me.week.hours + xHours > me.band.max;
+  const openExtra = () => {
+    setXSoc((me?.societies.length ?? 0) === 1 ? me!.societies[0]!.id : null); setXDay(null); setXFrom('10:00'); setXTo('12:00'); setXWhy(''); setExtra(true);
+  };
+  const addExtra = async () => {
+    if (!xSoc) { toast(t('pmx.ven.socReq'), 'alert-circle'); return; }
+    if (!xDay) { toast(t('pmx.x.dayReq'), 'alert-circle'); return; }
+    if (mins(xTo) <= mins(xFrom)) { toast(t('pmx.x.hoursReq'), 'alert-circle'); return; }
+    if (xWhy.trim().length < 3) { toast(t('pmx.x.whyReq'), 'alert-circle'); return; }
+    if (visits.some(v => v.aid === xSoc && v.date === xDay && v.status !== 'Cancelled')) { toast(t('pmx.x.already'), 'alert-circle'); return; }
+    setBusy(true);
+    try {
+      await planDay(xSoc, xDay, { start: xFrom, end: xTo, note: xWhy.trim(), status: 'Planned' });
+      setExtra(false);
+      toast(t('pmx.x.added'), 'checkmark-circle');
+      setDay(xDay);
+      setWeek(Math.min(2, Math.max(0, Math.floor((Date.parse(xDay) - Date.parse(mondayIst())) / (7 * 86_400_000)))));
+      await reload(true);
+    } catch (e) { toast(e instanceof ApiError ? e.message : t('live.failed'), 'alert-circle'); } finally { setBusy(false); }
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -50,6 +89,17 @@ export default function VpmVisits() {
               <Meta style={{ fontSize: 13, marginTop: 8 }}>{t('pm.v.weekLine', { done: doneWeek, all: thisWeek.length, min: me.band.min, max: me.band.max })}</Meta>
             </Panel>
           </FadeIn>
+        )}
+
+        {!!me?.societies.length && (
+          <View style={s.actions}>
+            <Pressable onPress={openExtra} accessibilityRole="button" style={({ pressed }) => [s.action, pressed && { opacity: 0.8 }]}>
+              <Icon name="add-circle-outline" size={18} color={C.acc} /><Txt w={700} style={{ fontSize: 13.5 }}>{t('pmx.x.add')}</Txt>
+            </Pressable>
+            <Pressable onPress={() => router.push('/manage/past-visits')} accessibilityRole="button" style={({ pressed }) => [s.action, pressed && { opacity: 0.8 }]}>
+              <Icon name="time-outline" size={18} color={C.acc} /><Txt w={700} style={{ fontSize: 13.5 }}>{t('pmx.past.title')}</Txt>
+            </Pressable>
+          </View>
         )}
 
         {/* the week, a day at a time: a dot under each day with a visit */}
@@ -146,11 +196,49 @@ export default function VpmVisits() {
         </>}
         <View style={kit.end} />
       </ScrollView>
+
+      <Sheet visible={extra} onClose={() => setExtra(false)} title={t('pmx.x.add')} sub={t('pmx.x.sub')}>
+        {(me?.societies.length ?? 0) > 1 && <>
+          <Label>{t('pm.log.society')}</Label>
+          <Chips items={me!.societies.map(so => [so.id, so.short] as const)} value={xSoc} onChange={setXSoc} />
+        </>}
+        <Label>{t('pmx.x.day')}</Label>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7 }}>
+          {nextTwoWeeks.map(d => {
+            const sel = d === xDay;
+            return (
+              <Pressable key={d} onPress={() => setXDay(d)} accessibilityRole="radio" accessibilityState={{ selected: sel }} style={[s.xDay, sel && s.xDaySel]}>
+                <Txt w={800} style={{ fontSize: 11, color: sel ? '#fff' : C.ink2 }}>{t(('vpm.dy.' + weekdayOf(d)) as Key).toUpperCase()}</Txt>
+                <Txt w={800} style={{ fontSize: 15, color: sel ? '#fff' : C.ink }}>{dayMonth(d)}</Txt>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+        <Label>{t('pmx.x.from')}</Label>
+        <TimePicker value={xFrom} onChange={setXFrom} from="07:00" to="20:00" step={30} />
+        <Label>{t('pmx.x.to')}</Label>
+        <TimePicker value={xTo} onChange={setXTo} from="07:30" to="21:00" step={30} />
+        <Label>{t('pmx.x.why')}</Label>
+        <Input value={xWhy} onChangeText={setXWhy} maxLength={300} placeholder={t('pmx.x.whyPh')} accessibilityLabel={t('pmx.x.why')} />
+        <Meta style={{ marginTop: 6, fontSize: 12.5 }}>{t('pmx.x.whyHint')}</Meta>
+        {over && (
+          <View style={s.warn}>
+            <Icon name="warning-outline" size={16} color={C.warn} />
+            <Txt w={600} style={{ flex: 1, fontSize: 13, color: C.warn }}>{t('pmx.x.over', { n: Math.round((me!.week!.hours + xHours) * 10) / 10, max: me!.band!.max })}</Txt>
+          </View>
+        )}
+        <Btn full icon="calendar" label={busy ? t('pmx.saving') : t('pmx.x.save')} disabled={busy} onPress={() => void addExtra()} style={{ marginHorizontal: 0, marginTop: 16, minHeight: 50 }} />
+      </Sheet>
     </View>
   );
 }
 
 const s = StyleSheet.create({
+  actions: { flexDirection: 'row', gap: 10, marginHorizontal: 16, marginBottom: 10 },
+  action: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, backgroundColor: '#fff', borderRadius: 14, borderWidth: 1, borderColor: C.accBorder },
+  xDay: { alignItems: 'center', paddingVertical: 8, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff' },
+  xDaySel: { backgroundColor: '#5B34D6', borderColor: '#5B34D6' },
+  warn: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, padding: 10, borderRadius: 12, backgroundColor: C.warnBg },
   track: { height: 8, borderRadius: 4, backgroundColor: C.dimBg, overflow: 'hidden', marginTop: 10 },
   fill: { height: 8, borderRadius: 4, backgroundColor: '#5B34D6' },
   weekNav: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 22, marginTop: 4 },

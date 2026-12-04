@@ -437,6 +437,8 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
     return db.select({
       userId: users.id, name: users.name, unit: units.code, role: unitMembers.role, memberStatus: unitMembers.status, memberId: unitMembers.id,
       status: sql<string>`coalesce(${standings.status}, 'Active')`, warnings: sql<number>`coalesce(${standings.warnings}, 0)`,
+      // signed in to the app at least once (a session was ever opened), as against registered by the office and not yet in
+      appActive: sql<boolean>`exists(select 1 from refresh_tokens r where r.user_id = ${users.id})`,
     }).from(unitMembers).innerJoin(units, eq(units.id, unitMembers.unitId)).innerJoin(users, eq(users.id, unitMembers.userId))
       .leftJoin(standings, and(eq(standings.userId, users.id), eq(standings.associationId, aid)))
       .where(eq(units.associationId, aid)).orderBy(units.code, users.name);

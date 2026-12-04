@@ -10,7 +10,7 @@ import { notify } from '../lib/community.js';
 import { changes, badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js';
 import { addExpense, payExpense } from '../lib/finance.js';
 import { byCode, byRole, chartOf } from '../lib/ledger.js';
-import { CATEGORIES, COMMON_ASSETS, createIssue, loadIssue, OTHER_ASSET, parseRef, ref } from '../lib/issues.js';
+import { CATEGORIES, COMMON_ASSETS, createIssue, loadIssue, OTHER_ASSET, parseRef, ref, SLA_HOURS } from '../lib/issues.js';
 import { applyEstimate, maintenanceReport, staffOfSociety, sweep } from '../lib/maintenance.js';
 
 const Aid = z.object({ aid: z.uuid() });
@@ -117,9 +117,32 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
       title: z.string().trim().min(4).max(120), details: z.string().trim().max(2000).optional(), category: z.enum(CATEGORIES),
       location: z.string().trim().min(2).max(80), priority: z.enum(['Low', 'Medium', 'High', 'Emergency']),
       scope: z.enum(['unit', 'common']).default('common'), asset: z.enum(COMMON_ASSETS).optional(), unitId: z.uuid().optional(), reporterId: z.uuid().optional(),
+      // a photo of what was found, uploaded first through /v1/uploads
+      photoUrl: z.string().refine(u => u.startsWith(config.PUBLIC_URL + '/files/'), 'photoUrl must come from /v1/uploads').optional(),
     }), req.body);
     const row = await createIssue(db, { ...b, via: 'admin', associationId: aid, reporterId: b.reporterId ?? s.userId, reporterName: s.name, unitId: b.unitId ?? null });
     return reply.status(201).send(await loadIssue(db, aid, row.number, { internal: true }));
+  });
+
+  /**
+   * Change how urgent a request is, after it was raised: the response deadline is worked out again from when it was
+   * raised (the same rule as a new request), and the change, with its reason, goes on the timeline the resident sees.
+   */
+  app.put('/admin/:aid/issues/:ref/priority', async req => {
+    const { aid, s } = await staff(req, ['admin', 'operator']);
+    const i = await find(aid, parse(AidRef, req.params).ref);
+    const b = parse(z.object({ priority: z.enum(['Low', 'Medium', 'High', 'Emergency']), note: z.string().trim().max(300).optional() }), req.body);
+    if (i.status === 'Resolved' || i.status === 'Closed') throw conflict('issue_closed', 'This request is already fixed — its priority can’t change now.');
+    if (b.priority !== i.priority) {
+      const slaDueAt = new Date(i.createdAt.getTime() + SLA_HOURS[b.priority] * 3600e3);
+      await db.transaction(async tx => {
+        // a later deadline takes it off the escalated list; an earlier one is picked up by the next sweep
+        await tx.update(issues).set({ priority: b.priority, slaDueAt, lastActivityAt: new Date(), ...(slaDueAt.getTime() > Date.now() ? { escalatedAt: null } : {}) }).where(eq(issues.id, i.id));
+        await tx.insert(issueEvents).values({ issueId: i.id, status: i.status, note: `Priority changed from ${i.priority} to ${b.priority}${b.note ? ': ' + b.note : ''}`, byUserId: s.userId });
+        await audit(tx, aid, s.userId, s.name, `${ref(i.number)} priority ${i.priority} → ${b.priority}`);
+      });
+    }
+    return loadIssue(db, aid, i.number, { internal: true });
   });
 
   /** Estimate the cost. Over the society's limit, it waits for the committee before work can start. */

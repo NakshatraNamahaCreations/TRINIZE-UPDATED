@@ -3,11 +3,12 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
 import {
-  issues, siteItems, sitePlans, siteVisits, staffNotes, staffRoles, unitMembers, units, users, vendors,
+  issues, messages, siteItems, sitePlans, siteVisits, staffNotes, staffRoles, unitMembers, units, users, vendors,
   type SiteItemStatus, type SiteVisitStatus, type StaffRole,
 } from '../db/schema.js';
 import { audit } from '../lib/audit.js';
 import { residentOf, staffOf, userIdFrom } from '../lib/auth.js';
+import { deliver } from '../lib/comms.js';
 import { notify } from '../lib/community.js';
 import { isOnline } from '../lib/presence.js';
 import { primaryVpms } from '../lib/vpm.js';
@@ -41,7 +42,7 @@ type Item = typeof siteItems.$inferSelect;
  *   /v1/admin/:aid/site-visits…        the manager and the office: the regular slot, each day's agenda, residents' requests
  *   /v1/admin/:aid/stats/operations    resolution time, satisfaction and vendor workload for the dashboard
  */
-export const siteVisitRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app => {
+export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync => async app => {
   const uid = (req: FastifyRequest) => userIdFrom(req, config.JWT_SECRET);
   const staff = async (req: FastifyRequest, roles = READERS) => {
     const { aid } = parse(Aid, req.params);
@@ -71,11 +72,11 @@ export const siteVisitRoutes = ({ config, db }: Deps): FastifyPluginAsync => asy
     const plan = await planOf(aid);
     const stored = await db.select().from(siteVisits)
       .where(and(eq(siteVisits.associationId, aid), gte(siteVisits.date, from), lt(siteVisits.date, to))).orderBy(asc(siteVisits.date));
-    const out: (Pick<Visit, 'date' | 'start' | 'end' | 'status' | 'note' | 'checkedInAt' | 'checkedOutAt' | 'report'> & { id: string | null })[] = stored.map(v => ({
-      id: v.id, date: v.date, start: v.start, end: v.end, status: v.status, note: v.note, checkedInAt: v.checkedInAt, checkedOutAt: v.checkedOutAt, report: v.report,
+    const out: (Pick<Visit, 'date' | 'start' | 'end' | 'status' | 'note' | 'checkedInAt' | 'checkedOutAt' | 'report' | 'reportPublishedAt'> & { id: string | null })[] = stored.map(v => ({
+      id: v.id, date: v.date, start: v.start, end: v.end, status: v.status, note: v.note, checkedInAt: v.checkedInAt, checkedOutAt: v.checkedOutAt, report: v.report, reportPublishedAt: v.reportPublishedAt,
     }));
     if (plan) for (let d = from; d < to; d = addDays(d, 1)) {
-      if (weekdayOf(d) === plan.weekday && !out.some(v => v.date === d)) out.push({ id: null, date: d, start: plan.start, end: plan.end, status: 'Planned', note: '', checkedInAt: null, checkedOutAt: null, report: '' });
+      if (weekdayOf(d) === plan.weekday && !out.some(v => v.date === d)) out.push({ id: null, date: d, start: plan.start, end: plan.end, status: 'Planned', note: '', checkedInAt: null, checkedOutAt: null, report: '', reportPublishedAt: null });
     }
     return { plan, days: out.sort((a, b) => a.date.localeCompare(b.date)) };
   };
@@ -137,7 +138,8 @@ export const siteVisitRoutes = ({ config, db }: Deps): FastifyPluginAsync => asy
       const shown = on.filter(i => !isPrivate(i) || isMine(i));
       return {
         date: d.date, start: d.start, end: d.end, status: d.status, note: d.note, startsAt: instant(d.date, d.start),
-        onSite: !!d.checkedInAt && !d.checkedOutAt, report: d.checkedOutAt ? d.report : '',
+        // a report saved as a draft stays with the manager until it is sent
+        onSite: !!d.checkedInAt && !d.checkedOutAt, report: d.checkedOutAt && d.reportPublishedAt ? d.report : '',
         items: sortItems(shown.map(i => ({ ...i, createdAt: new Date(i.createdAt) }))).map(i => ({ id: i.id, time: i.time, title: i.title, location: i.location, kind: i.kind, status: i.status, mine: isMine(i), ref: isMine(i) ? i.issue?.ref ?? null : null })),
         others: on.length - shown.length,
       };
@@ -207,7 +209,7 @@ export const siteVisitRoutes = ({ config, db }: Deps): FastifyPluginAsync => asy
     const { plan, days: list } = await days(aid, from, q.days);
     // a visit checked in to on an earlier day but never finished stays on the board until the manager finishes it
     const open = await db.select().from(siteVisits).where(and(eq(siteVisits.associationId, aid), lt(siteVisits.date, from), isNotNull(siteVisits.checkedInAt), isNull(siteVisits.checkedOutAt))).orderBy(asc(siteVisits.date));
-    list.unshift(...open.map(v => ({ id: v.id, date: v.date, start: v.start, end: v.end, status: v.status, note: v.note, checkedInAt: v.checkedInAt, checkedOutAt: v.checkedOutAt, report: v.report })));
+    list.unshift(...open.map(v => ({ id: v.id, date: v.date, start: v.start, end: v.end, status: v.status, note: v.note, checkedInAt: v.checkedInAt, checkedOutAt: v.checkedOutAt, report: v.report, reportPublishedAt: v.reportPublishedAt })));
     const ids = list.map(d => d.id).filter((x): x is string => !!x);
     const items = await detail(ids.length ? await db.select().from(siteItems).where(and(inArray(siteItems.visitId, ids), inArray(siteItems.status, ['Scheduled', 'Done', 'Follow-up']))) : []);
     const waiting = await detail(await db.select().from(siteItems).where(and(eq(siteItems.associationId, aid), eq(siteItems.status, 'Requested'))).orderBy(asc(siteItems.createdAt)));
@@ -251,22 +253,68 @@ export const siteVisitRoutes = ({ config, db }: Deps): FastifyPluginAsync => asy
     await audit(db, aid, s.userId, s.name, `Checked in to the on-site visit on ${date}`);
     return { date: u!.date, checkedInAt: u!.checkedInAt, checkedOutAt: u!.checkedOutAt, status: u!.status };
   });
+  /** "4 Dec" */
+  const dayName = (d: string) => `${Number(d.slice(8, 10))} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(d.slice(5, 7)) - 1]}`;
+  const Report = z.string().trim().min(10, 'Write a line or two on what was done — residents see it.').max(3000);
+  /**
+   * Send a visit's report to residents: those with something on the visit are told, and it goes on the society's
+   * notice board for everyone. The board post is a nicety — the report is sent (and shown on Visits) even if it fails.
+   */
+  const publishReport = async (aid: string, s: Awaited<ReturnType<typeof staffOf>>, v: Visit, report: string) => {
+    const [u] = await db.update(siteVisits).set({ report, reportPublishedAt: new Date() }).where(eq(siteVisits.id, v.id)).returning();
+    const asked = await db.selectDistinct({ id: siteItems.requestedBy }).from(siteItems).where(eq(siteItems.visitId, v.id));
+    await notify(db, asked.map(x => x.id).filter((x): x is string => !!x), { kind: 'issues', title: `The property manager’s visit report for ${v.date}`, body: report.slice(0, 140), href: '/visits' });
+    try {
+      const [{ next }] = (await db.select({ next: sql<number>`coalesce(max(${messages.number}), 100) + 1` }).from(messages).where(eq(messages.associationId, aid))) as [{ next: number }];
+      const [m] = await db.insert(messages).values({
+        associationId: aid, number: next, type: 'Announcement', title: `Property manager’s visit on ${dayName(v.date)}: what was done`, body: report,
+        priority: 'Normal', channels: ['portal'], audience: { kind: 'all' }, audienceLabel: 'All residents', createdBy: s.userId, byName: s.name, source: 'visit_report',
+      }).returning();
+      await deliver(db, messenger, m!.id, { href: '/visits' });
+    } catch { /* the board post is extra: the report itself is already with residents */ }
+    await audit(db, aid, s.userId, s.name, `Sent the report of the on-site visit on ${v.date} to residents`);
+    return u!;
+  };
+  const visitOut = (u: Visit, returned?: number) => ({
+    date: u.date, checkedInAt: u.checkedInAt, checkedOutAt: u.checkedOutAt, status: u.status, report: u.report, reportPublishedAt: u.reportPublishedAt,
+    ...(returned !== undefined ? { returned } : {}),
+  });
+
+  /** leave: with the report sent to residents now (the default), or kept as a draft to send later */
   app.post('/admin/:aid/site-visits/days/:date/check-out', async req => {
     const { aid, s } = await staff(req, WRITERS);
     const { date } = parse(Aid.extend({ date: Day }), req.params);
-    const { report } = parse(z.object({ report: z.string().trim().min(10, 'Write a line or two on what was done — residents see it.').max(3000) }), req.body);
+    const { report, publish } = parse(z.object({ report: Report, publish: z.boolean().default(true) }), req.body);
     const [v] = await db.select().from(siteVisits).where(and(eq(siteVisits.associationId, aid), eq(siteVisits.date, date)));
     if (!v?.checkedInAt) throw conflict('not_checked_in', 'Check in to the visit first.');
     if (v.checkedOutAt) throw conflict('already_checked_out', 'This visit is finished already.');
-    const [u] = await db.update(siteVisits).set({ checkedOutAt: new Date(), report, status: 'Done' }).where(eq(siteVisits.id, v.id)).returning();
+    const [out] = await db.update(siteVisits).set({ checkedOutAt: new Date(), report, status: 'Done' }).where(eq(siteVisits.id, v.id)).returning();
     // a resident's request that wasn't done — not reached, or marked for a follow-up — goes back to the list of requests, so it isn't lost
     const left = await db.update(siteItems).set({ visitId: null, time: null, status: 'Requested' })
       .where(and(eq(siteItems.visitId, v.id), eq(siteItems.kind, 'Request'), inArray(siteItems.status, ['Scheduled', 'Follow-up']))).returning({ by: siteItems.requestedBy });
-    const asked = await db.selectDistinct({ id: siteItems.requestedBy }).from(siteItems).where(eq(siteItems.visitId, v.id));
-    const who = [...new Set([...asked, ...left].map(x => ('id' in x ? x.id : x.by)).filter((x): x is string => !!x))];
-    await notify(db, who, { kind: 'issues', title: `The property manager’s visit report for ${date}`, body: report.slice(0, 140), href: '/visits' });
-    await audit(db, aid, s.userId, s.name, `Finished the on-site visit on ${date} (${Math.round((u!.checkedOutAt!.getTime() - u!.checkedInAt!.getTime()) / 60_000)} min on site)`);
-    return { date: u!.date, checkedInAt: u!.checkedInAt, checkedOutAt: u!.checkedOutAt, status: u!.status, report: u!.report, returned: left.length };
+    const back = [...new Set(left.map(x => x.by).filter((x): x is string => !!x))];
+    await audit(db, aid, s.userId, s.name, `Finished the on-site visit on ${date} (${Math.round((out!.checkedOutAt!.getTime() - out!.checkedInAt!.getTime()) / 60_000)} min on site)${publish ? '' : ' · report saved as a draft'}`);
+    if (publish) {
+      const u = await publishReport(aid, s, out!, report);
+      // those whose request went back to the list hear it with the report
+      await notify(db, back, { kind: 'issues', title: `The property manager’s visit report for ${date}`, body: report.slice(0, 140), href: '/visits' });
+      return visitOut(u, left.length);
+    }
+    await notify(db, back, { kind: 'issues', title: `Your request wasn’t reached on the visit on ${date}`, body: 'It is back with the property manager for another visit.', href: '/visits' });
+    return visitOut(out!, left.length);
+  });
+
+  /** a finished visit's report: change the draft, and send it to residents (once sent, it is final) */
+  app.post('/admin/:aid/site-visits/days/:date/report', async req => {
+    const { aid, s } = await staff(req, WRITERS);
+    const { date } = parse(Aid.extend({ date: Day }), req.params);
+    const b = parse(z.object({ report: Report, publish: z.boolean().default(false) }), req.body);
+    const [v] = await db.select().from(siteVisits).where(and(eq(siteVisits.associationId, aid), eq(siteVisits.date, date)));
+    if (!v?.checkedOutAt) throw conflict('not_checked_out', 'Finish the visit first.');
+    if (v.reportPublishedAt) throw conflict('report_sent', 'This report has already gone to residents.');
+    if (b.publish) return visitOut(await publishReport(aid, s, v, b.report));
+    const [u] = await db.update(siteVisits).set({ report: b.report }).where(eq(siteVisits.id, v.id)).returning();
+    return visitOut(u!);
   });
 
   /** add a visit day, change its hours, cancel it or mark it done */
@@ -435,25 +483,33 @@ export const siteVisitRoutes = ({ config, db }: Deps): FastifyPluginAsync => asy
   });
 
   /* =============== my notes: a staff member's own to-do list for one society =============== */
-  const NoteIn = z.object({ text: z.string().trim().min(1).max(300) });
+  const NoteIn = z.object({
+    text: z.string().trim().min(1).max(300),
+    due: Day.nullable().optional(), priority: z.enum(['Low', 'Normal', 'High']).optional(), issueRef: Ref.nullable().optional(),
+  });
+  const noteOut = (n: typeof staffNotes.$inferSelect) => ({ id: n.id, text: n.text, done: n.done, due: n.due, priority: n.priority, issueRef: n.issueRef, createdAt: n.createdAt });
   app.get('/admin/:aid/my-notes', async req => {
     const { aid, s } = await staff(req);
-    return db.select({ id: staffNotes.id, text: staffNotes.text, done: staffNotes.done, createdAt: staffNotes.createdAt }).from(staffNotes)
-      .where(and(eq(staffNotes.associationId, aid), eq(staffNotes.userId, s.userId))).orderBy(asc(staffNotes.done), desc(staffNotes.createdAt)).limit(100);
+    // open first; then by when they are due (undated last), then newest
+    return (await db.select().from(staffNotes).where(and(eq(staffNotes.associationId, aid), eq(staffNotes.userId, s.userId)))
+      .orderBy(asc(staffNotes.done), sql`${staffNotes.due} asc nulls last`, desc(staffNotes.createdAt)).limit(100)).map(noteOut);
   });
   app.post('/admin/:aid/my-notes', async (req, reply) => {
     const { aid, s } = await staff(req);
-    const [n] = await db.insert(staffNotes).values({ associationId: aid, userId: s.userId, text: parse(NoteIn, req.body).text }).returning();
-    return reply.status(201).send({ id: n!.id, text: n!.text, done: n!.done, createdAt: n!.createdAt });
+    const b = parse(NoteIn, req.body);
+    const [n] = await db.insert(staffNotes).values({ associationId: aid, userId: s.userId, text: b.text, due: b.due ?? null, priority: b.priority ?? 'Normal', issueRef: b.issueRef?.toUpperCase() ?? null }).returning();
+    return reply.status(201).send(noteOut(n!));
   });
   app.put('/admin/:aid/my-notes/:id', async req => {
     const { aid, s } = await staff(req);
     const { id } = parse(AidId, req.params);
     const b = parse(NoteIn.partial().extend({ done: z.boolean().optional() }), req.body);
-    const [n] = await db.update(staffNotes).set({ ...(b.text ? { text: b.text } : {}), ...(b.done !== undefined ? { done: b.done } : {}) })
-      .where(and(eq(staffNotes.id, id), eq(staffNotes.associationId, aid), eq(staffNotes.userId, s.userId))).returning();
+    const [n] = await db.update(staffNotes).set({
+      ...(b.text ? { text: b.text } : {}), ...(b.done !== undefined ? { done: b.done } : {}), ...(b.due !== undefined ? { due: b.due } : {}),
+      ...(b.priority ? { priority: b.priority } : {}), ...(b.issueRef !== undefined ? { issueRef: b.issueRef?.toUpperCase() ?? null } : {}),
+    }).where(and(eq(staffNotes.id, id), eq(staffNotes.associationId, aid), eq(staffNotes.userId, s.userId))).returning();
     if (!n) throw notFound('That note');
-    return { id: n.id, text: n.text, done: n.done, createdAt: n.createdAt };
+    return noteOut(n);
   });
   app.delete('/admin/:aid/my-notes/:id', async (req, reply) => {
     const { aid, s } = await staff(req);

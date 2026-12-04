@@ -7,7 +7,7 @@ import { EmptyState, FadeIn, Icon, Meta, Txt, type IconName } from '@/components
 import { useT } from '@/i18n';
 import { ApiError } from '@/lib/api';
 import { useFocusEffect } from '@/lib/refresh';
-import { alerts, readAlert, ticket, vpmMe, type Alert } from '@/lib/vpm';
+import { alerts, readAlert, readAllAlerts, ticket, vpmMe, type Alert } from '@/lib/vpm';
 import { C } from '@/theme';
 
 const ICON: Record<string, IconName> = { issues: 'construct-outline', messages: 'chatbubble-ellipses-outline', gate: 'shield-checkmark-outline', events: 'calendar-outline', dues: 'wallet-outline' };
@@ -25,7 +25,12 @@ export default function VpmNotifications() {
     try { setList(await alerts()); } catch (e) { toast(e instanceof ApiError ? e.message : t('live.failed'), 'alert-circle'); } finally { setLoading(false); }
   }, [toast, t]);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
-
+  const unread = (list ?? []).filter(a => !a.read).length;
+  const readAll = async () => {
+    const before = list;
+    setList(l => l?.map(x => ({ ...x, read: true })) ?? l);
+    try { await readAllAlerts(); } catch (e) { setList(before); toast(e instanceof ApiError ? e.message : t('live.failed'), 'alert-circle'); }
+  };
 
   /** where an alert points, in the manager's app: a request (found in whichever society has it), the visits, the messages */
   const go = async (a: Alert) => {
@@ -53,6 +58,12 @@ export default function VpmNotifications() {
         <Txt w={800} style={{ flex: 1, fontSize: 22 }} accessibilityRole="header">{t('header.notifications')}</Txt>
       </PageTop>
       <ScrollView refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={C.acc} />}>
+        {unread > 0 && (
+          <View style={s.bar}>
+            <Meta style={{ flex: 1 }}>{t('pmx.n.unreadN', { n: unread })}</Meta>
+            <Pressable onPress={() => void readAll()} hitSlop={10} accessibilityRole="button"><Txt w={700} style={{ fontSize: 14, color: C.acc }}>{t('pmx.n.readAll')}</Txt></Pressable>
+          </View>
+        )}
         {list !== null && !list.length && <EmptyState icon="notifications-outline" title={t('mgr.p.alerts.none')} />}
         {(list ?? []).map((a, i) => (
           <FadeIn key={a.id} delay={Math.min(i, 8) * 30}>
@@ -75,6 +86,7 @@ export default function VpmNotifications() {
 }
 
 const s = StyleSheet.create({
+  bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, marginBottom: 10 },
   row: { flexDirection: 'row', gap: 12, marginHorizontal: 16, marginBottom: 8, backgroundColor: '#fff', borderRadius: 18, borderWidth: 1, borderColor: C.line, padding: 14 },
   rowNew: { borderColor: C.accBorder, backgroundColor: '#FBF9FF' },
   ic: { width: 38, height: 38, borderRadius: 12, backgroundColor: C.dimBg, alignItems: 'center', justifyContent: 'center' },

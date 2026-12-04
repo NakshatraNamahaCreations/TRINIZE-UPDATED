@@ -1,12 +1,14 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Chips, Label } from '@/components/Chips';
 import { useUI } from '@/components/Overlay';
 import { Option, PageTop } from '@/components/vpm/Kit';
 import { Btn, Icon, Input, Meta, Txt } from '@/components/ui';
 import { useT } from '@/i18n';
 import { ApiError } from '@/lib/api';
+import { uploadPhoto } from '@/lib/live';
+import { ImagePicker } from '@/lib/native';
 import { addSiteItem, CATEGORIES, logIssue, vpmMe, type Category, type Society, type Ticket } from '@/lib/vpm';
 import { C } from '@/theme';
 
@@ -32,6 +34,8 @@ export default function VpmLog() {
   const [scope, setScope] = useState<'unit' | 'common'>(p.unitId ? 'unit' : 'common');
   const [where, setWhere] = useState('');
   const [priority, setPriority] = useState<Ticket['priority']>('Medium');
+  // a photo of it, on the phone until the request is sent
+  const [photo, setPhoto] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState(false);
 
@@ -45,15 +49,26 @@ export default function VpmLog() {
   };
   const firstError = Object.values(errors).find(Boolean) ?? null;
 
+  const pick = async (camera: boolean) => {
+    if (!ImagePicker) { toast(t('issue.photoUnavailable'), 'image'); return; }
+    try {
+      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) { toast(t('issue.photoDenied'), 'image'); return; }
+      const res = camera ? await ImagePicker.launchCameraAsync({ quality: 0.6 }) : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.6 });
+      if (!res.canceled && res.assets[0]) setPhoto(res.assets[0].uri);
+    } catch { toast(t('issue.photoDenied'), 'image'); }
+  };
+
   const submit = async () => {
     setTried(true);
     if (firstError) { toast(firstError, 'alert-circle'); return; }
     setBusy(true);
     try {
+      const photoUrl = photo ? await uploadPhoto(photo) : undefined;
       const made = await logIssue(aid!, {
         title: title.trim(), ...(details.trim() ? { details: details.trim() } : {}), category: category!, priority, scope,
         location: scope === 'unit' ? t('pm.log.flatOf', { unit: p.unit ?? '' }).trim() : where.trim(),
         ...(scope === 'unit' && p.unitId ? { unitId: p.unitId } : {}), ...(p.reporterId ? { reporterId: p.reporterId } : {}),
+        ...(photoUrl ? { photoUrl } : {}),
       });
       if (p.visit) {
         // found on the visit: on its checklist, already looked at
@@ -90,6 +105,31 @@ export default function VpmLog() {
 
         <Label>{t('pm.log.details')}</Label>
         <Input value={details} onChangeText={setDetails} placeholder={t('pm.log.detailsPh')} maxLength={2000} multiline style={{ minHeight: 80, textAlignVertical: 'top' }} />
+
+        <Label>{t('pmx.log.photo')}</Label>
+        {photo ? (
+          <View style={s.photo}>
+            <Image source={{ uri: photo }} style={s.thumb} accessibilityIgnoresInvertColors />
+            <View style={{ flex: 1, gap: 8 }}>
+              <Meta style={{ fontSize: 12.5 }}>{t('pmx.log.photoHint')}</Meta>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Btn variant="soft" icon="camera-outline" label={t('pmx.log.retake')} onPress={() => void pick(true)} style={{ flex: 1, marginHorizontal: 0, minHeight: 38 }} textStyle={{ fontSize: 13 }} />
+                <Btn variant="ghost" icon="trash-outline" label={t('pmx.log.removePhoto')} onPress={() => setPhoto(null)} style={{ flex: 1, marginHorizontal: 0, minHeight: 38 }} textStyle={{ fontSize: 13 }} />
+              </View>
+            </View>
+          </View>
+        ) : (
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Pressable onPress={() => void pick(true)} accessibilityRole="button" style={s.scope}>
+              <Icon name="camera-outline" size={18} color={C.acc} />
+              <Txt w={700} style={{ fontSize: 14 }}>{t('pmx.log.camera')}</Txt>
+            </Pressable>
+            <Pressable onPress={() => void pick(false)} accessibilityRole="button" style={s.scope}>
+              <Icon name="images-outline" size={18} color={C.acc} />
+              <Txt w={700} style={{ fontSize: 14 }}>{t('pmx.log.gallery')}</Txt>
+            </Pressable>
+          </View>
+        )}
 
         <Label>{t('pm.log.category')}</Label>
         <Chips items={CATEGORIES.map(c => [c, tx('cat', c)] as const)} value={category} onChange={setCategory} />
@@ -129,4 +169,6 @@ const s = StyleSheet.create({
   scope: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1.5, borderColor: C.accBorder, borderRadius: 14, padding: 12, backgroundColor: '#fff', minHeight: 50 },
   scopeOn: { backgroundColor: C.acc, borderColor: C.acc },
   err: { color: C.bad, fontSize: 12.5, marginTop: 6 },
+  photo: { flexDirection: 'row', gap: 12, alignItems: 'center', backgroundColor: '#fff', borderRadius: 14, borderWidth: 1, borderColor: C.line, padding: 10 },
+  thumb: { width: 84, height: 84, borderRadius: 10, backgroundColor: C.dimBg },
 });

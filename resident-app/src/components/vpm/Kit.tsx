@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FadeIn, Icon, Meta, Txt, type IconName } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
 import { useHub } from '@/lib/vpmHub';
-import type { Status } from '@/lib/vpm';
+import type { Society, Status } from '@/lib/vpm';
 import { C } from '@/theme';
 
 /* The property manager's app, as one kit: the tab headers, a bottom sheet, avatars, the request card and the
@@ -43,6 +43,10 @@ export function TabTop({ title }: { title: string }) {
   return (
     <View style={[s.top, { paddingTop: insets.top + 12 }]}>
       <Txt w={800} style={s.topTitle} numberOfLines={1} accessibilityRole="header">{title}</Txt>
+      <Pressable onPress={() => router.push('/manage/search')} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('pmx.s.open')}
+        style={({ pressed }) => [s.bell, pressed && { opacity: 0.7 }]}>
+        <Icon name="search" size={20} color={C.ink} />
+      </Pressable>
       <Pressable onPress={() => router.push('/manage/notifications')} hitSlop={8} accessibilityRole="button"
         accessibilityLabel={unread ? t('pm.bellN', { n: unread }) : t('header.notifications')} style={({ pressed }) => [s.bell, pressed && { opacity: 0.7 }]}>
         <Icon name="notifications-outline" size={21} color={C.ink} />
@@ -139,6 +143,13 @@ export function span(iso: string, t: T) {
   if (m < 60) return t('pm.t.min', { n: m });
   if (m < 48 * 60) return t('pm.t.h', { n: Math.round(m / 60) });
   return t('pm.t.days', { n: Math.floor(m / 1440) });
+}
+
+/** how a society is doing, from its own numbers: late requests and open emergencies first */
+export function health(so: Pick<Society, 'emergencies' | 'overdue' | 'fresh'>): { key: Key; icon: IconName; fg: string; bg: string; rank: number } {
+  if (so.emergencies > 0 || so.overdue >= 2) return { key: 'pm.soc.atRisk', icon: 'warning-outline', fg: C.bad, bg: C.badBg, rank: 0 };
+  if (so.overdue === 1 || so.fresh >= 3) return { key: 'pm.soc.watch', icon: 'eye-outline', fg: '#9A6700', bg: '#FDF3DC', rank: 1 };
+  return { key: 'pm.soc.onTrack', icon: 'checkmark-circle-outline', fg: C.good, bg: C.goodBg, rank: 2 };
 }
 
 /* ---------- a request's state, in plain words ---------- */

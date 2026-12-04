@@ -5,14 +5,15 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-n
 import { Chips, Label } from '@/components/Chips';
 import { useUI } from '@/components/Overlay';
 import { TimePicker } from '@/components/TimePicker';
-import { clockOf, Head, kit, PageTop, Panel, Sheet, span as openFor } from '@/components/vpm/Kit';
+import { ago, Check, clockOf, Head, kit, PageTop, Panel, Sheet, span as openFor, Tag } from '@/components/vpm/Kit';
 import { Btn, FadeIn, Icon, Input, Meta, Txt, type IconName } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
 import { ApiError } from '@/lib/api';
+import { confirm } from '@/lib/confirm';
 import { addDays, clock, dayMonth, todayIst, weekdayOf } from '@/lib/manager';
 import { useFocusEffect } from '@/lib/refresh';
 import {
-  addSiteItem, checkIn, checkOut, move, removeSiteItem, setDay, siteBoard, tickets, updateSiteItem, vpmMe,
+  addSiteItem, checkIn, checkOut, move, removeSiteItem, saveReport, setDay, siteBoard, tickets, updateSiteItem, vpmMe,
   type SiteDay, type SiteItem, type Ticket,
 } from '@/lib/vpm';
 import { C } from '@/theme';
@@ -49,6 +50,9 @@ export default function VpmVisit() {
   const [kind, setKind] = useState<Kind>('Inspection');
   const [finishing, setFinishing] = useState(false);
   const [report, setReport] = useState('');
+  // send the report as the visit ends, or keep it as a draft to finish later
+  const [sendNow, setSendNow] = useState(true);
+  const [draft, setDraft] = useState<string | null>(null);
 
   const fail = useCallback((e: unknown) => toast(e instanceof ApiError ? e.message : t('live.failed'), 'alert-circle'), [toast, t]);
   const load = useCallback(async () => {
@@ -58,6 +62,7 @@ export default function VpmVisit() {
       const d = b.days.find(x => x.date === date) ?? null;
       setDayState(d);
       if (d) setNotes(Object.fromEntries(d.items.map(i => [i.id, i.reply])));
+      setDraft(d?.checkedOutAt && d.reportPublishedAt === null ? d.report ?? '' : null);
       tickets(aid).then(l => setOpen(l.filter(i => OPEN.includes(i.status)))).catch(() => {});
     } catch (e) { fail(e); } finally { setLoading(false); }
   }, [aid, date, fail]);
@@ -112,13 +117,34 @@ export default function VpmVisit() {
     const fixed = items.filter(i => i.status === 'Done').map(i => i.title + (i.reply ? ` (${i.reply})` : ''));
     const follow = items.filter(i => i.status === 'Follow-up').map(i => i.title + (i.reply ? ` (${i.reply})` : ''));
     setReport([fixed.length ? t('pm.v.rFixed', { list: fixed.join('; ') }) : '', follow.length ? t('pm.v.rFollow', { list: follow.join('; ') }) : ''].filter(Boolean).join('\n'));
+    setSendNow(true);
     setFinishing(true);
   };
   const finish = () => void run(async () => {
-    const r = await checkOut(aid, date, report.trim());
+    const r = await checkOut(aid, date, report.trim(), sendNow);
     setFinishing(false);
     if (r.returned) toast(t('mgr.v.returned', { n: r.returned }), 'information-circle');
-  }, t('mgr.v.finished'));
+  }, sendNow ? t('mgr.v.finished') : t('pmx.v.draftSaved'));
+  /** a draft report: keep working on it, or send it to residents (and the notice board) — once sent it is final */
+  const keepDraft = () => {
+    if ((draft ?? '').trim().length < 10) { toast(t('pmx.v.reportShort'), 'alert-circle'); return; }
+    void run(() => saveReport(aid, date, draft!.trim(), false), t('pmx.v.draftSaved'));
+  };
+  const sendDraft = () => {
+    if ((draft ?? '').trim().length < 10) { toast(t('pmx.v.reportShort'), 'alert-circle'); return; }
+    confirm(t('pmx.v.sendT'), t('pmx.v.sendB'), t('pmx.v.send'), t('common.cancel'),
+      () => void run(() => saveReport(aid, date, draft!.trim(), true), t('pmx.v.sent')), { tone: 'primary', icon: 'send' });
+  };
+  /** the plan as a notice for everyone: the common-area things only — a resident's own request stays theirs */
+  const planNotice = () => {
+    const shared = items.filter(i => i.kind !== 'Request' && !i.resident);
+    const lines = shared.map(i => `• ${i.time ? clock(i.time) + ' — ' : ''}${i.title}${i.location ? ' (' + i.location + ')' : ''}`);
+    router.push({ pathname: '/manage/[aid]/notice', params: {
+      aid, name: short,
+      title: t('pmx.v.planTitle', { day: `${t(('vpm.dy.' + weekdayOf(date)) as Key)} ${dayMonth(date)}` }),
+      body: [t('pmx.v.planIntro', { from: clock(day!.start), to: clock(day!.end) }), ...lines, '', t('pmx.v.planOutro')].join('\n'),
+    } });
+  };
 
   const back = () => (router.canGoBack() ? router.back() : router.navigate('/manage/visits'));
   const short = name.split(' ')[0] || t('mgr.v.title');
@@ -156,7 +182,20 @@ export default function VpmVisit() {
             {finished && day.checkedInAt && day.checkedOutAt && (
               <Meta style={{ fontSize: 13.5, marginTop: 8 }}>{t('mgr.v.onSiteFor', { from: clockOf(new Date(day.checkedInAt)), to: clockOf(new Date(day.checkedOutAt)), dur: between(day.checkedInAt, day.checkedOutAt) })}</Meta>
             )}
-            {finished && !!day.report && <Txt style={{ fontSize: 14, lineHeight: 21, color: C.ink2, marginTop: 10 }}>{day.report}</Txt>}
+            {finished && !!day.report && draft === null && <>
+              {!!day.reportPublishedAt && <View style={{ marginTop: 10 }}><Tag icon="checkmark" label={t('pmx.v.sentAgo', { when: ago(day.reportPublishedAt, t) })} fg={C.good} bg={C.goodBg} /></View>}
+              <Txt style={{ fontSize: 14, lineHeight: 21, color: C.ink2, marginTop: 10 }}>{day.report}</Txt>
+            </>}
+            {/* a report kept as a draft: residents haven't seen it yet */}
+            {finished && draft !== null && <>
+              <View style={{ marginTop: 10 }}><Tag icon="time-outline" label={t('pmx.v.notSent')} fg={C.warn} bg={C.warnBg} /></View>
+              <Input value={draft} onChangeText={setDraft} multiline maxLength={3000} style={{ minHeight: 120, textAlignVertical: 'top', marginTop: 10 }} accessibilityLabel={t('mgr.v.report')} />
+              <Meta style={{ marginTop: 6, fontSize: 12.5 }}>{t('pmx.v.draftHint')}</Meta>
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+                <Btn variant="ghost" icon="save-outline" label={t('pmx.v.saveDraft')} disabled={busy} onPress={keepDraft} style={{ flex: 1, minHeight: 46 }} />
+                <Btn icon="send" label={t('pmx.v.send')} disabled={busy} onPress={sendDraft} style={{ flex: 1, minHeight: 46 }} />
+              </View>
+            </>}
             {cancelled && !!day.note && <Meta style={{ fontSize: 13.5, marginTop: 8 }}>{day.note}</Meta>}
             {!finished && !cancelled && date > today && (
               <View style={s.lock}><Icon name="lock-closed-outline" size={15} color={C.ink2} /><Meta style={{ fontSize: 13.5 }}>{t('pm.v.opensOn', { day: `${t(('vpm.dy.' + weekdayOf(date)) as Key)} ${dayMonth(date)}` })}</Meta></View>
@@ -275,6 +314,9 @@ export default function VpmVisit() {
               ))}
             </Panel>
           </>}
+          {!finished && !cancelled && items.some(i => i.kind !== 'Request' && !i.resident) && (
+            <Btn variant="ghost" icon="megaphone-outline" label={t('pmx.v.planNotice')} disabled={busy} onPress={planNotice} style={{ marginHorizontal: 16, marginBottom: 8, minHeight: 46 }} />
+          )}
           {!finished && !cancelled && <Meta style={{ fontSize: 13, textAlign: 'center', marginHorizontal: 24, marginTop: 4 }}>{t('pm.v.residentsSee', { name: short })}</Meta>}
         </>}
 
@@ -299,7 +341,14 @@ export default function VpmVisit() {
       <Sheet visible={finishing} onClose={() => setFinishing(false)} title={t('mgr.v.finish')} sub={t('pm.v.finishB')}>
         <Input value={report} onChangeText={setReport} placeholder={t('mgr.v.reportPh')} multiline maxLength={3000} style={{ minHeight: 140, textAlignVertical: 'top' }} accessibilityLabel={t('mgr.v.report')} />
         {items.length - marked > 0 && <Meta style={{ marginTop: 8, fontSize: 13 }}>{t('pm.v.unmarked', { n: items.length - marked })}</Meta>}
-        <Btn full icon="flag" label={t('pm.v.sendFinish')} disabled={busy || report.trim().length < 10} onPress={finish} style={{ marginHorizontal: 0, marginTop: 14, minHeight: 50 }} />
+        <Pressable onPress={() => setSendNow(v => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 }} accessibilityRole="checkbox" accessibilityState={{ checked: sendNow }}>
+          <Check on={sendNow} onPress={() => setSendNow(v => !v)} label={t('pmx.v.sendNow')} />
+          <View style={{ flex: 1 }}>
+            <Txt w={700} style={{ fontSize: 14 }}>{t('pmx.v.sendNow')}</Txt>
+            <Meta style={{ fontSize: 12.5 }}>{t(sendNow ? 'pmx.v.sendNowB' : 'pmx.v.draftB')}</Meta>
+          </View>
+        </Pressable>
+        <Btn full icon={sendNow ? 'flag' : 'save-outline'} label={t(sendNow ? 'pm.v.sendFinish' : 'pmx.v.finishDraft')} disabled={busy || report.trim().length < 10} onPress={finish} style={{ marginHorizontal: 0, marginTop: 14, minHeight: 50 }} />
       </Sheet>
     </View>
   );

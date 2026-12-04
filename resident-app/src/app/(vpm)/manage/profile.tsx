@@ -1,16 +1,17 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Chips, Label } from '@/components/Chips';
 import { useUI } from '@/components/Overlay';
 import { NavRow } from '@/components/Settings';
 import { Avatar, Check, Head, PageTop, Panel, Sheet } from '@/components/vpm/Kit';
-import { Btn, Icon, Input, Meta, Txt } from '@/components/ui';
+import { cleanRef, emptyTask, groupOf, GROUPS, sortTasks, TaskFields, TaskMeta, type TaskDraft } from '@/components/vpm/Tasks';
+import { Btn, Icon, Meta, Txt } from '@/components/ui';
 import { LANGS, useT } from '@/i18n';
 import { ApiError } from '@/lib/api';
 import { confirm } from '@/lib/confirm';
 import { showPhone } from '@/lib/phone';
-import { addMyNote, alerts, myRatings, notes, removeNote, setNote, vpmMe, when, type MyRatings, type Note, type RatingSum, type Society } from '@/lib/vpm';
+import { todayIst } from '@/lib/manager';
+import { addMyNote, alerts, editNote, myRatings, notes, removeNote, setNote, vpmMe, when, type MyRatings, type Note, type RatingSum, type Society } from '@/lib/vpm';
 import { useAuth } from '@/store/auth';
 import { C } from '@/theme';
 
@@ -35,7 +36,10 @@ export default function VpmProfile() {
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [showDone, setShowDone] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [text, setText] = useState('');
+  const [draft, setDraft] = useState<TaskDraft>(emptyTask);
+  // the task being changed; null while adding a new one
+  const [editing, setEditing] = useState<Task | null>(null);
+  const [saving, setSaving] = useState(false);
   const [taskSoc, setTaskSoc] = useState<string | null>(null);
   const fail = useCallback((e: unknown) => toast(e instanceof ApiError ? e.message : t('live.failed'), 'alert-circle'), [toast, t]);
 
@@ -60,18 +64,31 @@ export default function VpmProfile() {
     setTasks(l => l?.filter(x => x.id !== n.id) ?? l);
     try { await removeNote(n.aid, n.id); } catch (e) { fail(e); void load(); }
   };
-  const add = async () => {
-    const aid = taskSoc ?? (societies.length === 1 ? societies[0]!.id : null);
-    if (!text.trim() || !aid) { toast(t(aid ? 'pm.p.taskReq' : 'pm.log.needSoc'), 'alert-circle'); return; }
+  const openAdd = () => { setEditing(null); setDraft(emptyTask()); setTaskSoc(null); setAdding(true); };
+  const openEdit = (n: Task) => { setEditing(n); setDraft({ text: n.text, due: n.due ?? null, priority: n.priority ?? 'Normal', issueRef: n.issueRef ?? '' }); setAdding(true); };
+  const save = async () => {
+    const aid = editing?.aid ?? taskSoc ?? (societies.length === 1 ? societies[0]!.id : null);
+    if (!draft.text.trim() || !aid) { toast(t(aid ? 'pm.p.taskReq' : 'pm.log.needSoc'), 'alert-circle'); return; }
+    const issueRef = draft.issueRef.trim() ? cleanRef(draft.issueRef) : null;
+    if (draft.issueRef.trim() && !issueRef) { toast(t('pmx.task.refBad'), 'alert-circle'); return; }
+    const o = { due: draft.due, priority: draft.priority, issueRef };
+    setSaving(true);
     try {
-      const n = await addMyNote(aid, text.trim());
-      setTasks(l => [{ ...n, aid, society: societies.find(so => so.id === aid)?.short ?? '' }, ...(l ?? [])]);
-      setText(''); setAdding(false);
-    } catch (e) { fail(e); }
+      if (editing) {
+        const n = await editNote(aid, editing.id, { text: draft.text.trim(), ...o });
+        setTasks(l => l?.map(x => (x.id === n.id ? { ...x, ...n } : x)) ?? l);
+      } else {
+        const n = await addMyNote(aid, draft.text.trim(), o);
+        setTasks(l => [{ ...n, aid, society: societies.find(so => so.id === aid)?.short ?? '' }, ...(l ?? [])]);
+      }
+      setAdding(false);
+    } catch (e) { fail(e); } finally { setSaving(false); }
   };
   const askSignOut = () => confirm(t('signout.title'), t('mgr.signoutB'), t('profile.signout'), t('common.cancel'), signOut, { icon: 'log-out-outline' });
   const shownPhone = me?.phone || phone;
-  const open = (tasks ?? []).filter(n => !n.done), done = (tasks ?? []).filter(n => n.done);
+  const today = todayIst();
+  const open = sortTasks((tasks ?? []).filter(n => !n.done), today), done = (tasks ?? []).filter(n => n.done);
+  const openRef = (aid: string, ref: string) => router.push({ pathname: '/manage/[aid]/[ref]', params: { aid, ref } });
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -86,17 +103,26 @@ export default function VpmProfile() {
           </View>
         </Panel>
 
-        <Head title={t('pm.p.tasks')} right={'+ ' + t('pm.v.add')} onRight={() => { setAdding(true); setText(''); setTaskSoc(null); }} />
+        <Head title={t('pm.p.tasks')} right={'+ ' + t('pm.v.add')} onRight={openAdd} />
         {tasks !== null && !open.length && <Panel><Meta style={{ fontSize: 13.5 }}>{t('pm.p.noTasks')}</Meta></Panel>}
-        {open.map(n => (
-          <Panel key={n.id} style={s.task}>
-            <Check on={false} onPress={() => void toggle(n)} label={n.text} />
-            <View style={{ flex: 1 }}>
-              <Txt w={700} style={{ fontSize: 14.5, lineHeight: 20 }}>{n.text}</Txt>
-              <Meta style={{ marginTop: 2 }}>{n.society}</Meta>
+        {GROUPS.map(g => {
+          const here = open.filter(n => groupOf(n, today) === g);
+          if (!here.length) return null;
+          return (
+            <View key={g}>
+              <Txt w={800} style={[s.group, g === 'overdue' && { color: C.bad }]}>{t(('pmx.task.g.' + g) as 'pmx.task.g.today')} · {here.length}</Txt>
+              {here.map(n => (
+                <Panel key={n.id} style={s.task}>
+                  <Check on={false} onPress={() => void toggle(n)} label={n.text} />
+                  <Pressable style={{ flex: 1 }} onPress={() => openEdit(n)} accessibilityRole="button" accessibilityHint={t('pmx.task.editHint')}>
+                    <Txt w={700} style={{ fontSize: 14.5, lineHeight: 20 }}>{n.text}</Txt>
+                    <TaskMeta n={n} society={n.society} today={today} onRef={ref => openRef(n.aid, ref)} />
+                  </Pressable>
+                </Panel>
+              ))}
             </View>
-          </Panel>
-        ))}
+          );
+        })}
         {done.length > 0 && (
           <Pressable onPress={() => setShowDone(v => !v)} accessibilityRole="button" accessibilityState={{ expanded: showDone }} style={s.doneToggle}>
             <Icon name={showDone ? 'chevron-up' : 'chevron-down'} size={16} color={C.ink2} />
@@ -175,6 +201,14 @@ export default function VpmProfile() {
           )}
         </>}
 
+        <Head title={t('pmx.manage')} />
+        <Panel style={{ paddingVertical: 4 }}>
+          <NavRow icon="people-outline" title={t('pmx.res.title')} sub={t('pmx.res.nav')} onPress={() => router.push('/manage/residents')} />
+          <NavRow icon="construct-outline" title={t('pmx.ven.title')} sub={t('pmx.ven.nav')} onPress={() => router.push('/manage/vendors')} />
+          <NavRow icon="megaphone-outline" title={t('pmx.not.title')} sub={t('pmx.not.nav')} onPress={() => router.push('/manage/notices')} />
+          <NavRow icon="bar-chart-outline" title={t('pmx.rep.title')} sub={t('pmx.rep.nav')} onPress={() => router.push('/manage/reports')} last />
+        </Panel>
+
         <Head title={t('pm.p.more')} />
         <Panel style={{ paddingVertical: 4 }}>
           <NavRow icon="notifications-outline" title={unread ? t('pm.p.alertsN', { n: unread }) : t('header.notifications')} onPress={() => router.push('/manage/notifications')} />
@@ -206,13 +240,9 @@ export default function VpmProfile() {
         <Btn full variant="danger" icon="log-out-outline" label={t('profile.signout')} onPress={askSignOut} style={{ marginHorizontal: 16, minHeight: 50, borderRadius: 16 }} />
       </ScrollView>
 
-      <Sheet visible={adding} onClose={() => setAdding(false)} title={t('pm.p.addTask')}>
-        <Input value={text} onChangeText={setText} placeholder={t('pm.p.taskPh')} maxLength={300} multiline style={{ minHeight: 70, textAlignVertical: 'top' }} accessibilityLabel={t('pm.p.addTask')} />
-        {societies.length > 1 && <>
-          <Label>{t('pm.log.society')}</Label>
-          <Chips items={societies.map(so => [so.id, so.short] as const)} value={taskSoc} onChange={setTaskSoc} />
-        </>}
-        <Btn full icon="add" label={t('pm.p.addTask')} onPress={() => void add()} style={{ marginHorizontal: 0, marginTop: 16, minHeight: 50 }} />
+      <Sheet visible={adding} onClose={() => setAdding(false)} title={editing ? t('pmx.task.edit') : t('pm.p.addTask')} sub={editing?.society}>
+        <TaskFields value={draft} onChange={setDraft} today={today} societies={editing ? undefined : societies} society={taskSoc} onSociety={setTaskSoc}
+          submit={editing ? t('pmx.task.save') : t('pm.p.addTask')} onSubmit={() => void save()} busy={saving} />
       </Sheet>
     </View>
   );
@@ -221,6 +251,7 @@ export default function VpmProfile() {
 const s = StyleSheet.create({
   who: { flexDirection: 'row', gap: 14, alignItems: 'center', marginTop: 4 },
   task: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, marginBottom: 10 },
+  group: { fontSize: 12.5, color: C.ink2, paddingHorizontal: 18, marginBottom: 8, marginTop: 2, letterSpacing: 0.3 },
   doneToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', padding: 8 },
   lang: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: C.ink3, alignItems: 'center', justifyContent: 'center' },

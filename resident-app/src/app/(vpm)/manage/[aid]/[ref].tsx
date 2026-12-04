@@ -7,18 +7,23 @@ import { Chip } from '@/components/Sheets';
 import { Btn, Card, EmptyState, Icon, Input, Meta, Pill, Row, Sect, Txt } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
 import { API_URL, ApiError } from '@/lib/api';
+import { confirm } from '@/lib/confirm';
 import { uploadPhoto } from '@/lib/live';
 import { clock, dayMonth, todayIst, weekdayOf } from '@/lib/manager';
 import { ImagePicker } from '@/lib/native';
 import {
-  addInvoice, addNote, addSiteItem, decideEstimate, invoicesFor, messages, move, rupees, sendMessage, setEstimate, setInvoice, siteBoard, ticket, tickets, vendorProgress, vendors, vpmMe, when,
-  type Invoice, type Message, type SiteDay, type Ticket, type Vendor,
+  addInvoice, addNote, addSiteItem, decideEstimate, invoicesFor, messages, move, rupees, sendMessage, setEstimate, setInvoice, setPriority, siteBoard, ticket, tickets, vendorProgress, vendors, vpmMe, when,
+  type Invoice, type Message, type SiteDay, type Ticket, type Vendor, type VendorRow,
 } from '@/lib/vpm';
 import { nextDays } from '@/store/dates';
+import { Chips, Label } from '@/components/Chips';
 import { C } from '@/theme';
 
 const TIMES: [string, number, number][] = [['9:00 AM', 9, 0], ['11:00 AM', 11, 0], ['2:00 PM', 14, 0], ['4:00 PM', 16, 0], ['6:00 PM', 18, 0]];
 const INV_TONE = { Pending: 'warn', Approved: 'acc', Paid: 'good', Rejected: 'bad' } as const;
+const PRI_ORDER: Ticket['priority'][] = ['Emergency', 'High', 'Medium', 'Low'];
+/** how long the office has to fix it, by priority, counted from when it was raised (as the server works it out) */
+const SLA_H: Record<Ticket['priority'], number> = { Emergency: 4, High: 24, Medium: 72, Low: 168 };
 const PRI_FG = { Emergency: C.bad, High: C.bad, Medium: '#9A6700', Low: C.ink2 } as const;
 /** a vendor whose trade matches the job: "Plumbing" for a plumbing request, "Lifts" for a lift */
 const matches = (v: Vendor, category: string) => { const a = v.category.toLowerCase(), b = category.toLowerCase(); return a.includes(b.slice(0, 5)) || b.includes(a.slice(0, 5)); };
@@ -32,7 +37,7 @@ export default function VpmTicket() {
   const [it, setIt] = useState<Ticket | null>(null);
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [vlist, setVlist] = useState<Vendor[]>([]);
+  const [vlist, setVlist] = useState<VendorRow[]>([]);
   const [vendorId, setVendorId] = useState('');
   const [access, setAccess] = useState('');
   const [note, setNote] = useState('');
@@ -56,7 +61,9 @@ export default function VpmTicket() {
   const [others, setOthers] = useState<Ticket[]>([]);
   const [dupOf, setDupOf] = useState('');
   // the sheets the buttons at the top open: send or change the vendor, mark it fixed, put it on a visit
-  const [sheet, setSheet] = useState<null | 'vendor' | 'fix' | 'visit'>(null);
+  const [sheet, setSheet] = useState<null | 'vendor' | 'fix' | 'visit' | 'priority'>(null);
+  const [newPri, setNewPri] = useState<Ticket['priority']>('Medium');
+  const [priWhy, setPriWhy] = useState('');
   const [fixNote, setFixNote] = useState('');
   const [visitDays, setVisitDays] = useState<SiteDay[] | null>(null);
   const [society, setSociety] = useState('');
@@ -99,6 +106,8 @@ export default function VpmTicket() {
   };
 
   /** run one action on the ticket and show what the server now holds */
+  /** "Plumbing · 2 open jobs · ★ 4.3": enough to choose who goes */
+  const vendorLine = (v: VendorRow) => [v.category, t('pmx.q.openJobsN', { n: v.openJobs ?? 0 }), v.rating ? `★ ${v.rating}` : ''].filter(Boolean).join(' · ');
   const act = async (work: () => Promise<Ticket>, done: string) => {
     if (busy) return;
     setBusy(true);
@@ -187,7 +196,13 @@ export default function VpmTicket() {
         </View>
         <View style={s.tags}>
           <Txt w={800} style={{ fontSize: 14, color: word.fg }}>{t(word.key)}</Txt>
-          <Txt w={700} style={{ fontSize: 14, color: PRI_FG[it.priority] }}>{t('pm.q.priority', { p: tx('pri', it.priority) })}</Txt>
+          {closed
+            ? <Txt w={700} style={{ fontSize: 14, color: PRI_FG[it.priority] }}>{t('pm.q.priority', { p: tx('pri', it.priority) })}</Txt>
+            : <Pressable onPress={() => { setNewPri(it.priority); setPriWhy(''); setSheet('priority'); }} hitSlop={6} accessibilityRole="button" accessibilityHint={t('pmx.pri.hint')}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Txt w={700} style={{ fontSize: 14, color: PRI_FG[it.priority] }}>{t('pm.q.priority', { p: tx('pri', it.priority) })}</Txt>
+                <Icon name="create-outline" size={14} color={PRI_FG[it.priority]} />
+              </Pressable>}
           <Pill tone="dim">{tx('cat', it.category)}</Pill>
         </View>
         {!!sla.text && (
@@ -245,6 +260,18 @@ export default function VpmTicket() {
             {it.status === 'Submitted' && <Btn full variant="ghost" icon="construct-outline" label={t('pm.q.sendVendor')} disabled={busy} onPress={() => { setVendorId(''); setAccess(''); setSheet('vendor'); }} style={s.second} textStyle={s.secondT} />}
             {(it.status === 'Assigned' || it.status === 'In Progress') && <Btn full variant="ghost" icon="swap-horizontal" label={t('pm.q.changeVendor')} disabled={busy} onPress={() => { setVendorId(''); setAccess(it.accessNote ?? ''); setSheet('vendor'); }} style={s.second} textStyle={s.secondT} />}
             <Btn full variant="ghost" icon="calendar-outline" label={t('pm.q.addVisit')} disabled={busy} onPress={openVisits} style={s.second} textStyle={s.secondT} />
+          </View>
+        )}
+
+        {/* fixed: close it now rather than wait, or reopen it if the fix didn't hold */}
+        {it.status === 'Resolved' && (
+          <View style={{ marginHorizontal: 16, gap: 10 }}>
+            <Btn full variant="ghost" icon="lock-closed-outline" label={t('pmx.q.close')} disabled={busy}
+              onPress={() => confirm(t('pmx.q.closeT'), t('pmx.q.closeB'), t('pmx.q.close'), t('common.cancel'), () => act(() => move(aid, ref, 'Closed', { note: t('pmx.q.closeNote') }), t('pmx.q.closed')), { tone: 'primary', icon: 'lock-closed-outline' })}
+              style={s.second} textStyle={s.secondT} />
+            <Btn full variant="ghost" icon="refresh-outline" label={t('pmx.q.reopen')} disabled={busy}
+              onPress={() => confirm(t('pmx.q.reopenT'), t('pmx.q.reopenB'), t('pmx.q.reopen'), t('common.cancel'), () => act(() => move(aid, ref, 'Acknowledged', { note: t('pmx.q.reopenNote') }), t('pmx.q.reopened')), { tone: 'primary', icon: 'refresh-outline' })}
+              style={s.second} textStyle={s.secondT} />
           </View>
         )}
 
@@ -431,12 +458,26 @@ export default function VpmTicket() {
         <Txt w={800} style={s.sheetLabel}>{t('pm.q.whoGoes')}</Txt>
         {!vlist.length && <Meta>{t('pm.q.noVendors')}</Meta>}
         {best.map(v => (
-          <Option key={v.id} on={vendorId === v.id} title={v.name} sub={v.category} badge={matches(v, it.category) ? t('pm.q.best') : undefined} onPress={() => setVendorId(v.id)} />
+          <Option key={v.id} on={vendorId === v.id} title={v.name} sub={vendorLine(v)} badge={matches(v, it.category) ? t('pm.q.best') : undefined} onPress={() => setVendorId(v.id)} />
         ))}
         <Txt w={800} style={s.sheetLabel}>{t('mgr.access')}</Txt>
         <Input value={access} onChangeText={setAccess} placeholder={t('mgr.accessPh')} maxLength={300} />
         <Btn full icon="construct-outline" label={vendorId ? t('pm.q.sendName', { name: vlist.find(v => v.id === vendorId)?.name ?? '' }) : t('pm.q.pickFirst')} disabled={busy || !vendorId}
           onPress={() => void sendVendor()} style={{ marginHorizontal: 0, marginTop: 16, minHeight: 50 }} />
+      </Sheet>
+
+      <Sheet visible={sheet === 'priority'} onClose={() => setSheet(null)} title={t('pmx.pri.title')} sub={it.title}>
+        <Label>{t('pmx.pri.label')}</Label>
+        <Chips items={PRI_ORDER.map(p => [p, tx('pri', p)] as const)} value={newPri} onChange={setNewPri} />
+        <Meta style={{ marginTop: 8, fontSize: 13 }}>
+          {t('pmx.pri.deadline', { h: SLA_H[newPri] >= 48 ? t('pmx.pri.days', { n: SLA_H[newPri] / 24 }) : t('pmx.pri.hours', { n: SLA_H[newPri] }) })}
+        </Meta>
+        <Label>{t('pmx.pri.why')}</Label>
+        <Input value={priWhy} onChangeText={setPriWhy} placeholder={t('pmx.pri.whyPh')} maxLength={200} accessibilityLabel={t('pmx.pri.why')} />
+        <Meta style={{ marginTop: 6, fontSize: 12.5 }}>{t('pmx.pri.seen')}</Meta>
+        <Btn full icon="flag-outline" label={t('pmx.pri.save')} disabled={busy || newPri === it.priority}
+          onPress={() => { setSheet(null); void act(() => setPriority(aid, ref, newPri, priWhy.trim() || undefined), t('pmx.pri.done', { p: tx('pri', newPri) })); }}
+          style={{ marginHorizontal: 0, marginTop: 16, minHeight: 50 }} />
       </Sheet>
 
       <Sheet visible={sheet === 'fix'} onClose={() => setSheet(null)} title={t('pm.q.fixed')} sub={it.title}>

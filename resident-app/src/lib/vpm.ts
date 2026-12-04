@@ -25,6 +25,8 @@ export type Ticket = {
   /** the flat's yes or no on an interior repair's estimate, and the bill or quote behind it (/files/…) */
   ownerApproval: 'none' | 'pending' | 'approved' | 'rejected'; estimateFile: string | null;
   slaDueAt: string; slaState: 'ok' | 'over' | 'met'; createdAt: string;
+  /** the vendor's id, for the vendors page; an older server leaves it out and the name is matched instead */
+  vendorId?: string | null;
   timeline: { status: Status; note: string | null; at: string }[];
   updates: { text: string; photoUrl: string | null; at: string }[];
   internalNotes: { text: string; at: string; by: string | null }[];
@@ -43,10 +45,14 @@ export const tickets = (aid: string) => api<Ticket[]>('GET', `${A(aid)}/issues`)
 export const CATEGORIES = ['Electrical', 'Plumbing', 'Lifts', 'Sanitation', 'HVAC', 'Pest control', 'Appliance', 'Security', 'General maintenance'] as const;
 export type Category = (typeof CATEGORIES)[number];
 /** a request the manager logs: something found on site, or what a resident said in a message (then it is theirs, on their flat) */
-export const logIssue = (aid: string, b: { title: string; details?: string; category: Category; location: string; priority: Ticket['priority']; scope: 'unit' | 'common'; unitId?: string; reporterId?: string }) =>
+export const logIssue = (aid: string, b: { title: string; details?: string; category: Category; location: string; priority: Ticket['priority']; scope: 'unit' | 'common'; unitId?: string; reporterId?: string; photoUrl?: string }) =>
   api<Ticket>('POST', `${A(aid)}/issues`, b);
+/** how urgent it is, changed after it was raised: the response deadline is worked out again and the change goes on the timeline */
+export const setPriority = (aid: string, ref: string, priority: Ticket['priority'], note?: string) =>
+  api<Ticket>('PUT', `${A(aid)}/issues/${ref}/priority`, { priority, note: note || undefined });
 export const ticket = (aid: string, ref: string) => api<Ticket>('GET', `${A(aid)}/issues/${ref}`);
-export const vendors = async (aid: string) => (await api<Vendor[]>('GET', `${A(aid)}/vendor-list`)).filter(v => v.active);
+/** the society's active vendors, with their open jobs and residents' average stars (for choosing who goes) */
+export const vendors = async (aid: string) => (await api<VendorRow[]>('GET', `${A(aid)}/vendor-list`)).filter(v => v.active);
 export const move = (aid: string, ref: string, to: Status, o: { note?: string; vendorId?: string; accessNote?: string } = {}) =>
   api<Ticket>('POST', `${A(aid)}/issues/${ref}/status`, { to, ...o });
 export const vendorProgress = (aid: string, ref: string, state: Exclude<VendorState, 'Assigned'>, o: { note?: string; scheduledAt?: string } = {}) =>
@@ -87,6 +93,8 @@ export type SiteDay = {
   id: string | null; date: string; start: string; end: string; status: 'Planned' | 'Done' | 'Cancelled'; note: string; startsAt: string; items: SiteItem[];
   /** the visit cycle: when the manager arrived and left, and what they reported */
   checkedInAt?: string | null; checkedOutAt?: string | null; report?: string;
+  /** when the report went to residents; null while it is a draft. Left out by a server from before drafts (then it went with check-out). */
+  reportPublishedAt?: string | null;
 };
 export type SitePlan = { weekday: number; start: string; end: string };
 export type SiteBoard = { plan: SitePlan | null; today: string; days: SiteDay[]; requests: SiteItem[] };
@@ -101,7 +109,10 @@ export const updateSiteItem = (aid: string, id: string, o: { status?: 'Scheduled
 export const removeSiteItem = (aid: string, id: string) => api('DELETE', `${SV(aid)}/items/${id}`);
 /** arrive on site (only on the day), and leave with a report residents see */
 export const checkIn = (aid: string, date: string) => api('POST', `${SV(aid)}/days/${date}/check-in`);
-export const checkOut = (aid: string, date: string, report: string) => api<{ returned: number }>('POST', `${SV(aid)}/days/${date}/check-out`, { report });
+export const checkOut = (aid: string, date: string, report: string, publish = true) => api<{ returned: number; reportPublishedAt?: string | null }>('POST', `${SV(aid)}/days/${date}/check-out`, { report, publish });
+/** a finished visit's report: save the draft, or send it to residents (and the notice board) */
+export const saveReport = (aid: string, date: string, report: string, publish: boolean) =>
+  api<{ report: string; reportPublishedAt: string | null }>('POST', `${SV(aid)}/days/${date}/report`, { report, publish });
 
 /* ---------- residents' messages to the office ---------- */
 export type Convo = {
@@ -132,14 +143,43 @@ export type AiCard = { key: string; title: string; headline: string; columns: st
 export const askAssistant = (aid: string, text: string) => api<{ text: string; cards: AiCard[]; refused?: boolean }>('POST', `${A(aid)}/assistant/ask`, { text });
 /** a reply to a resident, drafted from what they wrote — for the manager to edit before sending */
 export const draftReply = (aid: string, details: string) => api<{ title: string; body: string }>('POST', `${A(aid)}/assistant/draft`, { kind: 'Resident reply', details });
-export const draftNotice = (aid: string, details: string) => api<{ title: string; body: string }>('POST', `${A(aid)}/assistant/draft`, { kind: 'Maintenance notice', details });
+/** the assistant's draft of a message to residents, from a line about it; facts it wasn't given come back in [brackets] */
+export const draftNotice = (aid: string, details: string, kind: 'Maintenance notice' | 'Meeting invitation' = 'Maintenance notice') =>
+  api<{ title: string; body: string }>('POST', `${A(aid)}/assistant/draft`, { kind, details });
 
 export const addVendor = (aid: string, v: { name: string; category: string; phone: string }) => api<Vendor>('POST', `${A(aid)}/vendor-list`, v);
+/** every vendor the society has on its books, with the jobs still open and residents' average stars */
+export type VendorRow = Vendor & { openJobs: number; rating: number | null };
+export const vendorList = (aid: string) => api<VendorRow[]>('GET', `${A(aid)}/vendor-list`);
 
-/** my own to-do notes for this society */
-export type Note = { id: string; text: string; done: boolean; createdAt: string };
+/** a few letters → the society's flats (with who lives there), vendors and requests that match */
+export type SearchHit = { kind: 'Flat' | 'Vendor' | 'Work order' | 'Bill' | 'Page'; label: string; sub: string; link: string };
+export const searchSociety = (aid: string, q: string) => api<SearchHit[]>('GET', `${A(aid)}/search?q=${encodeURIComponent(q)}`);
+
+/* ---------- residents ---------- */
+/** one person in one flat; memberStatus is "pending" until the office verifies someone who joined on their own */
+export type Resident = { userId: string; name: string; unit: string; role: 'Owner' | 'Tenant' | 'Family'; memberStatus: 'active' | 'pending'; status: string;
+  /** has signed in to the app at least once; left out by an older server */
+  appActive?: boolean };
+export const residentsOf = (aid: string) => api<Resident[]>('GET', `${A(aid)}/users`);
+/** the society's flats, for adding someone to one */
+export type Flat = { id: string; code: string; tower: string | null };
+export const flatsOf = (aid: string) => api<Flat[]>('GET', `${A(aid)}/units`);
+/** the office registers a resident in a flat: they can sign in with this number straight away */
+export const registerResident = (aid: string, unitId: string, r: { name: string; phone: string; role: 'Owner' | 'Tenant' | 'Family' }) =>
+  api<{ memberId: string; name: string; role: string; status: string }>('POST', `${A(aid)}/units/${unitId}/members`, r);
+/** the office writes to a resident first: a new conversation in their Messages */
+export const startConvo = (aid: string, c: { userId: string; subject: string; text: string }) =>
+  api<Convo & { messages: ConvoMsg[] }>('POST', `${A(aid)}/conversations`, c);
+
+/** my own to-do notes for this society: when each is due, how much it matters, and the request it is about */
+export type TaskPriority = 'Low' | 'Normal' | 'High';
+export type Note = { id: string; text: string; done: boolean; createdAt: string; due?: string | null; priority?: TaskPriority; issueRef?: string | null };
 export const notes = (aid: string) => api<Note[]>('GET', `${A(aid)}/my-notes`);
-export const addMyNote = (aid: string, text: string) => api<Note>('POST', `${A(aid)}/my-notes`, { text });
+export const addMyNote = (aid: string, text: string, o: { due?: string | null; priority?: TaskPriority; issueRef?: string | null } = {}) =>
+  api<Note>('POST', `${A(aid)}/my-notes`, { text, ...o });
+export const editNote = (aid: string, id: string, o: { text?: string; due?: string | null; priority?: TaskPriority; issueRef?: string | null; done?: boolean }) =>
+  api<Note>('PUT', `${A(aid)}/my-notes/${id}`, o);
 export const setNote = (aid: string, id: string, done: boolean) => api<Note>('PUT', `${A(aid)}/my-notes/${id}`, { done });
 export const removeNote = (aid: string, id: string) => api('DELETE', `${A(aid)}/my-notes/${id}`);
 
@@ -147,6 +187,26 @@ export const removeNote = (aid: string, id: string) => api('DELETE', `${A(aid)}/
 export type BroadcastResult = { ref: string; stats: { recipients: number; reached: number; logged: number; skipped: number; failed: number } };
 export const broadcast = (aid: string, m: { title: string; body: string; channels: ('portal' | 'push' | 'email')[]; important: boolean }) =>
   api<BroadcastResult>('POST', `${A(aid)}/comms/messages`, { type: 'Notice', title: m.title, body: m.body, channels: m.channels, priority: m.important ? 'Important' : 'Normal', audience: { kind: 'all' }, action: 'send' });
+
+/** a message that went out: what it said, to whom, whether it is pinned on the board, and how many read it */
+export type SentNotice = {
+  id: string; ref: string; type: string; title: string; body: string; priority: 'Normal' | 'Important' | string; audienceLabel: string;
+  pinned: boolean; expired: boolean; announcementId: string | null; sentAt: string | null; createdAt: string;
+  /** 'manual' when a person wrote it; otherwise the rule that sent it ("payment_overdue") */
+  source?: string;
+  stats: { recipients: number; read: number; failed: number };
+};
+export const sentNotices = (aid: string) => api<SentNotice[]>('GET', `${A(aid)}/comms/messages?status=Sent`);
+/** keep a notice at the top of residents' board, or let it drop back */
+export const pinNotice = (aid: string, id: string, pinned: boolean) => api<SentNotice>('POST', `${A(aid)}/comms/messages/${id}/board`, { pinned });
+
+/** an event on residents' Events screen (with an RSVP); residents are told */
+export const createEvent = (aid: string, e: { title: string; description: string; location: string; startsAt: string; minutes: number; capacity: number }) =>
+  api<{ id: string }>('POST', `${A(aid)}/events`, e);
+
+/** the society's directory: committee, security, emergency numbers and vendors, as residents see it */
+export type Contact = { id: string; group: string; name: string; role: string; phone: string; position: number };
+export const directory = (aid: string) => api<Contact[]>('GET', `${A(aid)}/directory`);
 
 /** the society's towers, in the office's order */
 export const towers = async (aid: string) => (await api<{ order: string[] }>('GET', `${A(aid)}/towers`)).order;
