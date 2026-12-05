@@ -12,6 +12,7 @@ import { residentOf, staffOf, userIdFrom } from '../lib/auth.js';
 import { audienceLabel, deliver, resolveAudience } from '../lib/comms.js';
 import { notify } from '../lib/community.js';
 import { badRequest, conflict, notFound, parse } from '../lib/http.js';
+import { clip } from '../lib/text.js';
 
 const Id = z.object({ id: z.uuid() });
 const When = z.iso.datetime({ offset: true });
@@ -276,7 +277,7 @@ export const commsRoutes = ({ config, db, messenger, ai }: Deps): FastifyPluginA
     return list.map(c => {
       const l = last.find(x => x.conversationId === c.id), p = who.find(x => x.id === c.userId);
       return { id: c.id, subject: c.subject, topic: c.topic, status: c.status, lastMessageAt: c.lastMessageAt, createdAt: c.createdAt,
-        preview: l ? l.text.slice(0, 120) : '', lastFrom: l?.fromRole ?? null, unread: unread.find(x => x.conversationId === c.id)?.n ?? 0,
+        preview: l ? clip(l.text, 120) : '', lastFrom: l?.fromRole ?? null, unread: unread.find(x => x.conversationId === c.id)?.n ?? 0,
         ...(forStaff ? { resident: p?.name ?? 'Resident', unit: p?.unit ?? null, unitId: p?.unitId ?? null, phone: p?.phone ?? null, userId: c.userId } : {}) };
     });
   };
@@ -303,7 +304,7 @@ export const commsRoutes = ({ config, db, messenger, ai }: Deps): FastifyPluginA
     const b = parse(Text.extend({ subject: z.string().trim().min(3).max(120), topic: z.enum(CONVERSATION_TOPICS).default('General') }), req.body);
     const [c] = await db.insert(conversations).values({ associationId: me.associationId, userId: me.userId, subject: b.subject, topic: b.topic }).returning();
     await db.insert(conversationMessages).values({ conversationId: c!.id, fromUserId: me.userId, fromRole: 'resident', fromName: me.name, text: b.text, attachmentUrl: b.attachmentUrl ?? null });
-    await notify(db, await staffIds(me.associationId), { kind: 'messages', title: `${me.name} (${me.unitCode}): ${b.subject}`, body: b.text.slice(0, 140), href: '/messages/' + c!.id });
+    await notify(db, await staffIds(me.associationId), { kind: 'messages', title: `${me.name} (${me.unitCode}): ${b.subject}`, body: clip(b.text, 140), href: '/messages/' + c!.id });
     return reply.status(201).send(await thread(c!, 'resident'));
   });
   const mine = async (req: FastifyRequest) => {
@@ -320,7 +321,7 @@ export const commsRoutes = ({ config, db, messenger, ai }: Deps): FastifyPluginA
     await db.insert(conversationMessages).values({ conversationId: c.id, fromUserId: me.userId, fromRole: 'resident', fromName: me.name, text: b.text, attachmentUrl: b.attachmentUrl ?? null });
     // writing again reopens a closed conversation
     const [u] = await db.update(conversations).set({ lastMessageAt: new Date(), status: 'Open' }).where(eq(conversations.id, c.id)).returning();
-    await notify(db, await staffIds(c.associationId), { kind: 'messages', title: `${me.name} (${me.unitCode}) replied`, body: b.text.slice(0, 140), href: '/messages/' + c.id });
+    await notify(db, await staffIds(c.associationId), { kind: 'messages', title: `${me.name} (${me.unitCode}) replied`, body: clip(b.text, 140), href: '/messages/' + c.id });
     return thread(u!, 'resident');
   });
 
@@ -338,7 +339,7 @@ export const commsRoutes = ({ config, db, messenger, ai }: Deps): FastifyPluginA
     if (!r) throw notFound('That resident');
     const [c] = await db.insert(conversations).values({ associationId: aid, userId: b.userId, subject: b.subject, topic: b.topic }).returning();
     await db.insert(conversationMessages).values({ conversationId: c!.id, fromUserId: staff.userId, fromRole: 'staff', fromName: signature(staff), text: b.text, attachmentUrl: b.attachmentUrl ?? null });
-    await notify(db, [b.userId], { kind: 'messages', title: 'Society office: ' + b.subject, body: b.text.slice(0, 140), href: '/messages/' + c!.id });
+    await notify(db, [b.userId], { kind: 'messages', title: 'Society office: ' + b.subject, body: clip(b.text, 140), href: '/messages/' + c!.id });
     return reply.status(201).send(await thread(c!, 'staff'));
   });
   const theirs = async (req: FastifyRequest) => {
@@ -354,7 +355,7 @@ export const commsRoutes = ({ config, db, messenger, ai }: Deps): FastifyPluginA
     const b = parse(Text, req.body);
     await db.insert(conversationMessages).values({ conversationId: c.id, fromUserId: staff.userId, fromRole: 'staff', fromName: signature(staff), text: b.text, attachmentUrl: b.attachmentUrl ?? null });
     const [u] = await db.update(conversations).set({ lastMessageAt: new Date() }).where(eq(conversations.id, c.id)).returning();
-    await notify(db, [c.userId], { kind: 'messages', title: 'Society office replied', body: b.text.slice(0, 140), href: '/messages/' + c.id });
+    await notify(db, [c.userId], { kind: 'messages', title: 'Society office replied', body: clip(b.text, 140), href: '/messages/' + c.id });
     return thread(u!, 'staff');
   });
   app.post('/admin/:aid/conversations/:id/status', async req => {

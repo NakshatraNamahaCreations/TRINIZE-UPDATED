@@ -45,8 +45,11 @@ function toIssue(i: ApiIssue): Issue {
 }
 
 const vendorIds = new Map<string, string>();
+const vendorTrades = new Map<string, string>();
 let vendorNames: string[] = [];
 export const liveVendors = () => vendorNames;
+/** a vendor's trade ("Plumbing", "Lifts"…), so the assign list can offer the right kind of vendor first */
+export const liveVendorTrade = (name: string) => vendorTrades.get(name);
 
 /** 14 days of tickets opened vs resolved, from the tickets themselves */
 function trendOf(list: ApiIssue[]): State['trend'] {
@@ -89,7 +92,7 @@ export async function fetchAll(keep: State): Promise<State> {
   const list = <T,>(path: string, ...sections: string[]) => (has(...sections) ? soft(api<T[]>('GET', `${A()}/${path}`), [] as T[]) : Promise.resolve([] as T[]));
   const [issues, vendors, anns, open, done, users, audit, events, polls, ai, docs, stats] = await Promise.all([
     list<ApiIssue>('issues', 'issues', 'maintenance'),
-    list<{ id: string; name: string }>('vendors', 'issues', 'maintenance'),
+    list<{ id: string; name: string; category?: string; active?: boolean }>('vendors', 'issues', 'maintenance'),
     list<{ ref: string; title: string; body: string; by: string; priority: 'High' | 'Normal'; audience: string; requiresAck: boolean; publishedAt: string; acks: number }>('announcements', 'announcements'),
     list<ApiMod>('moderation?state=open', 'moderation'),
     list<ApiMod>('moderation?state=done', 'moderation'),
@@ -102,7 +105,8 @@ export async function fetchAll(keep: State): Promise<State> {
     // a count no list carries; an older server without it simply reads as none
     api<{ gratitudes: number }>('GET', `${A()}/stats`).catch(() => ({ gratitudes: 0 })),
   ]);
-  vendorIds.clear(); vendors.forEach(v => vendorIds.set(v.name, v.id)); vendorNames = vendors.map(v => v.name);
+  vendorIds.clear(); vendorTrades.clear(); vendors.forEach(v => { vendorIds.set(v.name, v.id); if (v.category) vendorTrades.set(v.name, v.category); });
+  vendorNames = vendors.filter(v => v.active !== false).map(v => v.name);
   modIds.clear(); [...open, ...done].forEach(m => modIds.set(m.ref, m.id));
   userIds.clear(); users.forEach(u => userIds.set(u.name, u.userId));
   // acknowledgements are counted per resident, so the rate is measured against the residents on the app

@@ -120,7 +120,9 @@ function Spotlight({ steps, onDone }: { steps: Step[]; onDone: () => void }) {
   }, [i, anim, fade, hole.x, hole.y, hole.w, hole.h, hole.r, step.title, step.body, t]);
 
   useEffect(() => {
-    const loop = Animated.loop(Animated.timing(pulse, { toValue: 1, duration: 1400, easing: Easing.out(Easing.quad), useNativeDriver: true }));
+    // plays a few times, then rests: a screen that animates for ever never goes idle — it drains the battery, and Android's
+    // test tools can't read it (test report B28)
+    const loop = Animated.loop(Animated.timing(pulse, { toValue: 1, duration: 1400, easing: Easing.out(Easing.quad), useNativeDriver: true }), { iterations: 5 });
     loop.start();
     return () => loop.stop();
   }, [pulse]);

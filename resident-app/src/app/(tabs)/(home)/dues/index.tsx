@@ -3,6 +3,7 @@ import { useFocusEffect } from '@/lib/refresh';
 import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useUI } from '@/components/Overlay';
+import { LoadFailed, Loading } from '@/components/SyncNotice';
 import { Btn, Card, EmptyState, Header, Icon, IconTile, Input, Meta, Pill, Screen, Sect, Segmented, stagger, Txt } from '@/components/ui';
 import { useT } from '@/i18n';
 import { ApiError } from '@/lib/api';
@@ -22,8 +23,9 @@ export default function MyDues() {
   const [tab, setTab] = useState<'bills' | 'payments' | 'ledger'>('bills');
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
-  const load = useCallback(() => { dues().then(x => { setD(x); setAmount(a => a || (x.due ? String(x.due) : '')); }).catch(() => {}); }, []);
+  const load = useCallback(() => { dues().then(x => { setD(x); setFailed(false); setAmount(a => a || (x.due ? String(x.due) : '')); }).catch(() => setFailed(true)); }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const pay = () => {
@@ -58,6 +60,8 @@ export default function MyDues() {
 
   return (
     <Screen header={<Header back="/" title={t('dues.title')} />}>
+      {/* a spinner at once, and a way to try again — never a blank grey page (test report B04) */}
+      {!d && (failed ? <LoadFailed what={t('dues.title')} onRetry={load} /> : <Loading what={t('dues.title')} />)}
       {d && (
         <>
           <Card style={[s.top, d.due ? null : { backgroundColor: C.goodBg, borderColor: '#BBE7D2' }]}>

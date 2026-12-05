@@ -167,8 +167,11 @@ export default function VpmVisits() {
               style={({ pressed }) => [s.ask, pressed && { opacity: 0.85 }]}>
               <View style={s.askIc}><Icon name="hand-left-outline" size={18} color="#9A6700" /></View>
               <View style={{ flex: 1 }}>
-                <Txt w={700} style={{ fontSize: 14 }} numberOfLines={1}>{r.title}</Txt>
-                <Meta numberOfLines={1}>{[r.society, r.resident?.name, r.resident?.unit, r.extra ? t('mgr.v.outside') : null].filter(Boolean).join(' · ')}</Meta>
+                <Txt w={700} style={{ fontSize: 14 }} numberOfLines={2}>{r.title}</Txt>
+                {/* who asked, and their flat, always in full: the flat was cut to "T4–1…" (test report B18) — the society
+                    name may wrap to a second line instead */}
+                {!!r.resident && <Txt w={700} style={{ fontSize: 12, lineHeight: 17, color: C.ink2 }}>{[r.resident.name, r.resident.unit].filter(Boolean).join(' · ')}</Txt>}
+                <Meta numberOfLines={2}>{[r.society, r.extra ? t('mgr.v.outside') : null].filter(Boolean).join(' · ')}</Meta>
               </View>
               <Txt w={700} style={{ fontSize: 13, color: C.acc }}>{t('pm.v.answer')}</Txt>
             </Pressable>

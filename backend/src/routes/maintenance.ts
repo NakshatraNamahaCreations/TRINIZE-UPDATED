@@ -12,6 +12,7 @@ import { addExpense, payExpense } from '../lib/finance.js';
 import { byCode, byRole, chartOf } from '../lib/ledger.js';
 import { CATEGORIES, COMMON_ASSETS, createIssue, loadIssue, OTHER_ASSET, parseRef, ref, SLA_HOURS } from '../lib/issues.js';
 import { applyEstimate, maintenanceReport, staffOfSociety, sweep } from '../lib/maintenance.js';
+import { clip } from '../lib/text.js';
 
 const Aid = z.object({ aid: z.uuid() });
 const AidRef = Aid.extend({ ref: z.string() });
@@ -94,7 +95,7 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
     const b = parse(Message, req.body);
     await db.insert(issueMessages).values({ issueId: i.id, thread: 'resident', fromUserId: r.userId, fromRole: 'resident', text: b.text, attachmentUrl: ownFile(b.attachmentUrl) });
     await touch(i.id);
-    await notify(db, await staffOfSociety(db, r.associationId), { kind: 'issues', title: `Message on ${ref(i.number)}`, body: `${r.name}: ${b.text.slice(0, 120)}`, href: '/issues/' + ref(i.number) });
+    await notify(db, await staffOfSociety(db, r.associationId), { kind: 'issues', title: `Message on ${ref(i.number)}`, body: `${r.name}: ${clip(b.text, 120)}`, href: '/issues/' + ref(i.number) });
     return reply.status(201).send(await thread(i.id, 'resident'));
   });
 
@@ -188,7 +189,7 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
     const b = parse(Message, req.body);
     await db.insert(issueMessages).values({ issueId: i.id, thread: 'resident', fromUserId: s.userId, fromRole: 'staff', text: b.text, attachmentUrl: ownFile(b.attachmentUrl) });
     await touch(i.id);
-    if (i.reporterId) await notify(db, [i.reporterId], { kind: 'issues', title: `Message on ${ref(i.number)}`, body: b.text.slice(0, 120), href: '/issues/' + ref(i.number) });
+    if (i.reporterId) await notify(db, [i.reporterId], { kind: 'issues', title: `Message on ${ref(i.number)}`, body: clip(b.text, 120), href: '/issues/' + ref(i.number) });
     return reply.status(201).send(await thread(i.id, 'resident'));
   });
 

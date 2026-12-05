@@ -2,6 +2,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { LoadFailed, Loading } from '@/components/SyncNotice';
 import { FadeIn, Header, Icon, Meta, Screen, Sect, Txt } from '@/components/ui';
 import { useT } from '@/i18n';
 import { useAlbums, type GalleryAlbum } from '@/lib/gallery';
@@ -16,9 +17,12 @@ const day = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-IN',
 
 function Photo({ album, i, size, onPress, label }: { album: GalleryAlbum; i: number; size: number; onPress: () => void; label: string }) {
   const p = album.photos[i], a = ANGLES[i % ANGLES.length];
+  // a photo that won't load says so, instead of an empty grey square
+  const [broken, setBroken] = useState(false);
   return (
     <Pressable onPress={onPress} accessibilityRole="imagebutton" accessibilityLabel={label} style={({ pressed }) => [{ width: size, height: size }, pressed && { opacity: 0.8 }]}>
-      {p.uri ? <Image source={{ uri: p.uri }} style={s.photo} resizeMode="cover" />
+      {p.uri && broken ? <View style={[s.photo, s.center]}><Icon name="image-outline" size={size * 0.28} color={C.ink3} /></View>
+        : p.uri ? <Image source={{ uri: p.uri }} style={s.photo} resizeMode="cover" onError={() => setBroken(true)} />
         : album.art && (
           <LinearGradient colors={album.art.g} start={a} end={{ x: 1 - a.x, y: 1 - a.y }} style={[s.photo, s.center]}>
             <Icon name={album.art.ic} size={size * 0.32} color={album.art.fg} style={{ opacity: 0.35 + (i % 3) * 0.2 }} />
@@ -32,7 +36,7 @@ export default function Gallery() {
   const { album: focus } = useLocalSearchParams<{ album?: string }>();
   const { t } = useT();
   const { width, height } = useWindowDimensions();
-  const { albums, ready } = useAlbums();
+  const { albums, ready, failed, reload } = useAlbums();
   const refreshControl = usePullRefresh();
   const scroll = useRef<ScrollViewInstance>(null);
   const [ys, setYs] = useState<Record<string, number>>({});
@@ -55,7 +59,9 @@ export default function Gallery() {
   return (
     <Screen scroll={false} header={<Header title={t('home.moments')} back="/" bell />}>
       <ScrollView ref={scroll} contentContainerStyle={{ paddingBottom: 18, flexGrow: 1 }} refreshControl={refreshControl}>
-        {albums.length === 0 ? (ready && (
+        {!ready && <Loading what={t('home.moments')} />}
+        {ready && failed && <LoadFailed what={t('home.moments')} onRetry={reload} />}
+        {albums.length === 0 ? (ready && !failed && (
           <View style={s.empty}>
             <View style={s.emptyIc}><Icon name="images-outline" size={30} color={C.acc} /></View>
             <Txt w={800} style={{ fontSize: 15, marginTop: 14, textAlign: 'center' }}>{t('gallery.empty.t')}</Txt>

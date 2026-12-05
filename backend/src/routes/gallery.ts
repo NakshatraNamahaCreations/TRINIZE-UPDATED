@@ -153,6 +153,19 @@ export const galleryRoutes = ({ config, db }: Deps): FastifyPluginAsync => async
   app.get('/gallery', async req => {
     const r = await residentOf(db, await userIdFrom(req, config.JWT_SECRET));
     const albums = await db.select().from(galleryAlbums).where(and(eq(galleryAlbums.associationId, r.associationId), eq(galleryAlbums.published, true))).orderBy(desc(galleryAlbums.eventDate), desc(galleryAlbums.createdAt)).limit(60);
-    return (await withPhotos(albums)).filter(a => a.count > 0).map(({ published: _p, createdBy: _b, createdAt: _c, coverPhotoId: _i, ...a }) => a);
+    // a photo whose file is no longer on this server (lost in a redeploy, removed by hand) is a blank grey box in the app:
+    // residents get only photos that will load, and the count says how many there really are (test report B02)
+    const listed = await withPhotos(albums);
+    const paths = [...new Set(listed.flatMap(a => a.photos.map(p => p.path)))];
+    const ok = new Set((await Promise.all(paths.map(p => access(join(resolve(config.UPLOAD_DIR), basename(p))).then(() => p, () => null)))).filter(Boolean));
+    const out = [];
+    for (const a of listed) {
+      const photos = a.photos.filter(p => ok.has(p.path));
+      if (!photos.length) continue;
+      const cover = photos.find(p => p.id === a.coverPhotoId) ?? photos[0]!;
+      const { published: _p, createdBy: _b, createdAt: _c, coverPhotoId: _i, ...rest } = a;
+      out.push({ ...rest, photos, count: photos.length, cover: cover.path });
+    }
+    return out;
   });
 };

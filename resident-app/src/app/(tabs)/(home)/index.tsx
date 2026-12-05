@@ -49,7 +49,7 @@ function useReduceMotion() {
 /**
  * A Community-moments cover that scrolls through the album's photos: they sit side by side in a strip that slides
  * left one photo every few seconds. After the last photo the strip shows a copy of the first and quietly jumps back
- * to the real first one, so the loop never runs backwards. Every photo stays mounted — nothing is swapped, so nothing
+ * to the real first one, so it never runs backwards, and there it stops. Every photo stays mounted — nothing is swapped, so nothing
  * flickers. Each card starts at its own moment (`delay`) so the row doesn't move all at once. Still while Home isn't
  * showing or when the phone asks for reduced motion.
  */
@@ -65,8 +65,10 @@ function MomentCover({ uris, active, delay }: { uris: string[]; active: boolean;
       run.i += 1;
       Animated.timing(x, { toValue: -run.i * w, duration: 650, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }).start(({ finished }) => {
         if (!finished || !run.on) return;
-        // the copy of the first photo is showing: move to the real first one — they look the same, so no jump is seen
-        if (run.i === uris.length) { run.i = 0; x.setValue(0); }
+        // the copy of the first photo is showing: move to the real first one — they look the same, so no jump is seen.
+        // One pass through the album, then the cover rests on its first photo: a cover that slides for ever keeps Home
+        // from ever going idle (test report B28)
+        if (run.i === uris.length) { x.setValue(0); return; }
         run.timer = setTimeout(step, 3000);
       });
     };
@@ -74,10 +76,13 @@ function MomentCover({ uris, active, delay }: { uris: string[]; active: boolean;
     return () => { run.on = false; clearTimeout(run.timer); x.stopAnimation(); x.setValue(0); };
   }, [play, uris.length, w, delay, x]);
   const strip = uris.length > 1 ? [...uris, uris[0]!] : uris;
+  // a cover photo that won't load shows a picture mark, not a blank grey box (test report B02)
+  const [broken, setBroken] = useState(false);
+  if (broken) return <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}><Icon name="images-outline" size={30} color={C.ink3} /></View>;
   return (
     <View style={StyleSheet.absoluteFill} onLayout={e => setW(e.nativeEvent.layout.width)}>
       <Animated.View style={{ flexDirection: 'row', width: (w || 148) * strip.length, height: '100%', transform: [{ translateX: x }] }}>
-        {strip.map((u, k) => <Image key={k} source={{ uri: u }} style={{ width: w || 148, height: '100%' }} resizeMode="cover" />)}
+        {strip.map((u, k) => <Image key={k} source={{ uri: u }} style={{ width: w || 148, height: '100%' }} resizeMode="cover" onError={k === 0 ? () => setBroken(true) : undefined} />)}
       </Animated.View>
     </View>
   );
@@ -88,7 +93,9 @@ function Sprout() {
   const [sway] = useState(() => new Animated.Value(0));
   useEffect(() => {
     const step = (to: number) => Animated.timing(sway, { toValue: to, duration: 1600, easing: Easing.inOut(Easing.sin), useNativeDriver: true });
-    const loop = Animated.loop(Animated.sequence([step(1), step(-1)]));
+    // plays a few times, then rests: a screen that animates for ever never goes idle — it drains the battery, and Android's
+    // test tools can't read it (test report B28)
+    const loop = Animated.sequence([Animated.loop(Animated.sequence([step(1), step(-1)]), { iterations: 3 }), Animated.timing(sway, { toValue: 0, duration: 800, easing: Easing.out(Easing.sin), useNativeDriver: true })]);
     loop.start();
     return () => loop.stop();
   }, [sway]);

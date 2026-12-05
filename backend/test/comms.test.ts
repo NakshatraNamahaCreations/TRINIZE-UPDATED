@@ -74,11 +74,13 @@ describe('communication hub', () => {
     expect((await A('GET', '/comms/messages?status=Failed')).body.map((m: { id: string }) => m.id)).toEqual([sent.id]);
   });
 
-  it('promotional messages skip residents who switched them off; emergencies reach everyone', async () => {
+  it('promotional messages reach only residents who switched them on; emergencies reach everyone (test report B19)', async () => {
+    expect((await R('GET', '/v1/settings')).body.notif.promos).toBe(false); // off until the resident turns them on
     await R('PUT', '/v1/settings', { notif: { promos: false } });
+    await R('PUT', '/v1/settings', { notif: { promos: true } }, rohit);
     const offer = (await A('POST', '/comms/messages', { ...base, type: 'Offer', title: 'Festive discount at the clubhouse cafe', channels: ['portal'] })).body;
     expect(offer.promotional).toBe(true);
-    expect(offer.stats).toMatchObject({ recipients: 6, onBoard: 5, skipped: 1 });
+    expect(offer.stats).toMatchObject({ recipients: 6, onBoard: 1, skipped: 5 });
     expect((await R('GET', '/v1/announcements')).body.some((x: { title: string }) => x.title.startsWith('Festive'))).toBe(false);
     expect((await R('GET', '/v1/announcements', undefined, rohit)).body.some((x: { title: string }) => x.title.startsWith('Festive'))).toBe(true);
     const urgent = (await A('POST', '/comms/messages', { ...base, type: 'Emergency', title: 'Gas leak in Tower 2 basement', channels: ['portal', 'push'], promotional: true })).body;

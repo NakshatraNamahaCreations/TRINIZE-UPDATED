@@ -6,7 +6,7 @@ import { aiSettings, answerFeedback, AUTO_HOLD, toneUses, announcements, bills, 
 import { answerKey, shareable, storeAnswer, storedAnswer } from '../lib/answers.js';
 import { audit } from '../lib/audit.js';
 import { factDocs, FACTS, FACTS_TITLE, factValue, type FactKey } from '../lib/facts.js';
-import { extractAnswer, isEmergency, relevant, ruleRewrite, understand } from '../lib/assistant.js';
+import { extractAnswer, isEmergency, liftTrap, relevant, ruleRewrite, understand } from '../lib/assistant.js';
 import { residentOf, staffOf, userIdFrom, type Resident } from '../lib/auth.js';
 import { thresholdOf } from '../lib/community.js';
 import { billStatus, dueOf, rupees, unitBalances } from '../lib/finance.js';
@@ -30,6 +30,8 @@ type Reply = {
   text: string; source: string | null; chips?: string[]; calls?: [string, string][]; link?: { label: string; href: string }; offer?: 'ask_office';
   /** an emergency: the app shows its SOS button first, above the numbers */
   sos?: boolean;
+  /** the kind of alert the SOS button raises, when the words say which: "Lift" for someone stuck in a lift */
+  sosKind?: 'Lift';
   /** the message was not answered because it read as rude; the app hands it back to be rephrased */
   flagged?: { level: 'warn' | 'block'; words: string[] };
 };
@@ -162,6 +164,8 @@ export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginA
       const calls = numbers.map(n => [n.name, n.phone.replace(/\s/g, '')] as [string, string]);
       // 112 reaches police, fire and ambulance anywhere in India
       if (!calls.some(([, p]) => p === '112')) calls.push(['National emergency · 112', '112']);
+      // someone stuck in a lift gets the lift answer and the app's own "Stuck in lift" alert, not the fire drill (test report B08)
+      if (liftTrap(understood)) return done({ text: 'Raise a “Stuck in lift” alert now — security see it at the gate at once and come to the lift. Tell whoever is inside to press the lift’s alarm button, stay calm and not force the doors. Then call security below; if anyone inside is unwell, call 108 as well.\n\nI have not contacted anyone myself. Once everyone is out, I can log the fault for the committee.', source: 'Emergency contacts · Directory', chips: ['Open the Directory'], sos: true, sosKind: 'Lift', calls });
       return done({
         text: 'Press SOS to alert the security team right now — they see it at the gate at once. If someone is hurt, in danger or stuck in a lift, also call a number below.\n\nI have not contacted any emergency service myself. Once everyone is safe, I can log an issue for the committee.',
         // never "Report an issue" here: an emergency is SOS and a phone call, not a ticket (QA A-06)

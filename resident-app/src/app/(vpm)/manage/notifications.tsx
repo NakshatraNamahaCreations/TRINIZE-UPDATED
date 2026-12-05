@@ -1,19 +1,22 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUI } from '@/components/Overlay';
 import { ago, kit, PageTop } from '@/components/vpm/Kit';
 import { EmptyState, FadeIn, Icon, Meta, Txt, type IconName } from '@/components/ui';
 import { useT } from '@/i18n';
 import { ApiError } from '@/lib/api';
 import { useFocusEffect } from '@/lib/refresh';
-import { alerts, readAlert, readAllAlerts, ticket, vpmMe, type Alert } from '@/lib/vpm';
+import { alerts, groupAlerts, readAlert, readAllAlerts, ticket, vpmMe, type Alert, type GroupedAlert } from '@/lib/vpm';
 import { C } from '@/theme';
 
 const ICON: Record<string, IconName> = { issues: 'construct-outline', messages: 'chatbubble-ellipses-outline', gate: 'shield-checkmark-outline', events: 'calendar-outline', dues: 'wallet-outline' };
 
 /** The manager's alerts: new requests, residents' messages, late requests, visit requests — each opening where it points. */
 export default function VpmNotifications() {
+  // content ends above the phone's navigation bar (test report B10)
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { t } = useT();
   const { toast } = useUI();
@@ -25,7 +28,9 @@ export default function VpmNotifications() {
     try { setList(await alerts()); } catch (e) { toast(e instanceof ApiError ? e.message : t('live.failed'), 'alert-circle'); } finally { setLoading(false); }
   }, [toast, t]);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
-  const unread = (list ?? []).filter(a => !a.read).length;
+  // the same "Chase <vendor>: ISS-…" reminder, day after day, is one row with a count — the newest of them (test report B17)
+  const rows = groupAlerts(list ?? []);
+  const unread = rows.filter(a => !a.read).length;
   const readAll = async () => {
     const before = list;
     setList(l => l?.map(x => ({ ...x, read: true })) ?? l);
@@ -33,8 +38,11 @@ export default function VpmNotifications() {
   };
 
   /** where an alert points, in the manager's app: a request (found in whichever society has it), the visits, the messages */
-  const go = async (a: Alert) => {
-    if (!a.read) { setList(l => l?.map(x => (x.id === a.id ? { ...x, read: true } : x)) ?? l); readAlert(a.id).catch(() => {}); }
+  const go = async (a: GroupedAlert) => {
+    if (!a.read) {
+      setList(l => l?.map(x => (a.ids.includes(x.id) ? { ...x, read: true } : x)) ?? l);
+      for (const id of a.unreadIds) readAlert(id).catch(() => {});
+    }
     const href = a.href ?? '';
     const ref = (href + ' ' + a.title + ' ' + a.body).match(/ISS-\d+/i)?.[0]?.toUpperCase();
     if (ref && (href.startsWith('/issues') || href.startsWith('/manage') || href.startsWith('/owner'))) {
@@ -57,7 +65,7 @@ export default function VpmNotifications() {
       <PageTop title={t('header.notifications')} onBack={() => (router.canGoBack() ? router.back() : router.navigate('/manage'))}>
         <Txt w={800} style={{ flex: 1, fontSize: 22 }} accessibilityRole="header">{t('header.notifications')}</Txt>
       </PageTop>
-      <ScrollView refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={C.acc} />}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 24 + insets.bottom }} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={C.acc} />}>
         {unread > 0 && (
           <View style={s.bar}>
             <Meta style={{ flex: 1 }}>{t('pmx.n.unreadN', { n: unread })}</Meta>
@@ -65,7 +73,7 @@ export default function VpmNotifications() {
           </View>
         )}
         {list !== null && !list.length && <EmptyState icon="notifications-outline" title={t('mgr.p.alerts.none')} />}
-        {(list ?? []).map((a, i) => (
+        {rows.map((a, i) => (
           <FadeIn key={a.id} delay={Math.min(i, 8) * 30}>
             <Pressable onPress={() => void go(a)} accessibilityRole="button" accessibilityLabel={`${a.read ? '' : t('pm.n.unread') + '. '}${a.title}. ${ago(a.createdAt, t)}`}
               style={({ pressed }) => [s.row, !a.read && s.rowNew, pressed && { opacity: 0.85 }]}>
@@ -73,7 +81,7 @@ export default function VpmNotifications() {
               <View style={{ flex: 1 }}>
                 <Txt w={a.read ? 600 : 800} style={{ fontSize: 14.5, lineHeight: 20 }} numberOfLines={opened === a.id ? undefined : 2}>{a.title}</Txt>
                 {!!a.body && <Meta style={{ fontSize: 13, marginTop: 2 }} numberOfLines={opened === a.id ? undefined : 2}>{a.body}</Meta>}
-                <Meta style={{ fontSize: 12, marginTop: 4 }}>{ago(a.createdAt, t)}</Meta>
+                <Meta style={{ fontSize: 12, marginTop: 4 }}>{ago(a.createdAt, t)}{a.ids.length > 1 ? ' · ' + t('pmx.n.timesN', { n: a.ids.length }) : ''}</Meta>
               </View>
               {!a.read && <View style={s.dot} />}
             </Pressable>

@@ -152,7 +152,8 @@ export default function NewPass() {
             <Icon name="time-outline" size={16} color={C.acc} style={{ marginTop: 1 }} />
             <View style={{ flex: 1 }}>
               <Txt w={700} style={{ fontSize: 12.5, color: C.ink }}>{t('gate.new.validFor', { when })}</Txt>
-              <Txt style={{ fontSize: 12, color: C.ink2, marginTop: 2 }}>{t('gate.new.early')}</Txt>
+              {/* "30 minutes before" only means something when a time is set; for "Any time" it contradicted itself (test report B26) */}
+              <Txt style={{ fontSize: 12, color: C.ink2, marginTop: 2 }}>{t(timed ? 'gate.new.early' : 'gate.new.allDay')}</Txt>
             </View>
           </View>
 

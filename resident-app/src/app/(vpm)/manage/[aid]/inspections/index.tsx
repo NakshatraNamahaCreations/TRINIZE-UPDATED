@@ -53,7 +53,7 @@ export default function Inspections() {
         <Pressable hitSlop={12} accessibilityLabel={t('common.back')} onPress={() => (router.canGoBack() ? router.back() : router.navigate('/manage'))}><Icon name="chevron-back" size={24} color={C.ink2} /></Pressable>
         <Txt w={800} style={{ fontSize: 16, flex: 1 }}>{t('ins.title')}</Txt>
       </View>
-      <ScrollView contentContainerStyle={{ paddingBottom: 30 }} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={C.acc} />}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 30 + insets.bottom }} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={C.acc} />}>
         {!starting ? (
           <View style={{ paddingHorizontal: 14, paddingTop: 12 }}><Btn full icon="add-circle-outline" label={t('ins.start')} onPress={() => setStarting(true)} /></View>
         ) : opt && (

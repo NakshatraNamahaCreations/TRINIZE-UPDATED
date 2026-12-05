@@ -54,14 +54,14 @@ function useActions(update: (fn: (d: Draft<State>) => void) => void, ref: { curr
       if (LIVE) {
         // an internal note is saved as a staff note; a public one travels with the status change
         const work = (internal && note ? internalNoteLive(id, note) : Promise.resolve())
-          .then(() => moveIssueLive(id, to, internal ? undefined : note, to === 'Assigned' ? vendor || 'FixIt Electricals' : undefined));
+          .then(() => moveIssueLive(id, to, internal ? undefined : note, to === 'Assigned' ? vendor || undefined : undefined));
         send(work, () => toast(id + ' → ' + to, 'Resident notified in the app · audit entry written'));
         return;
       }
       update(d => {
         const i = d.issues.find(x => x.id === id)!;
         if (internal && note) i.internal.push({ w: 'Just now', n: note });
-        if (to === 'Assigned') i.vendor = vendor || 'FixIt Electricals';
+        if (to === 'Assigned') i.vendor = vendor || '—';
         i.status = to;
         i.tl.push({ s: to, w: 'Just now', n: internal ? (to === 'Assigned' ? i.vendor + ' assigned' : '') : note || (to === 'Assigned' ? i.vendor + ' assigned' : '') });
         if (to === 'Resolved') {

@@ -1,11 +1,11 @@
 import { and, eq, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { DB } from '../db/client.js';
-import { associations, issues, staffRoles, unitMembers, vendors, type StaffRole } from '../db/schema.js';
+import { associations, issues, notifications, staffRoles, unitMembers, vendors, type StaffRole } from '../db/schema.js';
 import { audit } from './audit.js';
 import { notify } from './community.js';
 import { ref } from './issues.js';
 
-type Writer = Pick<DB, 'insert' | 'select' | 'selectDistinct' | 'update'>;
+type Writer = Pick<DB, 'insert' | 'select' | 'selectDistinct' | 'update' | 'delete'>;
 
 /** the staff of a society who should hear about something — admins by default, committee for approvals */
 export async function staffOfSociety(db: Pick<DB, 'select'>, associationId: string, roles: StaffRole[] = ['admin']) {
@@ -56,12 +56,18 @@ export async function sweep(db: Writer, now = new Date()) {
   const open = notInArray(issues.status, ['Resolved', 'Closed', 'On Hold']);
   let reminded = 0, escalated = 0;
 
-  const quiet = await db.select({ id: issues.id, number: issues.number, title: issues.title, vendor: vendors.name, associationId: issues.associationId })
+  const quiet = await db.select({ id: issues.id, number: issues.number, title: issues.title, vendor: vendors.name, associationId: issues.associationId, lastActivityAt: issues.lastActivityAt })
     .from(issues).innerJoin(vendors, eq(vendors.id, issues.vendorId))
     .where(and(open, inArray(issues.status, ['Assigned', 'In Progress']), lt(issues.lastActivityAt, new Date(now.getTime() - 24 * HOUR)),
       or(isNull(issues.lastReminderAt), lt(issues.lastReminderAt, new Date(now.getTime() - 24 * HOUR)))));
   for (const i of quiet) {
-    await notify(db, await staffOfSociety(db, i.associationId), { kind: 'issues', title: `Chase ${i.vendor}: ${ref(i.number)}`, body: `No update for 24 hours · ${i.title}`, href: '/issues/' + ref(i.number) });
+    const staff = await staffOfSociety(db, i.associationId), href = '/issues/' + ref(i.number), title = `Chase ${i.vendor}: ${ref(i.number)}`;
+    // one reminder per request, kept current: today's replaces yesterday's if that was never read, so a vendor who stays
+    // silent for a week is one line saying "7 days", not seven unread lines (test report B17). Matched on the exact
+    // title: ISS numbers repeat in every society, and one manager may hear about ISS-1050 from two of them.
+    if (staff.length) await db.delete(notifications).where(and(inArray(notifications.userId, staff), eq(notifications.href, href), eq(notifications.title, title), isNull(notifications.readAt)));
+    const days = Math.max(1, Math.floor((now.getTime() - (i.lastActivityAt?.getTime() ?? now.getTime() - 24 * HOUR)) / (24 * HOUR)));
+    await notify(db, staff, { kind: 'issues', title, body: `No update for ${days === 1 ? '24 hours' : days + ' days'} · ${i.title}`, href });
     await db.update(issues).set({ lastReminderAt: now }).where(eq(issues.id, i.id));
     await audit(db, i.associationId, null, 'System (follow-up)', `reminder to chase ${i.vendor} on ${ref(i.number)} — no update for 24 hours`);
     reminded++;

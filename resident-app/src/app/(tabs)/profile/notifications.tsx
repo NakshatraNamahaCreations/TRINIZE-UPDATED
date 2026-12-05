@@ -14,7 +14,7 @@ export default function NotificationSettings() {
   const { toast } = useUI();
   const { state, actions } = useStore();
   const n = state.settings.notif;
-  const [perm, setPerm] = useState<PermState>('granted');
+  const [perm, setPerm] = useState<PermState | null>(null);
 
   // re-check on focus: the resident may come back from the phone's settings screen
   useFocusEffect(useCallback(() => { permissionState().then(setPerm); }, []));
@@ -32,7 +32,7 @@ export default function NotificationSettings() {
 
   return (
     <Screen header={<Header title={t('profile.notif')} back="/profile" />}>
-      {perm !== 'granted' && (
+      {perm !== null && perm !== 'granted' && (
         <Card style={s.banner}>
           <IconTile name="notifications-off-outline" size={40} radius={12} bg="#fff" fg={C.warn} />
           <View style={{ flex: 1 }}>
@@ -43,6 +43,9 @@ export default function NotificationSettings() {
         </Card>
       )}
 
+      {/* the switches choose what the society sends; while the phone blocks notifications none of it arrives (test report B05) */}
+      {perm !== 'granted' && perm !== 'unavailable' && <Meta style={{ paddingHorizontal: 16, paddingTop: 8 }}>{t('ns.blockedNote')}</Meta>}
+      <View style={perm !== 'granted' && perm !== 'unavailable' ? { opacity: 0.55 } : undefined}>
       <Sect title={t('ns.community')} />
       <Card style={{ paddingVertical: 4 }}>
         <ToggleRow icon="megaphone-outline" title={t('ns.announcements.t')} sub={t('ns.announcements.s')} value={n.announcements} onChange={() => actions.toggleNotif('announcements')} note={t('ns.locked')} />
@@ -50,7 +53,7 @@ export default function NotificationSettings() {
         <ToggleRow icon="bar-chart-outline" title={t('ns.polls.t')} sub={t('ns.polls.s')} value={n.polls} onChange={() => actions.toggleNotif('polls')} />
         <ToggleRow icon="chatbubbles-outline" title={t('ns.discussions.t')} sub={t('ns.discussions.s')} value={n.discussions} onChange={() => actions.toggleNotif('discussions')} />
         <ToggleRow icon="heart-outline" title={t('ns.gratitude.t')} sub={t('ns.gratitude.s')} value={n.gratitude} onChange={() => actions.toggleNotif('gratitude')} />
-        <ToggleRow icon="pricetag-outline" title={t('ns.promos.t')} sub={t('ns.promos.s')} value={n.promos ?? true} onChange={() => actions.toggleNotif('promos')} last />
+        <ToggleRow icon="pricetag-outline" title={t('ns.promos.t')} sub={t('ns.promos.s')} value={n.promos ?? false} onChange={() => actions.toggleNotif('promos')} last />
       </Card>
 
       <Sect title={t('ns.mine')} />
@@ -62,6 +65,7 @@ export default function NotificationSettings() {
       <Card delay={120} style={{ paddingVertical: 4 }}>
         <ToggleRow icon="moon-outline" title={t('ns.quiet.t')} sub={t('ns.quiet.s')} value={n.quiet} onChange={() => actions.toggleNotif('quiet')} last />
       </Card>
+      </View>
 
       <Btn full variant="ghost" icon="notifications-outline" label={t('ns.test')} onPress={test} />
       <View style={s.note}>

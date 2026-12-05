@@ -112,7 +112,7 @@ export default function NewArrival() {
         <Pressable hitSlop={12} accessibilityLabel={t('common.back')} onPress={leave}><Icon name="chevron-back" size={24} color={C.ink2} /></Pressable>
         <Txt w={800} style={{ fontSize: 16, flex: 1 }}>{t('guard.new')}</Txt>
       </View>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 14, paddingBottom: 40 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 14, paddingBottom: 40 + insets.bottom }}>
         <Chips items={VISITOR_TYPES.map(k => [k, tx('vtype', k)] as const)} value={type} onChange={k => { setTyped(true); setType(k); }} />
 
         <Label>{t('guard.f.phone')}</Label>

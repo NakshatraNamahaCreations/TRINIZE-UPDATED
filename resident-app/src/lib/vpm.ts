@@ -230,5 +230,20 @@ export const myRatings = () => api<MyRatings>('GET', '/v1/vpm/ratings');
 /* ---------- the manager's own alerts ---------- */
 export type Alert = { id: string; kind: string; title: string; body: string; href: string | null; read: boolean; createdAt: string };
 export const alerts = () => api<Alert[]>('GET', '/v1/notifications');
+export type GroupedAlert = Alert & { ids: string[]; unreadIds: string[] };
+/** repeated follow-up reminders for one request fold into its newest; everything else stays as it is */
+export function groupAlerts(list: Alert[]): GroupedAlert[] {
+  const out: GroupedAlert[] = [], seen = new Map<string, GroupedAlert>();
+  for (const a of list) {
+    const key = a.title.startsWith('Chase ') ? a.title + '|' + (a.href ?? '') : null;
+    const had = key ? seen.get(key) : undefined;
+    if (had) { had.ids.push(a.id); if (!a.read) { had.unreadIds.push(a.id); had.read = false; } continue; }
+    const g: GroupedAlert = { ...a, ids: [a.id], unreadIds: a.read ? [] : [a.id] };
+    if (key) seen.set(key, g);
+    out.push(g);
+  }
+  return out;
+}
+
 export const readAlert = (id: string) => api('POST', `/v1/notifications/${id}/read`);
 export const readAllAlerts = () => api('POST', '/v1/notifications/read-all');

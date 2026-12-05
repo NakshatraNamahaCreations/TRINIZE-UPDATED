@@ -2,6 +2,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Chips, Label } from '@/components/Chips';
 import { useUI } from '@/components/Overlay';
 import { TimePicker } from '@/components/TimePicker';
@@ -32,6 +33,8 @@ const onSiteFor = (iso: string) => between(iso, new Date().toISOString());
  *   after it    — what was done, and the report residents saw
  */
 export default function VpmVisit() {
+  // content ends above the phone's navigation bar (test report B10)
+  const insets = useSafeAreaInsets();
   const { aid, date, name: given } = useLocalSearchParams<{ aid: string; date: string; name?: string }>();
   const router = useRouter();
   const { t, tx } = useT();
@@ -152,7 +155,7 @@ export default function VpmVisit() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <PageTop title={name || t('mgr.v.title')} right={`${t(('vpm.dy.' + weekdayOf(date)) as Key)} ${Number(date.slice(8))}`} onBack={back} />
-      <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={C.acc} />}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 24 + insets.bottom }} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={C.acc} />}>
         {!day && !loading && <Panel><Txt w={700}>{t('pm.v.noVisit')}</Txt><Meta style={{ marginTop: 4 }}>{t('pm.v.noVisitB')}</Meta></Panel>}
 
         {day && live && (

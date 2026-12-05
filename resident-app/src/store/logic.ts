@@ -316,6 +316,12 @@ export function aiReply(d: Draft<State>, text: string) {
   const liftTrap = t.split(/[.?!\n]/).some(x => LIFT.test(x) && STUCK.test(x));
   if (/\b(fire|smoke|gas leak|accident|injured|injury|bleeding|unconscious|emergency|ambulance|intruder|burglar|theft|robbery|trapped)\b/.test(t)
     || /\b(call|dial|ring|phone)\s+(1(01|08|12))\b/.test(t) || liftTrap) {
+    // someone stuck in a lift: the lift answer and the "Stuck in lift" alert, not the fire drill (test report B08)
+    if (liftTrap) {
+      d.chat.log.push({ who: 'ai', text: 'Raise a “Stuck in lift” alert now — security see it at the gate at once and come to the lift. Tell whoever is inside to press the lift’s alarm button, stay calm and not force the doors. Then call security below; if anyone inside is unwell, call 108 as well.\n\nI have not contacted anyone myself. Once everyone is out, I can log the fault for the committee.', src: 'Community Handbook v3 · §12 Emergency procedure',
+        chips: ['Open the Directory', 'Start over'], calls: EMERGENCY_CALLS, sos: true, sosKind: 'Lift' });
+      return;
+    }
     aiSay(d, 'Press SOS to alert the security team right now — they see it at the gate at once. If someone is hurt, in danger or stuck in a lift, also call a number below.\n\nI have not contacted any emergency service myself. Once everyone is safe, I can log an issue for the committee.',
       'Community Handbook v3 · §12 Emergency procedure', ['Open the Directory', 'Start over'], EMERGENCY_CALLS, true); // never "Report an issue" for an emergency (QA A-06)
     return;

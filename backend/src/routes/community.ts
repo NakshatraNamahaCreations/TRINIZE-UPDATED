@@ -8,6 +8,7 @@ import { residentOf, userIdFrom, type Resident } from '../lib/auth.js';
 import { assertCanPost, holdsBorderline, notify, queueForModeration, thresholdOf } from '../lib/community.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, parse } from '../lib/http.js';
 import { checkSafety } from '../lib/safety.js';
+import { clip } from '../lib/text.js';
 
 const postRef = (n: number) => 'D-' + n;
 function parsePostRef(r: string) {
@@ -139,7 +140,7 @@ export const communityRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =>
       await queueForModeration(db, { associationId: r.associationId, kind: 'Discussion reply', authorId: r.userId, text, category: 'Aggressive', severity: 'Medium', reason: 'Reply tripped the warning list (' + safety.words.join(', ') + '). ' + (held ? 'Review in thread context.' : 'It is already visible — hide it if it should not be.'), context: 'Reply on “' + p.title + '”', targetType: 'reply', targetId: row.id });
     }
     if (!held && p.authorId && p.authorId !== r.userId) {
-      await notify(db, [p.authorId], { kind: 'discussions', title: r.name + ' replied to your post', body: text.slice(0, 120), href: '/discussions/' + postRef(p.number) });
+      await notify(db, [p.authorId], { kind: 'discussions', title: r.name + ' replied to your post', body: clip(text, 120), href: '/discussions/' + postRef(p.number) });
     }
     return reply.status(201).send({ id: row.id, text: row.text, state: row.state, createdAt: row.createdAt, by: r.name, unit: r.unitCode, authorId: r.userId, mine: true });
   });
@@ -249,7 +250,7 @@ export const communityRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =>
     if (held) {
       await queueForModeration(db, { associationId: r.associationId, kind: 'Gratitude note', authorId: r.userId, text: b.text, category: safety.level === 'block' ? 'Abusive' : 'Aggressive', severity: safety.level === 'block' ? 'High' : 'Medium', reason: 'Gratitude text failed the safety check — held before delivery.', context: 'Gratitude to ' + b.toLabel, targetType: 'gratitude', targetId: g.id });
     } else {
-      if (b.toUserId) await notify(db, [b.toUserId], { kind: 'gratitude', title: 'Gratitude received', body: `${r.name} thanked you: “${b.text.slice(0, 100)}”`, href: '/impact?focus=gratitudes' });
+      if (b.toUserId) await notify(db, [b.toUserId], { kind: 'gratitude', title: 'Gratitude received', body: `${r.name} thanked you: “${clip(b.text, 100)}”`, href: '/impact?focus=gratitudes' });
       // the note's text is private to the recipient, so the audit records only that one was sent
       await audit(db, r.associationId, r.userId, 'System', `gratitude sent · ${r.name} → ${b.toLabel} · ${b.category}`);
     }

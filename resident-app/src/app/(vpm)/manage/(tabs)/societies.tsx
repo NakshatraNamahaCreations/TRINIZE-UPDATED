@@ -64,7 +64,7 @@ export default function VpmSocieties() {
                 <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
                   <View style={{ flex: 1 }}>
                     <Txt w={800} style={{ fontSize: 17 }} numberOfLines={1}>{so.name}</Txt>
-                    <Meta style={{ fontSize: 13.5, marginTop: 2 }} numberOfLines={1}>{so.city} · {t('pm.soc.homes', { n: so.homes })}</Meta>
+                    <Meta style={{ fontSize: 13.5, marginTop: 2 }} numberOfLines={2}>{so.city} · {so.homes ? t('pm.soc.homes', { n: so.homes }) : t('pm.soc.noHomes')}</Meta>
                   </View>
                   <Tag icon={h.icon} label={t(h.key)} fg={h.fg} bg={h.bg} />
                 </View>

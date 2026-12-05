@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FadeIn, Icon, Meta, Txt, type IconName } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
 import { useHub } from '@/lib/vpmHub';
-import type { Society, Status } from '@/lib/vpm';
+import { groupAlerts, type Society, type Status } from '@/lib/vpm';
 import { C } from '@/theme';
 
 /* The property manager's app, as one kit: the tab headers, a bottom sheet, avatars, the request card and the
@@ -39,7 +39,7 @@ export function TabTop({ title }: { title: string }) {
   const insets = useSafeAreaInsets();
   const { t } = useT();
   const { me, alerts } = useHub();
-  const unread = alerts.filter(a => !a.read).length;
+  const unread = groupAlerts(alerts).filter(a => !a.read).length; // repeated reminders count once (test report B17)
   return (
     <View style={[s.top, { paddingTop: insets.top + 12 }]}>
       <Txt w={800} style={s.topTitle} numberOfLines={1} accessibilityRole="header">{title}</Txt>
@@ -131,10 +131,11 @@ export function ago(iso: string, t: T) {
   const d = new Date(iso), m = Math.max(0, Math.round((Date.now() - d.getTime()) / 60000));
   if (m < 1) return t('pm.t.now');
   if (m < 60) return t('pm.t.minAgo', { n: m });
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  if (d >= today) return t('pm.t.hAgo', { n: Math.round(m / 60) });
-  if (d.getTime() >= today.getTime() - 86_400_000) return t('pm.t.yesterday', { time: clockOf(d) });
-  const days = Math.round((today.getTime() - d.getTime()) / 86_400_000) + 1;
+  // whole 24-hour days, the same count the resident app shows: calendar days plus one made one request "raised 6 days
+  // ago" for the resident and "7 days" for the manager at the same moment (test report B16)
+  if (m < 1440) return t('pm.t.hAgo', { n: Math.floor(m / 60) });
+  const days = Math.floor(m / 1440);
+  if (days === 1) return t('pm.t.yesterday', { time: clockOf(d) });
   return days <= 6 ? t('pm.t.daysAgo', { n: days }) : `${d.getDate()} ${MON[d.getMonth()]}`;
 }
 /** how long something has been open: '40 min', '15 h', '3 days' */
@@ -161,14 +162,20 @@ export const isLate = (r: Req) => isOpen(r) && r.status !== 'On Hold' && Date.pa
 /** what needs the manager first: an emergency, not picked up yet, or past its response time */
 export const actNow = (r: Req) => isOpen(r) && (r.priority === 'Emergency' || r.status === 'Submitted' || isLate(r));
 
-export function statusWord(r: Req, onVisit: boolean): { key: Key; fg: string } {
-  if (!isOpen(r)) return { key: 'pm.w.fixed', fg: C.good };
-  if (onVisit) return { key: 'pm.w.onVisit', fg: C.acc };
+/**
+ * A request's status in the same words the resident sees (test report B12: one request read "Assigned" to the resident,
+ * "On visit plan" in this list and "With vendor" on its own page). Being on a visit plan is said beside the status,
+ * never in its place.
+ */
+export function statusWord(r: Req, onVisit = false): { key: Key; fg: string; extra?: Key } {
+  const extra: Key | undefined = onVisit && isOpen(r) ? 'pm.w.onVisit' : undefined;
+  const key = ('status.' + r.status) as Key;
   switch (r.status) {
-    case 'Submitted': return { key: 'pm.w.new', fg: C.acc };
-    case 'Assigned': return { key: 'pm.w.withVendor', fg: '#9A6700' };
-    case 'On Hold': return { key: 'pm.w.onHold', fg: C.ink2 };
-    default: return { key: 'pm.w.inProgress', fg: C.warn };
+    case 'Resolved': case 'Closed': return { key, fg: C.good };
+    case 'Submitted': return { key, fg: C.acc, extra };
+    case 'Assigned': return { key, fg: '#9A6700', extra };
+    case 'On Hold': return { key, fg: C.ink2, extra };
+    default: return { key, fg: C.warn, extra };
   }
 }
 /** the line under a request: past its target, due soon, or how long it has been open */
@@ -186,13 +193,13 @@ export function slaLine(r: Req, t: T): { text: string; fg: string; alarm: boolea
 
 /** One request in a list: what kind of job, the title, where, its state, and its time line. */
 export function ReqCard({ category, title, where, word, sla, onPress, index = 0 }: {
-  category: string; title: string; where: string; word?: { key: Key; fg: string }; sla: { text: string; fg: string; alarm: boolean }; onPress: () => void; index?: number;
+  category: string; title: string; where: string; word?: { key: Key; fg: string; extra?: Key }; sla: { text: string; fg: string; alarm: boolean }; onPress: () => void; index?: number;
 }) {
   const { t } = useT();
   const late = sla.fg === C.bad;
   return (
     <FadeIn delay={Math.min(index, 8) * 40}>
-      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${title}. ${where}. ${word ? t(word.key) + '. ' : ''}${sla.text}`}
+      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${title}. ${where}. ${word ? t(word.key) + '. ' + (word.extra ? t(word.extra) + '. ' : '') : ''}${sla.text}`}
         style={({ pressed }) => [s.req, pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] }]}>
         <View style={[s.reqIc, late ? { backgroundColor: C.badBg, borderColor: '#F7CFCB' } : null]}>
           <Icon name={CATEGORY_ICON[category] ?? 'construct-outline'} size={21} color={late ? C.bad : C.acc} />
@@ -200,7 +207,7 @@ export function ReqCard({ category, title, where, word, sla, onPress, index = 0 
         <View style={{ flex: 1 }}>
           <Txt w={800} style={{ fontSize: 15, lineHeight: 20 }} numberOfLines={2}>{title}</Txt>
           <Meta style={{ marginTop: 2, fontSize: 13 }} numberOfLines={1}>{where}</Meta>
-          {!!word && <Txt w={700} style={{ fontSize: 13, color: word.fg, marginTop: 4 }}>{t(word.key)}</Txt>}
+          {!!word && <Txt w={700} style={{ fontSize: 13, color: word.fg, marginTop: 4 }}>{t(word.key)}{word.extra ? <Txt w={700} style={{ fontSize: 13, color: C.acc }}>{' · ' + t(word.extra)}</Txt> : null}</Txt>}
           {!!sla.text && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 }}>
               {sla.alarm && <Icon name="alarm-outline" size={13} color={sla.fg} />}

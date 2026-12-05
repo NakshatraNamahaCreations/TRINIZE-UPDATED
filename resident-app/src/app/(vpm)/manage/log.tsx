@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Chips, Label } from '@/components/Chips';
 import { useUI } from '@/components/Overlay';
 import { Option, PageTop } from '@/components/vpm/Kit';
@@ -21,6 +22,8 @@ const nowHHMM = () => { const d = new Date(); return `${String(d.getHours()).pad
  * resident wrote in a message (then it is theirs, on their flat, and they follow it in their app).
  */
 export default function VpmLog() {
+  // content ends above the phone's navigation bar (test report B10)
+  const insets = useSafeAreaInsets();
   const p = useLocalSearchParams<{ aid?: string; visit?: string; title?: string; details?: string; reporterId?: string; unitId?: string; unit?: string; resident?: string }>();
   const router = useRouter();
   const { t, tx } = useT();
@@ -86,7 +89,7 @@ export default function VpmLog() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <PageTop title={p.visit ? t('pm.v.logNew') : t('pm.r.log')} onBack={() => (router.canGoBack() ? router.back() : router.navigate('/manage/requests'))} />
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 40 + insets.bottom }} keyboardShouldPersistTaps="handled">
         {!!p.resident && (
           <View style={s.from}>
             <Icon name="person-circle-outline" size={18} color={C.acc} />

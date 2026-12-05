@@ -27,7 +27,13 @@ describe('someone stuck in a lift', () => {
     const r = await t.call('POST', '/v1/assistant/chat', { token: resident, body: { text: 'Someone is stuck in the lift in Tower 4' } });
     expect(r.status).toBe(200);
     expect(r.body.sos).toBe(true);
-    expect(r.body.text).toMatch(/^Press SOS/);
+    // a lift: the lift answer, and the SOS button raises a "Stuck in lift" alert (test report B08)
+    expect(r.body).toMatchObject({ sosKind: 'Lift' });
+    expect(r.body.text).toMatch(/^Raise a “Stuck in lift” alert/);
+    expect(r.body.text).not.toMatch(/fire/i);
+    const fire = await t.call('POST', '/v1/assistant/chat', { token: resident, body: { text: 'There is smoke coming from the meter room' } });
+    expect(fire.body.text).toMatch(/^Press SOS/);
+    expect(fire.body.sosKind).toBeUndefined();
     expect(r.body.calls.map((c: [string, string]) => c[1])).toContain('112');
   });
 

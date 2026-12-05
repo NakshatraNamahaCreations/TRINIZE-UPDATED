@@ -16,7 +16,9 @@ export default function MyIssues() {
   const mine = state.issues.filter(i => i.mine);
 
   return (
-    <Screen header={<Header title={t('issues.title')} back="/" bell />}>
+    // a tab's first screen has no back arrow, like Profile and the Assistant; the phone's back button still goes Home
+    // (tabs/_layout.tsx) (test report B25)
+    <Screen header={<Header title={t('issues.title')} bell />}>
       <SyncNotice part="issues" />
       {!mine.length && loaded && (
         <EmptyState icon="ticket-outline" title={t('issues.empty.t')} body={t('issues.empty.b')}

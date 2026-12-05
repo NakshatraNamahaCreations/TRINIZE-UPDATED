@@ -3,7 +3,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
 import {
-  issues, messages, siteItems, sitePlans, siteVisits, staffNotes, staffRoles, unitMembers, units, users, vendors,
+  associations, issues, messages, siteItems, sitePlans, siteVisits, staffNotes, staffRoles, unitMembers, units, users, vendors,
   type SiteItemStatus, type SiteVisitStatus, type StaffRole,
 } from '../db/schema.js';
 import { audit } from '../lib/audit.js';
@@ -13,6 +13,7 @@ import { notify } from '../lib/community.js';
 import { isOnline } from '../lib/presence.js';
 import { primaryVpms } from '../lib/vpm.js';
 import { badRequest, conflict, notFound, parse } from '../lib/http.js';
+import { clip } from '../lib/text.js';
 
 const Aid = z.object({ aid: z.uuid() });
 const AidId = Aid.extend({ id: z.uuid() });
@@ -186,7 +187,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
     }).returning();
     await notify(db, await officeIds(aid), {
       kind: 'issues', title: `${me.name} (${me.unitCode}) ${b.extra ? 'asked for a visit outside the schedule' : 'added a request for the on-site visit'}`,
-      body: (issue ? `${b.issueRef!.toUpperCase()} · ${issue.title}` : b.note).slice(0, 140), href: '/visits',
+      body: clip(issue ? `${b.issueRef!.toUpperCase()} · ${issue.title}` : b.note, 140), href: '/visits',
     });
     const [out] = await detail([made!]);
     return reply.status(201).send(out);
@@ -226,6 +227,18 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
     const { aid, s } = await staff(req, WRITERS);
     const b = parse(z.object({ weekday: z.number().int().min(0).max(6), start: Time, end: Time }), req.body);
     if (b.start >= b.end) throw badRequest('bad_hours', 'The visit has to end after it starts.');
+    // one manager, one place at a time: a slot that overlaps the same manager's regular visit to another society is
+    // refused, so residents are never promised a morning the manager has already given away (test report B11)
+    const who = (await primaryVpms(db, [aid])).get(aid);
+    if (who) {
+      const theirs = (await db.select({ aid: staffRoles.associationId }).from(staffRoles).where(and(eq(staffRoles.userId, who), eq(staffRoles.role, 'vpm'))))
+        .map(r => r.aid).filter((x): x is string => !!x && x !== aid);
+      const visitedByThem = [...(await primaryVpms(db, theirs)).entries()].filter(([, u]) => u === who).map(([a]) => a);
+      const [hit] = visitedByThem.length ? await db.select({ name: associations.name, start: sitePlans.start, end: sitePlans.end }).from(sitePlans)
+        .innerJoin(associations, eq(associations.id, sitePlans.associationId))
+        .where(and(inArray(sitePlans.associationId, visitedByThem), eq(sitePlans.weekday, b.weekday), lt(sitePlans.start, b.end), sql`${sitePlans.end} > ${b.start}`)) : [];
+      if (hit) throw conflict('visit_clash', `The property manager already visits ${hit.name} on ${['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'][b.weekday]} ${hit.start}–${hit.end}. Pick another day or time.`);
+    }
     await db.insert(sitePlans).values({ associationId: aid, ...b }).onConflictDoUpdate({ target: sitePlans.associationId, set: { ...b, updatedAt: new Date() } });
     await audit(db, aid, s.userId, s.name, `Set the on-site visit to ${['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'][b.weekday]} ${b.start}–${b.end}`);
     return b;
@@ -263,7 +276,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
   const publishReport = async (aid: string, s: Awaited<ReturnType<typeof staffOf>>, v: Visit, report: string) => {
     const [u] = await db.update(siteVisits).set({ report, reportPublishedAt: new Date() }).where(eq(siteVisits.id, v.id)).returning();
     const asked = await db.selectDistinct({ id: siteItems.requestedBy }).from(siteItems).where(eq(siteItems.visitId, v.id));
-    await notify(db, asked.map(x => x.id).filter((x): x is string => !!x), { kind: 'issues', title: `The property manager’s visit report for ${v.date}`, body: report.slice(0, 140), href: '/visits' });
+    await notify(db, asked.map(x => x.id).filter((x): x is string => !!x), { kind: 'issues', title: `The property manager’s visit report for ${v.date}`, body: clip(report, 140), href: '/visits' });
     try {
       const [{ next }] = (await db.select({ next: sql<number>`coalesce(max(${messages.number}), 100) + 1` }).from(messages).where(eq(messages.associationId, aid))) as [{ next: number }];
       const [m] = await db.insert(messages).values({
@@ -297,7 +310,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
     if (publish) {
       const u = await publishReport(aid, s, out!, report);
       // those whose request went back to the list hear it with the report
-      await notify(db, back, { kind: 'issues', title: `The property manager’s visit report for ${date}`, body: report.slice(0, 140), href: '/visits' });
+      await notify(db, back, { kind: 'issues', title: `The property manager’s visit report for ${date}`, body: clip(report, 140), href: '/visits' });
       return visitOut(u, left.length);
     }
     await notify(db, back, { kind: 'issues', title: `Your request wasn’t reached on the visit on ${date}`, body: 'It is back with the property manager for another visit.', href: '/visits' });
@@ -398,7 +411,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
           : b.status === 'Done' ? 'The property manager looked at your request'
           : b.status === 'Follow-up' ? 'The property manager looked at your request and will follow up'
           : `Your request is on the property manager’s visit${out!.date ? ' on ' + out!.date : ''}${u!.time ? ' at ' + u!.time : ''}`;
-        await notify(db, [it.requestedBy], { kind: 'issues', title, body: (u!.reply || it.title).slice(0, 140), href: '/visits' });
+        await notify(db, [it.requestedBy], { kind: 'issues', title, body: clip((u!.reply || it.title), 140), href: '/visits' });
       }
     }
     return out;

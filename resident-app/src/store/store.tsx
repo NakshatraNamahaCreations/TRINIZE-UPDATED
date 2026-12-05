@@ -54,7 +54,7 @@ function useActions(update: (fn: (d: Draft<State>) => void) => void, ref: { curr
             setTimeout(() => onFlagged?.({ level: verdict.level, words: verdict.words }), 0);
             return;
           }
-          d.chat.log.push({ who: 'ai', text: r.text, src: r.source, chips: r.chips ?? ['Report an issue'], calls: r.calls, link: r.link, offer: r.offer, sos: r.sos, ask: text });
+          d.chat.log.push({ who: 'ai', text: r.text, src: r.source, chips: r.chips ?? ['Report an issue'], calls: r.calls, link: r.link, offer: r.offer, sos: r.sos, sosKind: r.sosKind, ask: text });
           d.tried.ask = true;
           // the server keeps the question (unless assistant history is off), so the impact figures move with it
           if (d.settings.privacy.aiHistory && d.me.chats !== null) { d.me.chats++; d.me.pastChats = [text, ...d.me.pastChats].slice(0, 4); }
@@ -438,7 +438,8 @@ function useActions(update: (fn: (d: Draft<State>) => void) => void, ref: { curr
 
     /* ---- profile settings ---- */
     toggleNotif(key: keyof NotifPrefs) {
-      const next = !(ref.current.settings.notif[key] ?? true); // a switch this build has not stored yet counts as on
+      // a switch this build has not stored yet counts as on — except promotions, which are off until asked for (test report B19)
+      const next = !(ref.current.settings.notif[key] ?? key !== 'promos');
       update(d => { d.settings.notif[key] = next; });
       if (LIVE) saveSettings({ notif: { [key]: next } }).catch(e => { update(d => { d.settings.notif[key] = !next; }); fail(e); });
     },

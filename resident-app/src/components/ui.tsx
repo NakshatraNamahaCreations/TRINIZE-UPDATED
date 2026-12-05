@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation, useRouter, type Href } from 'expo-router';
-import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, TextInput, View, type LayoutRectangle, type StyleProp, type ScrollViewInstance, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useT } from '@/i18n';
@@ -220,14 +220,22 @@ function useBellRing(unread: number) {
   };
 }
 
+/**
+ * True inside the resident tabs, whose tab bar (or the strip it leaves on inner pages) already keeps clear of the phone's
+ * navigation bar. Anywhere else — the legal pages, sign-in — a Screen pads its own bottom (test report B10).
+ */
+export const BottomInsetHandled = createContext(false);
+
 export function Screen({ header, children, scroll = true, scrollRef }: { header: ReactNode; children: ReactNode; scroll?: boolean; scrollRef?: Ref<ScrollViewInstance> }) {
   // pull down to read everything again; screens that scroll by themselves add the same control to their own list
   const refreshControl = usePullRefresh();
+  const insets = useSafeAreaInsets();
+  const bottom = useContext(BottomInsetHandled) ? 0 : insets.bottom;
   return (
     <View style={s.screen}>
       {header}
       {scroll
-        ? <ScrollView ref={scrollRef} contentContainerStyle={{ paddingBottom: 18 }} keyboardShouldPersistTaps="handled" refreshControl={refreshControl}>{children}</ScrollView>
+        ? <ScrollView ref={scrollRef} contentContainerStyle={{ paddingBottom: 18 + bottom }} keyboardShouldPersistTaps="handled" refreshControl={refreshControl}>{children}</ScrollView>
         : children}
     </View>
   );

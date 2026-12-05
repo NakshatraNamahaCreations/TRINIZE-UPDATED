@@ -8,6 +8,7 @@ import { audit } from './audit.js';
 import { billStatus } from './finance.js';
 import { badRequest } from './http.js';
 import type { Messenger } from './messenger.js';
+import { clip } from './text.js';
 
 /* The communication hub's engine: who a message goes to, sending it on each channel, and recording
    what happened to every copy. */
@@ -47,7 +48,7 @@ const ICON: Record<MessageType, string> = { Announcement: 'megaphone-outline', R
 
 /**
  * Send a message now: publish it on the notice board if asked, then one delivery per person per channel.
- * Residents who turned promotions off are skipped for promotional messages; emergencies reach everyone.
+ * Promotional messages reach only residents who switched promotions on (they are off until then); emergencies reach everyone.
  */
 export async function deliver(db: DB, messenger: Messenger, messageId: string, o: { href?: string } = {}) {
   const [m] = await db.select().from(messages).where(eq(messages.id, messageId));
@@ -57,7 +58,8 @@ export async function deliver(db: DB, messenger: Messenger, messageId: string, o
   if (!people.length) throw badRequest('nobody', 'Nobody matches that audience — no resident on the app is in it.');
 
   const prefs = await db.select({ userId: userSettings.userId, notif: userSettings.notif }).from(userSettings).where(inArray(userSettings.userId, people.map(p => p.userId)));
-  const optedOut = new Set(m.promotional && m.priority !== 'Emergency' ? prefs.filter(p => p.notif.promos === false).map(p => p.userId) : []);
+  const optedIn = new Set(prefs.filter(p => p.notif.promos === true).map(p => p.userId));
+  const optedOut = new Set(m.promotional && m.priority !== 'Emergency' ? people.map(p => p.userId).filter(u => !optedIn.has(u)) : []);
 
   let announcementId: string | null = null, ref = '';
   if (m.channels.includes('portal')) {
@@ -81,7 +83,7 @@ export async function deliver(db: DB, messenger: Messenger, messageId: string, o
       if (optedOut.has(p.userId)) { row('Skipped', 'Switched off promotional messages'); continue; }
       if (channel === 'portal') row('Delivered');
       else if (channel === 'push') {
-        alerts.push({ userId: p.userId, kind: 'announcements', title: subject, body: m.body.slice(0, 140), href: ref ? '/announcements/' + ref : o.href ?? null });
+        alerts.push({ userId: p.userId, kind: 'announcements', title: subject, body: clip(m.body, 140), href: ref ? '/announcements/' + ref : o.href ?? null });
         row('Delivered', 'In-app alert. A lock-screen push needs a push service to be connected.');
       } else if (channel === 'email') {
         if (!p.email) row('Skipped', 'No email address on file');

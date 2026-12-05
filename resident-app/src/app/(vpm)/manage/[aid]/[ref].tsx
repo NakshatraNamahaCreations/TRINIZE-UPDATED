@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUI } from '@/components/Overlay';
 import { ago, Avatar, CATEGORY_ICON, Option, PageTop, Panel, Sheet, slaLine, statusWord } from '@/components/vpm/Kit';
 import { Chip } from '@/components/Sheets';
@@ -30,6 +31,8 @@ const matches = (v: Vendor, category: string) => { const a = v.category.toLowerC
 
 /** One request, as the property manager works it: the next step, the vendor, the money, the resident. */
 export default function VpmTicket() {
+  // content ends above the phone's navigation bar (test report B10)
+  const insets = useSafeAreaInsets();
   const { aid, ref } = useLocalSearchParams<{ aid: string; ref: string }>();
   const router = useRouter();
   const { t, tx } = useT();
@@ -76,7 +79,7 @@ export default function VpmTicket() {
     messages(aid, ref).then(setMsgs).catch(() => {});
   }, [aid, ref]);
   useEffect(() => {
-    ticket(aid, ref).then(x => { setIt(x); setEst(x.costEstimate ? String(x.costEstimate) : ''); setScope(x.scope); setEstFile(x.estimateFile ?? null); }).catch(e => { if (e instanceof ApiError && e.status === 404) setMissing(true); else fail(e); });
+    ticket(aid, ref).then(x => { setIt(x); setEst(x.costEstimate ? String(x.costEstimate) : ''); setScope(x.category === 'Lifts' ? 'common' : x.scope); /* a lift is common area, even on a request filed before that rule (test report B14) */ setEstFile(x.estimateFile ?? null); }).catch(e => { if (e instanceof ApiError && e.status === 404) setMissing(true); else fail(e); });
     vendors(aid).then(setVlist).catch(() => {});
     vpmMe().then(m => setSociety(m.societies.find(x => x.id === aid)?.name ?? '')).catch(() => {});
     side();
@@ -185,7 +188,7 @@ export default function VpmTicket() {
   return (
     <KeyboardAvoidingView style={s.page} behavior="padding">
       {header}
-      <ScrollView ref={scroller} contentContainerStyle={{ paddingBottom: 28 }} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scroller} contentContainerStyle={{ paddingBottom: 28 + insets.bottom }} keyboardShouldPersistTaps="handled">
         {/* what it is, where, and how it stands */}
         <View style={s.hero}>
           <View style={s.heroIc}><Icon name={CATEGORY_ICON[it.category] ?? 'construct-outline'} size={26} color={C.acc} /></View>

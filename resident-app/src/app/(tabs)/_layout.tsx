@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { BackHandler, View } from 'react-native';
 import { QuickNav } from '@/components/QuickNav';
 import { TabBar } from '@/components/TabBar';
+import { BottomInsetHandled } from '@/components/ui';
 
 /** the first screen of each tab other than Home */
 const TAB_ROOTS = ['/assistant', '/issues', '/profile'];
@@ -21,6 +22,7 @@ export default function TabsLayout() {
     return () => sub.remove();
   }, [pathname, router]);
   return (
+    <BottomInsetHandled.Provider value>
     <View style={{ flex: 1 }}>
       <Tabs tabBar={props => <TabBar {...props} />} screenOptions={{ headerShown: false }}>
         <Tabs.Screen name="(home)" />
@@ -30,5 +32,6 @@ export default function TabsLayout() {
       </Tabs>
       <QuickNav />
     </View>
+    </BottomInsetHandled.Provider>
   );
 }

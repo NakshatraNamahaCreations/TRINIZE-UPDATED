@@ -155,6 +155,8 @@ export type AssistantReply = {
   text: string; source: string | null; chips?: string[]; calls?: [string, string][]; link?: { label: string; href: string }; offer?: 'ask_office';
   /** an emergency: the SOS button comes first */
   sos?: boolean;
+  /** the alert the SOS button raises when the words say which: "Lift" for someone stuck in a lift (test report B08) */
+  sosKind?: 'Lift';
   /** the server's safety check found it rude: not answered, not kept — hand it back to be rephrased */
   flagged?: { level: 'warn' | 'block'; words: string[] };
 };

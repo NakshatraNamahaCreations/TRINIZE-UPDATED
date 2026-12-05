@@ -7,6 +7,7 @@ import { Btn, Card, Header, Meta, Screen, Sect, Txt } from '@/components/ui';
 import { LANGS, useT, type Key } from '@/i18n';
 import { confirm } from '@/lib/confirm';
 import { dues, rupees } from '@/lib/dues';
+import { permissionState, type PermState } from '@/lib/notify';
 import { useFocusEffect } from '@/lib/refresh';
 import { formatPhone, useAuth } from '@/store/auth';
 import { ME, SOCIETY } from '@/store/data';
@@ -26,6 +27,10 @@ export default function Profile() {
   // what the flat owes: read each time Profile comes into view
   const [owed, setOwed] = useState<number | null>(null);
   useFocusEffect(useCallback(() => { dues().then(d => setOwed(d.due)).catch(() => {}); }, []));
+  // "11 of 11 alerts on" means nothing while the phone itself blocks notifications: say that instead (test report B05)
+  const [perm, setPerm] = useState<PermState | null>(null);
+  useFocusEffect(useCallback(() => { permissionState().then(setPerm).catch(() => {}); }, []));
+  const blocked = perm === 'denied' || perm === 'undetermined';
   // a mis-tap shouldn't sign anyone out; their data stays saved for this number either way
   const askSignOut = () => confirm(t('signout.title'), t('signout.body', { phone: formatPhone(phone) }), t('profile.signout'), t('common.cancel'), () => { actions.reset(); signOut(); }, { icon: 'log-out-outline' });
 
@@ -47,7 +52,7 @@ export default function Profile() {
         {LIVE && <NavRow icon="clipboard-outline" title={t('ins.mine')} sub={t('ins.mine.s')} onPress={() => router.push('/inspections')} />}
         <NavRow icon="chatbubbles-outline" title={t('profile.messages')} sub={t('profile.messages.s')} onPress={() => router.push('/messages')} />
         <NavRow icon="globe-outline" title={t('profile.lang')} sub={LANGS.find(l => l.code === lang)?.native} onPress={() => router.push('/profile/language')} />
-        <NavRow icon="notifications-outline" title={t('profile.notif')} sub={t('profile.notif.s', { n: notif.filter(Boolean).length, total: notif.length })} onPress={() => router.push('/profile/notifications')} />
+        <NavRow icon="notifications-outline" title={t('profile.notif')} sub={blocked ? t('profile.notif.blocked') : t('profile.notif.s', { n: notif.filter(Boolean).length, total: notif.length })} warn={blocked} onPress={() => router.push('/profile/notifications')} />
         <NavRow icon="lock-closed-outline" title={t('profile.privacy')} sub={t('profile.privacy.s')} onPress={() => router.push('/profile/privacy')} />
         <NavRow icon="home-outline" title={t('profile.family')} sub={t('profile.family.s', { n: state.family.length, unit: ME.unit })} onPress={() => router.push('/profile/family')} last />
       </Card>

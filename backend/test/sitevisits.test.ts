@@ -45,6 +45,14 @@ describe('the property manager, as residents see them', () => {
     expect(me.next).toMatchObject({ date: tomorrow(), start: '09:00', end: '12:00' });
     expect(me.visits.length).toBe(4);
     expect(me.visits.every((v: { date: string }) => weekdayOf(v.date) === weekday)).toBe(true);
+
+    // the same manager can't be promised to Green Meadows that same morning (test report B11); later that day is fine
+    const GM = `/v1/admin/${t.greenMeadows}/site-visits`;
+    const clash = await t.call('PUT', `${GM}/plan`, { token: vpm, body: { weekday, start: '10:00', end: '13:00' } });
+    expect(clash.status).toBe(409);
+    expect(clash.body.error.code).toBe('visit_clash');
+    expect((await t.call('PUT', `${GM}/plan`, { token: vpm, body: { weekday, start: '14:00', end: '16:00' } })).status).toBe(200);
+    await t.call('DELETE', `${GM}/plan`, { token: vpm });
   });
 });
 

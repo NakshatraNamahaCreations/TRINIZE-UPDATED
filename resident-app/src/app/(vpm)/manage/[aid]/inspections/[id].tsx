@@ -70,7 +70,7 @@ export default function Inspection() {
     return (
       <View style={{ flex: 1, backgroundColor: C.bg }}>
         {header}
-        <ScrollView contentContainerStyle={{ paddingBottom: 110 }}>
+        <ScrollView contentContainerStyle={{ paddingBottom: 110 + insets.bottom }}>
           <InspectionReport r={r} pick={{ picked, toggle: k => setPicked(p => ({ ...p, [k]: !p[k] })) }} />
           {r.scope === 'unit' && (
             <Card>
@@ -102,7 +102,7 @@ export default function Inspection() {
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior="padding">
       {header}
-      <ScrollView contentContainerStyle={{ paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ paddingBottom: 120 + insets.bottom }} keyboardShouldPersistTaps="handled">
         <View style={{ paddingHorizontal: 14, paddingTop: 12 }}>
           <Meta style={{ marginBottom: 8 }}>{r.where} · {t('ins.progress', { done: r.counts.rated, total: r.counts.total })}</Meta>
           <Chips items={r.sections.map(x => [x.name, left(x.name) ? `${x.name} (${left(x.name)})` : `✓ ${x.name}`] as [string, string])} value={sec.name} onChange={setArea} />

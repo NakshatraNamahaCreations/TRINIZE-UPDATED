@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@/lib/refresh';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Share, StyleSheet, View } from 'react-native';
 import { Chips } from '@/components/Chips';
+import { LoadFailed, Loading } from '@/components/SyncNotice';
 import { useUI } from '@/components/Overlay';
 import { Btn, Card, EmptyState, Header, Icon, IconTile, Meta, Pill, Screen, Sect, Txt, type IconName } from '@/components/ui';
 import { useT } from '@/i18n';
@@ -25,15 +26,25 @@ export default function OwnerHome() {
   const [pk, setPk] = useState<PeriodKey>('year');
   const [st, setSt] = useState<Statement | null>(null);
   const [rows, setRows] = useState<Txn[] | null>(null);
+  const [failed, setFailed] = useState(false);
 
   const unit = unitId === 'all' ? undefined : unitId;
-  useFocusEffect(useCallback(() => {
-    me().then(m => setProps(m.properties)).catch(e => setBlocked(e instanceof ApiError ? e.message : t('live.failed')));
-  }, [t]));
+  const picked = useRef(unit);
+  const load = useCallback(() => {
+    setFailed(false);
+    // the flats and this month's figures are read side by side, not one after the other (test report B04: 12 s)
+    me().then(m => setProps(m.properties)).catch(e => {
+      if (e instanceof ApiError && e.status === 403) setBlocked(e.message); else setFailed(true);
+    });
+    dashboard(picked.current).then(setD).catch(() => setFailed(true));
+  }, []);
+  useFocusEffect(load);
+  // another flat picked: that flat's figures
   useEffect(() => {
-    if (!props) return;
-    dashboard(unit).then(setD).catch(() => {});
-  }, [props, unit]);
+    if (picked.current === unit) return;
+    picked.current = unit;
+    dashboard(unit).then(setD).catch(() => setFailed(true));
+  }, [unit]);
   useEffect(() => {
     if (!props) return;
     const p = periodOf(pk);
@@ -48,12 +59,14 @@ export default function OwnerHome() {
   };
 
   if (blocked) return <Screen header={<Header back="/profile" title={t('own.title')} />}><EmptyState icon="business-outline" title={t('own.none')} body={blocked} /></Screen>;
-  if (!props || !d) return <Screen header={<Header back="/profile" title={t('own.title')} />}><View /></Screen>;
+  // a spinner at once, and a way to try again — never a blank grey page (test report B04)
+  if (!props || !d) return <Screen header={<Header back="/profile" title={t('own.title')} />}>{failed ? <LoadFailed what={t('own.title')} onRetry={load} /> : <Loading what={t('own.title')} />}</Screen>;
 
   const stat = (icon: IconName, label: string, value: string, tone?: 'good' | 'bad' | 'warn') => (
     <View style={s.stat}>
       <Icon name={icon} size={17} color={tone === 'bad' ? C.bad : tone === 'warn' ? C.warn : tone === 'good' ? C.good : C.acc} />
-      <Txt w={800} style={{ fontSize: 16, marginTop: 4, color: tone === 'bad' ? C.bad : C.ink }} numberOfLines={1}>{value}</Txt>
+      {/* two lines and a little smaller if need be: "1 self-occupied" was cut to "1 self-occ…" (test report B24) */}
+      <Txt w={800} style={{ fontSize: 16, marginTop: 4, color: tone === 'bad' ? C.bad : C.ink }} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}>{value}</Txt>
       <Meta numberOfLines={2}>{label}</Meta>
     </View>
   );

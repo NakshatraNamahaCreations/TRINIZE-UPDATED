@@ -39,12 +39,17 @@ export default function Login() {
   const [kb, setKb] = useState(() => Keyboard.isVisible());
   const valid = localValid(cc, phone);
   const showError = cc === INDIA && phone.length === 10 && !valid;
+  // too few digits: say how many are missing, instead of a greyed-out button and no reason (test report B15).
+  // While typing it is a plain count; once the field is left, it reads as the error it is.
+  const short = cc === INDIA && phone.length > 0 && phone.length < 10;
 
   const [float] = useState(() => new Animated.Value(0));
   const [enter] = useState(() => new Animated.Value(0));
   useEffect(() => {
     Animated.timing(enter, { toValue: 1, duration: 520, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
-    const loop = Animated.loop(Animated.timing(float, { toValue: 1, duration: 3600, easing: Easing.linear, useNativeDriver: true }));
+    // plays a few times, then rests: a screen that animates for ever never goes idle — it drains the battery, and Android's
+    // test tools can't read it (test report B28)
+    const loop = Animated.loop(Animated.timing(float, { toValue: 1, duration: 3600, easing: Easing.linear, useNativeDriver: true }), { iterations: 3 });
     loop.start();
     return () => loop.stop();
   }, [enter, float]);
@@ -123,7 +128,7 @@ export default function Login() {
           <Txt style={s.desc}>{t('login.desc')}</Txt>
 
           <Txt w={700} style={s.label}>{t('login.label')}</Txt>
-          <View style={[s.field, focused && s.fieldFocus, showError && s.fieldError]}>
+          <View style={[s.field, focused && s.fieldFocus, (showError || (short && !focused)) && s.fieldError]}>
             <CountryCode value={cc} onChange={c => { setCc(c); setPhone(p => cleanLocal(c, p)); }} style={s.cc} />
             <TextInput
               value={cc === INDIA ? formatPhone(phone) : phone}
@@ -143,6 +148,8 @@ export default function Login() {
           </View>
           {showError
             ? <Txt w={600} style={s.error}>{t('login.error')}</Txt>
+            : short
+              ? <Txt w={600} style={focused ? s.hint : s.error} accessibilityLiveRegion="polite">{t('login.short', { n: phone.length })}</Txt>
             : why
               ? <View style={s.refused} accessibilityRole="alert"><Icon name="alert-circle" size={18} color={C.bad} /><Txt w={600} style={s.refusedText}>{why}</Txt></View>
               : <Txt style={s.hint}>{t('login.hint')}</Txt>}

@@ -79,11 +79,12 @@ export default function Otp() {
 
   useEffect(() => {
     const loops = [
-      Animated.loop(Animated.timing(pulse, { toValue: 1, duration: 2000, easing: Easing.out(Easing.quad), useNativeDriver: true })),
+      // a few times each, then still (test report B28: a screen that animates for ever never goes idle)
+      Animated.loop(Animated.timing(pulse, { toValue: 1, duration: 2000, easing: Easing.out(Easing.quad), useNativeDriver: true }), { iterations: 4 }),
       Animated.loop(Animated.sequence([
         Animated.timing(caret, { toValue: 0, duration: 450, useNativeDriver: true }),
         Animated.timing(caret, { toValue: 1, duration: 450, useNativeDriver: true }),
-      ])),
+      ]), { iterations: 15 }),
     ];
     loops.forEach(l => l.start());
     return () => loops.forEach(l => l.stop());

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEMO } from '../src/db/seed.js';
 import { testApp } from './helpers.js';
@@ -76,6 +76,17 @@ describe('community moments', () => {
     expect(left.some((f: string) => existsSync(f))).toBe(false);
     expect(await seen()).toEqual([]);
     expect((await A('GET', '/audit'.replace('/audit', ''))).body).toEqual([]);
+  });
+
+  it('leaves out a photo whose file has gone from the server, and an album left with none (test report B02)', async () => {
+    const keep = photo(), lost = photo(), gone = photo();
+    const one = (await A('POST', '', { title: 'Sports day', eventDate: '2026-12-01', photos: [lost.url, keep.url] })).body;
+    const two = (await A('POST', '', { title: 'Lost album', eventDate: '2026-12-02', photos: [gone.url] })).body;
+    unlinkSync(lost.file); unlinkSync(gone.file);
+    const list = await seen();
+    expect(list.find(a => a.id === two.id)).toBeUndefined();
+    expect(list.find(a => a.id === one.id)).toMatchObject({ count: 1, cover: keep.path, photos: [{ path: keep.path }] });
+    await A('DELETE', `/${one.id}`); await A('DELETE', `/${two.id}`);
   });
 
   it('lists newest event first and keeps residents and other societies out', async () => {

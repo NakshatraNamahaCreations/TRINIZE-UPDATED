@@ -152,6 +152,12 @@ describe('common areas, emergencies, holds and follow-ups', () => {
     // running it again straight away does nothing — no reminder spam
     expect(await sweep(t.db)).toEqual({ reminded: 0, escalated: 0 });
     expect((await t.call('GET', `${A()}/issues/${ref}`, { token: admin })).body.escalated).toBe(true);
+    // a day later, still silent: the unread reminder is replaced, not piled on (test report B17)
+    await t.db.update(issues).set({ lastActivityAt: new Date(Date.now() - 72 * 3600e3), lastReminderAt: new Date(Date.now() - 25 * 3600e3) }).where(eq(issues.number, Number(ref.slice(4))));
+    expect((await sweep(t.db)).reminded).toBe(1);
+    const chases = ((await t.call('GET', '/v1/notifications', { token: admin })).body as { title: string; body: string }[]).filter(n => n.title === `Chase Sunrise Plumbing Co.: ${ref}`);
+    expect(chases).toHaveLength(1);
+    expect(chases[0]!.body).toMatch(/^No update for 3 days/);
   });
 });
 

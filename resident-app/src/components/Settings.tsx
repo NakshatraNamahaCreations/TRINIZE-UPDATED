@@ -5,15 +5,17 @@ import { Icon, IconTile, type IconName } from './Icon';
 import { Meta, Txt } from './Txt';
 
 /** Row inside a settings card: icon tile, title + subtitle, trailing chevron (or a custom node). */
-export function NavRow({ icon, title, sub, onPress, last, trailing, danger }: {
+export function NavRow({ icon, title, sub, onPress, last, trailing, danger, warn }: {
   icon: IconName; title: string; sub?: string; onPress?: () => void; last?: boolean; trailing?: ReactNode; danger?: boolean;
+  /** the line under the title is a warning (amber) */
+  warn?: boolean;
 }) {
   return (
     <Pressable onPress={onPress} disabled={!onPress} style={({ pressed }) => [s.row, last && s.last, pressed && { opacity: 0.7 }]}>
       <IconTile name={icon} size={34} radius={9} bg={danger ? C.badBg : C.accBg} fg={danger ? C.bad : C.acc} />
       <View style={{ flex: 1 }}>
         <Txt w={700} style={[{ fontSize: 12.5 }, danger && { color: C.bad }]}>{title}</Txt>
-        {!!sub && <Meta>{sub}</Meta>}
+        {!!sub && <Meta style={warn ? { color: C.warn } : undefined}>{sub}</Meta>}
       </View>
       {trailing ?? (onPress && <Icon name="chevron-forward" size={18} color={C.ink3} />)}
     </Pressable>

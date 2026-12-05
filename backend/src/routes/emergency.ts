@@ -45,7 +45,11 @@ export const emergencyRoutes = ({ config, db }: Deps): FastifyPluginAsync => asy
   app.get('/emergency', async req => {
     const c = await caller(req);
     const numbers = await db.select({ name: contacts.name, role: contacts.role, phone: contacts.phone }).from(contacts).where(and(eq(contacts.associationId, c.associationId), eq(contacts.group, 'emergency'))).orderBy(asc(contacts.position));
-    const open = await incidentOut(c.associationId, c.role === 'guard' ? inArray(incidents.status, ['Open', 'Acknowledged']) : and(eq(incidents.raisedBy, c.userId), inArray(incidents.status, ['Open', 'Acknowledged'])));
+    // a guard sees everything still open at the society. A resident sees only their own alerts from the last day:
+    // the office closes incidents on its log, and one it never closed must not sit on the resident's Emergency screen
+    // for weeks saying "help coming" (test report B01). It stays on the office's incident log until they close it.
+    const open = await incidentOut(c.associationId, c.role === 'guard' ? inArray(incidents.status, ['Open', 'Acknowledged'])
+      : and(eq(incidents.raisedBy, c.userId), inArray(incidents.status, ['Open', 'Acknowledged']), sql`${incidents.createdAt} > now() - interval '24 hours'`));
     // 112 reaches police, fire and ambulance anywhere in India — always offered, whatever the society has listed
     const contactsOut = numbers.some(n => n.phone.replace(/\s/g, '') === '112') ? numbers : [...numbers, { name: 'National emergency', role: 'Police, fire and ambulance', phone: '112' }];
     // nearby hospitals, police and fire stations the office has listed (Directory), each with its address or landmark

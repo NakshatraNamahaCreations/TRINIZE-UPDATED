@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GATE_DEMO } from '../src/db/seed-gate.js';
 import { testApp } from './helpers.js';
@@ -35,6 +36,15 @@ describe('emergencies', () => {
     expect((await A('GET', '/incidents')).body[0]).toMatchObject({ kind: 'Medical', status: 'Resolved', ackByName: 'Ramesh Kumar' });
     // a guard can raise one too
     expect((await t.call('POST', '/v1/sos', { token: guard, body: { kind: 'Security', note: 'Fight at the gate' } })).body).toMatchObject({ role: 'guard', place: 'Main gate' });
+  });
+
+  it('a resident’s old alerts leave their Emergency screen after a day, but stay on the office’s log (test report B01)', async () => {
+    const sos = await t.call('POST', '/v1/sos', { token: rohit, body: { kind: 'Lift', note: 'Stuck between floors' } });
+    expect(sos.status).toBe(201);
+    expect((await t.call('GET', '/v1/emergency', { token: rohit })).body.open.map((i: { id: string }) => i.id)).toContain(sos.body.id);
+    await t.db.execute(sql`update incidents set created_at = now() - interval '2 days' where id = ${sos.body.id}`);
+    expect((await t.call('GET', '/v1/emergency', { token: rohit })).body.open.map((i: { id: string }) => i.id)).not.toContain(sos.body.id);
+    expect((await A('GET', '/incidents')).body.map((i: { id: string }) => i.id)).toContain(sos.body.id);
   });
 
   it('the incident log is the office’s: residents and other societies are shut out', async () => {

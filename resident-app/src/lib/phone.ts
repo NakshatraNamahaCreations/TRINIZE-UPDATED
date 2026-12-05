@@ -44,14 +44,27 @@ export const localValid = (cc: string, local: string) => (cc === INDIA ? /^[6-9]
 /** the form the server keeps: "9876543210" or "+447700900123" */
 export const toStored = (cc: string, local: string) => (cc === INDIA ? local : '+' + cc + local);
 
-/** a stored number for people to read: "+91 98765 43210", "+44 7700900123" */
+/**
+ * the number after the country code, in groups people can read: USA/Canada 3-3-4 ("847 431 9155"), others a lead
+ * group then threes ("7700 900 123") — like Indian numbers, which read "98765 43210", never one long run of digits
+ * (test report B23: "+1 8474319155" beside "+91 98765 43210")
+ */
+function grouped(cc: string, n: string) {
+  if (n.length <= 6) return n;
+  if (cc === '1' && n.length === 10) return `${n.slice(0, 3)} ${n.slice(3, 6)} ${n.slice(6)}`;
+  const lead = n.length - (n.length >= 9 ? 6 : 3);
+  return [n.slice(0, lead), ...(n.slice(lead).match(/\d{1,3}/g) ?? [])].join(' ');
+}
+
+/** a stored number for people to read: "+91 98765 43210", "+44 7700 900 123", "+1 847 431 9155" */
 export function showPhone(stored: string | null | undefined): string {
   if (!stored) return '';
   if (stored.startsWith('+')) {
     const digits = stored.slice(1);
     // the longest country code that fits ("+1…" must not swallow "+971…")
     const c = [...COUNTRIES].sort((a, b) => b.cc.length - a.cc.length).find(x => digits.startsWith(x.cc));
-    return c ? `+${c.cc} ${digits.slice(c.cc.length)}` : stored;
+    if (c?.cc === INDIA) return showPhone(digits.slice(2));
+    return c ? `+${c.cc} ${grouped(c.cc, digits.slice(c.cc.length))}` : stored;
   }
   const d = stored.replace(/\D/g, '');
   return `+91 ${d.slice(0, 5)} ${d.slice(5)}`.trim();

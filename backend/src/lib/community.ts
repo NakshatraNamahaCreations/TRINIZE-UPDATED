@@ -7,7 +7,8 @@ import type { Threshold } from './safety.js';
 
 type Writer = Pick<DB, 'insert' | 'select' | 'selectDistinct'>;
 
-export const DEFAULT_NOTIF = { announcements: true, events: true, polls: true, discussions: false, gratitude: true, issues: true, visitors: true, messages: true, payments: true, promos: true, quiet: true };
+export const DEFAULT_NOTIF = { announcements: true, events: true, polls: true, discussions: false, gratitude: true, issues: true, visitors: true, messages: true, payments: true, promos: false, quiet: true };
+// promotions are opt-in: nobody gets offers they did not ask for, in line with the privacy policy (test report B19)
 export const DEFAULT_PRIVACY = { showFlat: true, showPhone: false, aiHistory: true };
 
 export async function thresholdOf(db: Writer, associationId: string): Promise<Threshold> {

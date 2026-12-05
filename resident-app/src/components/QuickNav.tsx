@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, Txt, type IconName } from './ui';
 import { useT, type Key } from '@/i18n';
 import { LIVE } from '@/lib/api';
+import { watchDialog } from '@/lib/confirm';
+import { useUI } from './Overlay';
 import { loadQuickNav, saveQuickNav } from '@/lib/persist';
 import { C } from '@/theme';
 
@@ -20,9 +22,11 @@ const ITEMS: Item[] = [
   // emergency help needs the server; the demo build offers events in its place
   LIVE ? { ic: 'alert-circle', l: 'sos.title', to: '/emergency', bg: '#FDE9E7', fg: C.bad } : { ic: 'calendar-number', l: 'fab.events', to: '/events', bg: '#FEF0DC', fg: '#B54708' },
 ];
-// docked: about half of the button tucks behind the screen's edge, so it never covers what's on the screen (N-10)
-const SIZE = 54, DOCK = 24, MOVED = 6;
-const leftX = () => -DOCK, rightX = (w: number) => w - SIZE + DOCK;
+// docked: a slim handle on the screen's edge, inside the gutter every card and row leaves free (cards sit 14 px in and
+// their text 28 px in), so it never covers a badge, a button or a phone number. Half a round button still did (test
+// report B03; N-10 before it).
+const HANDLE_W = 18, HANDLE_H = 62, MOVED = 6;
+const leftX = () => 0, rightX = (w: number) => w - HANDLE_W;
 /** did that happen in the last moment? (a spin that ended a split second ago) */
 const justNow = (at: number) => Date.now() - at < 350;
 /** the angle between two neighbouring items on the wheel; a spin always comes to rest on one of these */
@@ -42,6 +46,10 @@ export function QuickNav() {
   const { width: W, height: H } = useWindowDimensions();
   const [open, setOpen] = useState(false);
   const [typing, setTyping] = useState(false);
+  // out of the way while a dialog or a bottom sheet is up: it must never sit on top of one (test report B03)
+  const [dialog, setDialog] = useState(false);
+  useEffect(() => watchDialog(setDialog), []);
+  const { sheet } = useUI();
   // which edge it is docked on: the icon sits in the half that shows
   const [side, setSide] = useState<'left' | 'right'>('right');
 
@@ -53,7 +61,7 @@ export function QuickNav() {
   // on start and after a rotation: keep the button on its side and on screen
   useEffect(() => {
     const minY = insets.top + 64, maxY = H - insets.bottom - 150;
-    const x = geo.x + SIZE / 2 < W / 2 ? leftX() : rightX(W), y = Math.min(Math.max(geo.y, minY), maxY);
+    const x = geo.x + HANDLE_W / 2 < W / 2 ? leftX() : rightX(W), y = Math.min(Math.max(geo.y, minY), maxY);
     Object.assign(geo, { W, H, minY, maxY, x, y });
     pos.setValue({ x, y });
   }, [W, H, insets.top, insets.bottom, geo, pos]);
@@ -111,7 +119,7 @@ export function QuickNav() {
       // barely moved: that was a tap
       if (Math.abs(g.dx) < MOVED && Math.abs(g.dy) < MOVED) { pos.setValue({ x: geo.x, y: geo.y }); setOpen(true); return; }
       // settle on the nearer side, inside the screen
-      geo.x = geo.x + g.dx + SIZE / 2 < geo.W / 2 ? leftX() : rightX(geo.W);
+      geo.x = geo.x + g.dx + HANDLE_W / 2 < geo.W / 2 ? leftX() : rightX(geo.W);
       geo.y = Math.min(Math.max(geo.y + g.dy, geo.minY), geo.maxY);
       Animated.spring(pos, { toValue: { x: geo.x, y: geo.y }, useNativeDriver: false, friction: 7 }).start();
       setSide(geo.x < geo.W / 2 ? 'left' : 'right');
@@ -196,13 +204,14 @@ export function QuickNav() {
           </Animated.View>
         </View>
       )}
-      {!open && !typing && (
+      {!open && !typing && !dialog && !sheet && (
         <Animated.View
           {...drag.panHandlers}
           accessible accessibilityRole="button" accessibilityLabel={t('fab.menu')} accessibilityHint={t('fab.hint')} onAccessibilityTap={() => setOpen(true)}
-          style={[s.fab, { transform: pos.getTranslateTransform() }]}
+          style={[s.fab, side === 'left' ? s.fabLeft : s.fabRight, { transform: pos.getTranslateTransform() }]}
         >
-          <View style={[s.fabRing, side === 'left' ? { alignItems: 'flex-end', paddingRight: 7 } : { alignItems: 'flex-start', paddingLeft: 7 }]}><Icon name="apps" size={20} color="#fff" /></View>
+          <Icon name="apps" size={13} color="#fff" />
+          <View style={s.grip} />
         </Animated.View>
       )}
     </>
@@ -217,6 +226,11 @@ const s = StyleSheet.create({
   itemIc: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   itemL: { fontSize: 10.5, color: C.ink2, textAlign: 'center', lineHeight: 13 },
   close: { position: 'absolute', width: 56, height: 56, borderRadius: 28, backgroundColor: C.acc, alignItems: 'center', justifyContent: 'center' },
-  fab: { position: 'absolute', left: 0, top: 0, width: SIZE, height: SIZE, borderRadius: SIZE / 2, backgroundColor: 'rgba(124,85,247,0.25)', padding: 5, zIndex: 40, elevation: 40 },
-  fabRing: { flex: 1, borderRadius: SIZE / 2, backgroundColor: C.acc, alignItems: 'center', justifyContent: 'center', shadowColor: '#7C55F7', shadowOpacity: 0.4, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
+  fab: {
+    position: 'absolute', left: 0, top: 0, width: HANDLE_W, height: HANDLE_H, backgroundColor: C.acc, opacity: 0.92, alignItems: 'center', justifyContent: 'center', gap: 6,
+    zIndex: 40, elevation: 6, shadowColor: '#7C55F7', shadowOpacity: 0.35, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
+  },
+  fabRight: { borderTopLeftRadius: 12, borderBottomLeftRadius: 12 },
+  fabLeft: { borderTopRightRadius: 12, borderBottomRightRadius: 12 },
+  grip: { width: 3, height: 14, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.7)' },
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Animated, Easing, Modal, Pressable, StyleSheet, View } from 'react-native';
-import { bindDialog, type DialogAsk } from '@/lib/confirm';
+import { bindDialog, setDialogUp, type DialogAsk } from '@/lib/confirm';
 import { C } from '@/theme';
 import { Icon } from './Icon';
 import { Txt } from './Txt';
@@ -19,6 +19,7 @@ export function Dialog() {
     bindDialog(next => { setAsk(next); setOpen(true); });
     return () => bindDialog(null);
   }, []);
+  useEffect(() => { setDialogUp(open); }, [open]);
   useEffect(() => {
     if (open) { a.setValue(0); Animated.timing(a, { toValue: 1, duration: 190, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }
   }, [open, ask, a]);

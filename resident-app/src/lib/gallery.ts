@@ -36,15 +36,31 @@ export async function fetchAlbums(): Promise<GalleryAlbum[]> {
   }));
 }
 
-/** The albums, read again each time the screen comes back into view. `ready` is false until the first answer. */
+/* what was read last, shared by Home and the Community moments screen: opening an album from Home shows it at once
+   instead of a blank page while the same list is read again (test report B02, B04) */
+let last: GalleryAlbum[] | null = LIVE ? null : DEMO;
+
+/**
+ * The albums, read again each time the screen comes back into view. `ready` is false until there is something true to
+ * show (the first answer, or what Home read a moment ago); `failed` is true when the server couldn't be read and
+ * nothing was read before — then the screen says so instead of "No photos yet".
+ */
 export function useAlbums() {
-  const [albums, setAlbums] = useState<GalleryAlbum[]>(LIVE ? [] : DEMO);
-  const [ready, setReady] = useState(!LIVE);
+  const [albums, setAlbums] = useState<GalleryAlbum[]>(last ?? []);
+  const [ready, setReady] = useState(last !== null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(async () => {
+    try { const a = await fetchAlbums(); last = a; setAlbums(a); setFailed(false); }
+    catch { setFailed(last === null); }
+    finally { setReady(true); }
+  }, []);
   useFocusEffect(useCallback(() => {
     let on = true;
     // a failed read keeps whatever was shown before
-    fetchAlbums().then(a => { if (on) setAlbums(a); }).catch(() => {}).finally(() => { if (on) setReady(true); });
+    fetchAlbums().then(a => { last = a; if (on) { setAlbums(a); setFailed(false); } })
+      .catch(() => { if (on) setFailed(last === null); })
+      .finally(() => { if (on) setReady(true); });
     return () => { on = false; };
   }, []));
-  return { albums, ready };
+  return { albums, ready, failed, reload: load };
 }

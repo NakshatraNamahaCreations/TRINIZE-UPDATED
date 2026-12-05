@@ -1,11 +1,11 @@
 import { Lightning, ListChecks, LockSimple, MapPin, Timer, User, Wrench, X } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { mergeTimeline } from '../lib/timeline';
-import { NEXT_LABEL, VENDORS, type Issue } from '../store/data';
+import { NEXT_LABEL, VENDOR_TRADE, VENDORS, type Issue } from '../store/data';
 import { useStore } from '../store/context';
 import { priTone } from '../lib/format';
 import { LIVE } from '../lib/api';
-import { liveVendors } from '../lib/live';
+import { liveVendors, liveVendorTrade } from '../lib/live';
 import { Pill } from './ui';
 import { WorkOrderPanel } from './WorkOrderPanel';
 
@@ -15,8 +15,14 @@ export function IssueDrawer({ issue: i, onClose }: { issue: Issue; onClose: () =
   const [internal, setInternal] = useState(false);
   // connected, the choices are the society's own vendors from the server
   // connected, only this society's own vendors — an empty list when it has none yet, never the demo's
-  const vendors = LIVE ? liveVendors() : VENDORS;
-  const [vendor, setVendor] = useState(vendors[1] ?? vendors[0]);
+  const all = LIVE ? liveVendors() : VENDORS;
+  const trade = (v: string) => (LIVE ? liveVendorTrade(v) : VENDOR_TRADE[v]);
+  // vendors of the issue's own trade first, and one of them chosen — never simply the second vendor in the list, which
+  // sent a lift to the housekeeping vendor and a streetlight to the plumber (test report B06). No vendor of that trade:
+  // nothing is chosen, and the office picks one on purpose.
+  const fits = (v: string) => (trade(v) ?? '').toLowerCase() === i.cat.toLowerCase();
+  const vendors = [...all.filter(fits), ...all.filter(v => !fits(v))];
+  const [vendor, setVendor] = useState(vendors.find(fits) ?? '');
   const resolved = i.status === 'Resolved' || i.status === 'Closed';
   const next = NEXT_LABEL[i.status];
 
@@ -79,7 +85,8 @@ export function IssueDrawer({ issue: i, onClose }: { issue: Issue; onClose: () =
             {i.status === 'Acknowledged' && (
               <div style={{ marginBottom: 8 }}>
                 <select className="a-in" value={vendor} onChange={e => setVendor(e.target.value)} aria-label="Vendor to assign">
-                  {vendors.map(v => <option key={v}>{v}</option>)}
+                  {!vendor && <option value="">Choose a vendor…</option>}
+                  {vendors.map(v => <option key={v} value={v}>{v}{trade(v) ? ` — ${trade(v)}${fits(v) ? '' : ' (different trade)'}` : ''}</option>)}
                 </select>
               </div>
             )}
@@ -89,7 +96,7 @@ export function IssueDrawer({ issue: i, onClose }: { issue: Issue; onClose: () =
               Internal note — hide from resident
             </label>
             <div className="d-actions">
-              {next && <button className="a-btn" onClick={advance}>{next}</button>}
+              {next && <button className="a-btn" onClick={advance} disabled={i.status === 'Acknowledged' && !vendor} title={i.status === 'Acknowledged' && !vendor ? 'Choose a vendor first' : undefined}>{next}</button>}
               <button className="a-btn ghost" onClick={addNote}>Add update only</button>
             </div>
             <div className="flow-note">Advancing status notifies the resident (privacy-safe) and writes to the audit log.</div>

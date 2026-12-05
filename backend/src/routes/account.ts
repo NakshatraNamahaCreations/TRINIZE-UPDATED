@@ -126,7 +126,8 @@ export const accountRoutes = ({ config, db }: Deps): FastifyPluginAsync => async
   /* ---------- event ideas ---------- */
   app.get('/event-suggestions', async req => {
     const r = await me(req);
-    return db.select({ id: eventSuggestions.id, title: eventSuggestions.title, when: eventSuggestions.whenText, where: eventSuggestions.location, note: eventSuggestions.note, status: eventSuggestions.status })
+    // createdAt: the "when" is free text ("Thu 26 Nov · 6:00 PM"); the app reads its year from when it was sent (test report B09)
+    return db.select({ id: eventSuggestions.id, title: eventSuggestions.title, when: eventSuggestions.whenText, where: eventSuggestions.location, note: eventSuggestions.note, status: eventSuggestions.status, createdAt: eventSuggestions.createdAt })
       .from(eventSuggestions).where(and(eq(eventSuggestions.associationId, r.associationId), eq(eventSuggestions.userId, r.userId))).orderBy(desc(eventSuggestions.createdAt));
   });
   app.post('/event-suggestions', async (req, reply) => {

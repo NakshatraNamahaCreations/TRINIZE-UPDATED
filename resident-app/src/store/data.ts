@@ -31,7 +31,7 @@ export type CommunityEvent = {
   at: string; mins: number;
 };
 export type PastEvent = { id: string; title: string; when: string; where: string; attended: number; icon: IconName };
-export type Suggestion = { id: string; title: string; when: string; where: string; note: string; status: 'pending' };
+export type Suggestion = { id: string; title: string; when: string; where: string; note: string; status: 'pending' | 'approved' | 'declined'; createdAt?: string };
 export type Poll = {
   id: string; q: string; opts: { t: string; v: number }[]; mine: string | null;
   closes: string; elig: string; closed?: boolean;
@@ -73,7 +73,7 @@ export type NotifPrefs = Record<'announcements' | 'events' | 'polls' | 'discussi
 export type PrivacyPrefs = Record<'showFlat' | 'showPhone' | 'aiHistory', boolean>;
 export type IssueDraft = { title: string; desc: string; cat: string; loc: string; pri: Priority; photo?: string };
 export type ChatMsg =
-  | { who: 'ai'; text: string; src?: string | null; chips?: string[]; calls?: [label: string, phone: string][]; link?: { label: string; href: string }; offer?: 'ask_office'; sos?: boolean; welcome?: boolean;
+  | { who: 'ai'; text: string; src?: string | null; chips?: string[]; calls?: [label: string, phone: string][]; link?: { label: string; href: string }; offer?: 'ask_office'; sos?: boolean; sosKind?: 'Lift'; welcome?: boolean;
       /** a server answer: the question it answered (so it can be rated), and the resident's rating once given */
       ask?: string; rated?: 'up' | 'down' }
   | { who: 'me'; text: string }

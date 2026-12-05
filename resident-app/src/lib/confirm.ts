@@ -19,3 +19,9 @@ export function bindDialog(fn: ((ask: DialogAsk) => void) | null) { show = fn; }
 export function confirm(title: string, body: string, ok: string, cancel: string, onOk: () => void, opts: { tone?: DialogTone; icon?: IconName } = {}) {
   show?.({ title, body, ok, cancel, onOk, tone: opts.tone ?? 'danger', icon: opts.icon });
 }
+
+/* whether the dialog is up: the floating quick menu steps aside while it is (test report B03) */
+let dialogUp = false;
+const watchers = new Set<(up: boolean) => void>();
+export function setDialogUp(up: boolean) { dialogUp = up; watchers.forEach(w => w(up)); }
+export function watchDialog(fn: (up: boolean) => void) { watchers.add(fn); fn(dialogUp); return () => { watchers.delete(fn); }; }

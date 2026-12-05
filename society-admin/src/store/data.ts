@@ -31,6 +31,8 @@ export type KnowledgeDoc = { n: string; t: string; d: string; /** connected: the
 export const ADMIN = { name: 'Sanjana Rao', first: 'Sanjana', role: 'Secretary' };
 export const SOCIETY = { name: 'Prestige Lakeside Habitat' };
 export const VENDORS = ['Sunrise Plumbing Co.', 'FixIt Electricals', 'GreenLeaf Housekeeping', 'CoolBreeze HVAC', 'OTIS AMC'];
+/** each demo vendor's trade, matching the issue categories */
+export const VENDOR_TRADE: Record<string, string> = { 'Sunrise Plumbing Co.': 'Plumbing', 'FixIt Electricals': 'Electrical', 'GreenLeaf Housekeeping': 'Sanitation', 'CoolBreeze HVAC': 'HVAC', 'OTIS AMC': 'Lifts' };
 /** the resident persona the demo resident app plays — their issues get resident notifications */
 export const DEMO_RESIDENT = 'Ananya Iyer';
 

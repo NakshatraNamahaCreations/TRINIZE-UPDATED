@@ -207,11 +207,12 @@ export default function Assistant() {
             <View key={i} style={{ gap: 8 }}>
               {m.sos && (
                 // first, above the reply, and largest: one tap to the SOS screen (QA A-06), which alerts the security team at the gate
-                <Pressable onPress={() => router.navigate('/emergency')} accessibilityRole="button" accessibilityLabel={t('ai.sos')}
+                // someone stuck in a lift: the button raises the "Stuck in lift" alert straight away (test report B08)
+                <Pressable onPress={() => router.navigate(m.sosKind ? { pathname: '/emergency', params: { raise: m.sosKind } } : '/emergency')} accessibilityRole="button" accessibilityLabel={t(m.sosKind ? 'ai.sosLift' : 'ai.sos')}
                   style={({ pressed }) => [s.sosBtn, pressed && { opacity: 0.85 }]}>
                   <Icon name="alert-circle" size={22} color="#fff" />
                   <View style={{ flex: 1 }}>
-                    <Txt w={800} style={{ fontSize: 15, color: '#fff' }}>{t('ai.sos')}</Txt>
+                    <Txt w={800} style={{ fontSize: 15, color: '#fff' }}>{t(m.sosKind ? 'ai.sosLift' : 'ai.sos')}</Txt>
                     <Txt style={{ fontSize: 12, color: 'rgba(255,255,255,.9)' }}>{t('ai.sosSub')}</Txt>
                   </View>
                   <Icon name="chevron-forward" size={18} color="#fff" />

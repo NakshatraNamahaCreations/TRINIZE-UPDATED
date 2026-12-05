@@ -28,7 +28,11 @@ export default function VpmToday() {
   const live = visits.find(v => !!v.checkedInAt && !v.checkedOutAt);
   const todays = visits.filter(v => v.date === today);
   const startToday = todays.find(v => v.status === 'Planned' && !v.checkedInAt);
-  const tomorrow = visits.find(v => v.date === addDays(today, 1) && v.status === 'Planned');
+  // every visit tomorrow, not just the first: two societies planned for the same morning were shown as one (test report B11)
+  const tomorrows = visits.filter(v => v.date === addDays(today, 1) && v.status === 'Planned');
+  // two visits that overlap — one manager can't be in two societies at once: said plainly, so one of them is moved
+  const clash = visits.filter(v => v.date >= today && v.status === 'Planned').flatMap((a, i, list) =>
+    list.slice(i + 1).filter(b => b.date === a.date && b.aid !== a.aid && a.start < b.end && b.start < a.end).map(b => [a, b] as const))[0];
   const next = visits.find(v => v.date > today && v.status === 'Planned');
   const societies = me?.societies ?? [];
   const late = societies.reduce((n, so) => n + so.overdue, 0);
@@ -176,8 +180,18 @@ export default function VpmToday() {
               );
             })}
           </Panel>
-          {!!tomorrow && (
-            <Pressable onPress={() => openVisit(tomorrow)} accessibilityRole="button" style={({ pressed }) => [s.tomorrow, pressed && { opacity: 0.85 }]}>
+          {!!clash && (
+            <Pressable onPress={() => goTab('/manage/visits')} accessibilityRole="button" style={({ pressed }) => [s.tomorrow, s.clash, pressed && { opacity: 0.85 }]}>
+              <Icon name="warning-outline" size={18} color={C.bad} />
+              <View style={{ flex: 1 }}>
+                <Txt w={800} style={{ fontSize: 14, color: C.bad }}>{t('pm.today.clash')}</Txt>
+                <Meta>{t(('vpm.dy.' + weekdayOf(clash[0].date)) as Key)} {dayMonth(clash[0].date)} · {clash[0].societyName} {clock(clash[0].start)} · {clash[1].societyName} {clock(clash[1].start)}</Meta>
+              </View>
+              <Icon name="chevron-forward" size={17} color={C.ink3} />
+            </Pressable>
+          )}
+          {tomorrows.map(tomorrow => (
+            <Pressable key={tomorrow.aid} onPress={() => openVisit(tomorrow)} accessibilityRole="button" style={({ pressed }) => [s.tomorrow, pressed && { opacity: 0.85 }]}>
               <Icon name="calendar-outline" size={18} color={C.acc} />
               <View style={{ flex: 1 }}>
                 <Txt w={800} style={{ fontSize: 14 }} numberOfLines={1}>{t('pm.today.tomorrow', { name: tomorrow.societyName })}</Txt>
@@ -185,7 +199,7 @@ export default function VpmToday() {
               </View>
               <Icon name="chevron-forward" size={17} color={C.ink3} />
             </Pressable>
-          )}
+          ))}
 
           <Head title={t('pm.today.tasks')} right={t('pm.today.allTasks')} onRight={() => router.push('/manage/profile')} />
           {!open.length && <Panel><Meta>{t('pm.today.noTasks')}</Meta></Panel>}
@@ -282,6 +296,7 @@ const s = StyleSheet.create({
   slotLine: { borderTopWidth: 1, borderTopColor: C.line },
   slotTime: { width: 64, fontSize: 12.5, color: C.ink2 },
   slotDot: { width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: C.ink3, backgroundColor: '#fff' },
+  clash: { borderColor: '#F5C2BD', backgroundColor: C.badBg },
   tomorrow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginBottom: 6, backgroundColor: '#fff', borderRadius: 18, borderWidth: 1, borderColor: C.line, padding: 14 },
   task: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, marginBottom: 10 },
   attn: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginBottom: 10, backgroundColor: '#fff', borderRadius: 20, borderWidth: 1, borderColor: C.line, padding: 14 },

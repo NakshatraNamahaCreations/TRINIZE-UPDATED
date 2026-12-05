@@ -1,6 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUI } from '@/components/Overlay';
 import { NavRow } from '@/components/Settings';
 import { Avatar, Check, Head, PageTop, Panel, Sheet } from '@/components/vpm/Kit';
@@ -11,7 +12,7 @@ import { ApiError } from '@/lib/api';
 import { confirm } from '@/lib/confirm';
 import { showPhone } from '@/lib/phone';
 import { todayIst } from '@/lib/manager';
-import { addMyNote, alerts, editNote, myRatings, notes, removeNote, setNote, vpmMe, when, type MyRatings, type Note, type RatingSum, type Society } from '@/lib/vpm';
+import { addMyNote, alerts, editNote, groupAlerts, myRatings, notes, removeNote, setNote, vpmMe, when, type MyRatings, type Note, type RatingSum, type Society } from '@/lib/vpm';
 import { useAuth } from '@/store/auth';
 import { C } from '@/theme';
 
@@ -23,6 +24,8 @@ const GOLD = '#E3A008';
 
 /** The property manager's own page: who is signed in, their tasks, their week and ratings, their societies, language, sign out. */
 export default function VpmProfile() {
+  // content ends above the phone's navigation bar (test report B10)
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { t, lang, setLang } = useT();
   const { toast } = useUI();
@@ -49,7 +52,7 @@ export default function VpmProfile() {
       setMe(m.user); setSocieties(m.societies); setWeek(m.week ?? null); setBand(m.band ?? null);
       const lists = await Promise.all(m.societies.map(so => notes(so.id).then(l => l.map(n => ({ ...n, aid: so.id, society: so.short }))).catch(() => [] as Task[])));
       setTasks(lists.flat().sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
-      alerts().then(a => setUnread(a.filter(x => !x.read).length)).catch(() => {});
+      alerts().then(a => setUnread(groupAlerts(a).filter(x => !x.read).length)).catch(() => {});
       // ratings load on their own: a server without them yet leaves the section out, not the page
       myRatings().then(setRatings).catch(() => setRatings(null));
     } catch (e) { fail(e); }
@@ -93,7 +96,7 @@ export default function VpmProfile() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <PageTop title={t('mgr.p.title')} onBack={() => (router.canGoBack() ? router.back() : router.navigate('/manage'))} />
-      <ScrollView contentContainerStyle={{ paddingBottom: 30 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 30 + insets.bottom }}>
         <Panel style={s.who}>
           <Avatar name={me?.name ?? ''} size={64} />
           <View style={{ flex: 1 }}>
@@ -213,7 +216,7 @@ export default function VpmProfile() {
         <Panel style={{ paddingVertical: 4 }}>
           <NavRow icon="notifications-outline" title={unread ? t('pm.p.alertsN', { n: unread }) : t('header.notifications')} onPress={() => router.push('/manage/notifications')} />
           {societies.map(so => (
-            <NavRow key={so.id} icon="business-outline" title={so.name} sub={t('mgr.p.society.s', { city: so.city, homes: so.homes, residents: so.residents })}
+            <NavRow key={so.id} icon="business-outline" title={so.name} sub={so.homes ? t('mgr.p.society.s', { city: so.city, homes: so.homes, residents: so.residents }) : `${so.city} · ${t('pm.soc.noHomes')}`}
               onPress={() => router.push({ pathname: '/manage/[aid]/dashboard', params: { aid: so.id, name: so.short } })} />
           ))}
           <NavRow icon="lock-open-outline" title={t('legal.privacy')} onPress={() => router.push('/legal/privacy')} />

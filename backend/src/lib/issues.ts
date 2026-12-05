@@ -57,6 +57,9 @@ export async function createIssue(db: DB, o: {
   scope?: 'unit' | 'common'; asset?: string;
 }) {
   o = { ...o, priority: safetyFloor(o) };
+  // a lift is never inside one flat: a lift request is common area, whichever screen it came from, so its cost goes to the
+  // society for approval rather than to the flat that happened to report it (test report B14)
+  if (o.category === 'Lifts' && o.scope !== 'common') o = { ...o, scope: 'common', asset: 'Lift' };
   const made = await db.transaction(async tx => {
     // per-society running number; the unique (association, number) index settles any race
     const [{ next }] = (await tx.select({ next: sql<number>`coalesce(max(${issues.number}), 1042) + 1` }).from(issues)

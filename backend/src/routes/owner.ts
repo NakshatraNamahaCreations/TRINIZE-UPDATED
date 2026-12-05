@@ -13,6 +13,7 @@ import { billStatus, dueOf, rupees, unitBalances } from '../lib/finance.js';
 import { changes, badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js';
 import { balances, byRole, chartOf, isDate, monthName, post, today } from '../lib/ledger.js';
 import { likeOf, offsetOf, paged, PageQuery } from '../lib/paging.js';
+import { clip } from '../lib/text.js';
 
 const Id = z.object({ id: z.uuid() });
 const Ymd = z.string().refine(isDate, 'Use a date like 2026-11-17');
@@ -140,6 +141,8 @@ export const ownerRoutes = ({ config, db }: Deps): FastifyPluginAsync => async a
       t.repairs ? `Repairs on your ${list.length === 1 ? 'flat' : 'flats'} cost ${rupees(t.repairs)} this month${t.repairsDeducted ? `; ${rupees(t.repairsDeducted)} was taken from the rent, leaving ${rupees(t.net)} net` : ''}.` : null,
       vacant.length ? `${vacant.map(u => u.unit).join(', ')} ${vacant.length === 1 ? 'is' : 'are'} vacant${vacant.some(u => u.monthlyRent) ? ` — about ${rupees(vacant.reduce((n, u) => n + u.monthlyRent, 0))} a month of rent not being earned` : ''}.` : null,
       alerts ? `${alerts} repair ${alerts === 1 ? 'estimate is' : 'estimates are'} waiting for your approval.` : null,
+      // open requests with no cost yet: said here too, so the summary never reads "no repairs" above "1 open" (test report B24)
+      openReq.length > alerts ? `${openReq.length - alerts} repair ${openReq.length - alerts === 1 ? 'request is' : 'requests are'} still open on your ${list.length === 1 ? 'flat' : 'flats'}.` : null,
       expiring.length ? `The lease on ${expiring.map(e => e.unit).join(', ')} ends within 60 days.` : null,
       t.chargesPending ? `${rupees(t.chargesPending)} of society charges on your ${list.length === 1 ? 'flat is' : 'flats are'} unpaid.` : null,
     ].filter(Boolean);
@@ -149,7 +152,7 @@ export const ownerRoutes = ({ config, db }: Deps): FastifyPluginAsync => async a
       income: t.rentCollected, expenses: t.repairsDeducted, repairs: t.repairs, net: t.net, pendingRent: t.rentPending, societyChargesPending: t.chargesPending, upcomingPayout: Math.max(0, t.heldForOwner),
       occupancy: { rented: list.filter(u => u.occupancy === 'Rented').length, ownerOccupied: list.filter(u => u.occupancy === 'Owner-occupied').length, vacant: vacant.length },
       openRequests: openReq.length, approvalsWaiting: alerts, leaseExpiring: expiring, latestDocuments: docs,
-      summary: parts.length ? parts.join(' ') : 'Nothing needs your attention: no rent pending, no repairs this month and nothing waiting for approval.',
+      summary: parts.length ? parts.join(' ') : 'Nothing needs your attention: no rent pending, no open repairs and nothing waiting for approval.',
       byFlat: f,
     };
   });
@@ -272,7 +275,7 @@ export const ownerRoutes = ({ config, db }: Deps): FastifyPluginAsync => async a
     await db.insert(issueNotes).values({ issueId: i.id, userId: o.userId, text: `Owner: ${text}` });
     await db.update(issues).set({ lastActivityAt: new Date() }).where(eq(issues.id, i.id));
     const staff = await rows<{ user_id: string }>(sql`select user_id from staff_roles where association_id = ${u.associationId} and role in ('admin', 'vpm')`);
-    await notify(db, staff.map(x => x.user_id), { kind: 'issues', title: `Owner comment on ${ref(i.number)}`, body: text.slice(0, 140), href: '/issues/' + ref(i.number) });
+    await notify(db, staff.map(x => x.user_id), { kind: 'issues', title: `Owner comment on ${ref(i.number)}`, body: clip(text, 140), href: '/issues/' + ref(i.number) });
     return reply.status(201).send({ sent: true });
   });
 

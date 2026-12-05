@@ -58,8 +58,10 @@ export default function VpmRequests() {
   }, [key, toast, t]);
   useFocusEffect(useCallback(() => { void reload(); void load(); }, [reload, load]));
 
-  // what is planned for an on-site visit is said so, instead of its status
-  const onVisit = new Set(Object.values(boards).flatMap(b => b.days.flatMap(d => d.items.filter(i => i.status === 'Scheduled' && i.ref).map(i => i.ref!))));
+  // what is planned for an on-site visit is said so, beside its status
+  // by society and number: ISS numbers start again in every society, so ISS-1050 on one society's visit plan says nothing
+  // about another society's ISS-1050
+  const onVisit = new Set(Object.entries(boards).flatMap(([aid, b]) => b.days.flatMap(d => d.items.filter(i => i.status === 'Scheduled' && i.ref).map(i => aid + ' ' + i.ref!))));
   const k = q.trim().toLowerCase();
   const cats = [...new Set((rows ?? []).map(r => r.category))].sort();
   const narrowed = (pri !== 'all' ? 1 : 0) + (cat !== 'all' ? 1 : 0);
@@ -128,7 +130,7 @@ export default function VpmRequests() {
         {shown.map((r, i) => (
           <ReqCard key={r.aid + r.ref} index={i} category={r.category} title={r.title}
             where={`${r.society} · ${r.scope === 'common' ? t('pm.common') : r.unit ?? r.location}`}
-            word={statusWord(r, onVisit.has(r.ref))} sla={slaLine(r, t)}
+            word={statusWord(r, onVisit.has(r.aid + ' ' + r.ref))} sla={slaLine(r, t)}
             onPress={() => router.push({ pathname: '/manage/[aid]/[ref]', params: { aid: r.aid, ref: r.ref } })} />
         ))}
 

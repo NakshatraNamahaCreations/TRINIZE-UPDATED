@@ -17,7 +17,7 @@ export default function GuardEmergency() {
         <Pressable hitSlop={12} accessibilityLabel={t('common.back')} onPress={() => (router.canGoBack() ? router.back() : router.replace('/post'))}><Icon name="chevron-back" size={24} color={C.ink2} /></Pressable>
         <Txt w={800} style={{ fontSize: 16, flex: 1 }}>{t('sos.title')}</Txt>
       </View>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingVertical: 10, paddingBottom: 40 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingVertical: 10, paddingBottom: 40 + insets.bottom }}>
         <Sos guard />
       </ScrollView>
     </View>

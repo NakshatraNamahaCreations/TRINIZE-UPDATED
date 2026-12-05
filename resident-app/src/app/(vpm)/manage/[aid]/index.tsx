@@ -55,7 +55,7 @@ export default function VpmQueue() {
           <Icon name="clipboard-outline" size={16} color={C.acc} /><Txt w={700} style={{ fontSize: 12.5, color: C.acc }}>{t('ins.title')}</Txt>
         </Pressable>
       </View>
-      <ScrollView contentContainerStyle={{ paddingBottom: 24 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={C.acc} />}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 24 + insets.bottom }} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={C.acc} />}>
         <Segmented
           items={[['new', t('mgr.tabNew', { n: all.filter(i => i.status === 'Submitted').length })], ['active', t('mgr.tabActive')], ['done', t('mgr.tabDone')]]}
           value={tab} onChange={setTab} />

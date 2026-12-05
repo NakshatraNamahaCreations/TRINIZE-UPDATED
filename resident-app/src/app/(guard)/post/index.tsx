@@ -179,7 +179,7 @@ export default function GuardPost() {
         </Pressable>
       </View>
 
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 96, paddingTop: 10 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load(tab)} tintColor={C.acc} />}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 96 + insets.bottom, paddingTop: 10 }} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load(tab)} tintColor={C.acc} />}>
         {alerts > 0 && (
           <Pressable onPress={() => router.push('/post/emergency')} accessibilityRole="button" style={s.alarm}>
             <Icon name="alert-circle" size={20} color="#fff" />
