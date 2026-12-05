@@ -172,7 +172,7 @@ export const hi: Record<Key, string> = {
   'login.terms': 'आगे बढ़कर आप हमारी {terms} और {privacy} से सहमत होते हैं',
   'login.termsLink': 'शर्तों',
   'login.privacyLink': 'गोपनीयता नीति',
-  'login.sent': '**+91 {phone}** पर कोड भेजा गया',
+  'login.sent': '**{phone}** पर कोड भेजा गया',
 
   'otp.title': 'अपना नंबर सत्यापित करें',
   'otp.verified': 'सत्यापन हो गया!',
@@ -620,7 +620,7 @@ export const hi: Record<Key, string> = {
   'events.noUp': 'अभी कोई आगामी कार्यक्रम नहीं।',
   'events.calHanded': 'आपके कैलेंडर में खोला गया',
   'signout.title': 'साइन आउट करें?',
-  'signout.body': 'आपकी शिकायतें, वोट और पोस्ट +91 {phone} के लिए सहेजी रहेंगी। उन्हें फिर देखने के लिए इसी नंबर से साइन इन करें।',
+  'signout.body': 'आपकी शिकायतें, वोट और पोस्ट {phone} के लिए सहेजी रहेंगी। उन्हें फिर देखने के लिए इसी नंबर से साइन इन करें।',
   'legal.privacy': 'गोपनीयता नीति',
   'legal.terms': 'उपयोग की शर्तें',
   'legal.updated': 'अंतिम अपडेट {date}',

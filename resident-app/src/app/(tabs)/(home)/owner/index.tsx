@@ -65,8 +65,9 @@ export default function OwnerHome() {
   const stat = (icon: IconName, label: string, value: string, tone?: 'good' | 'bad' | 'warn') => (
     <View style={s.stat}>
       <Icon name={icon} size={17} color={tone === 'bad' ? C.bad : tone === 'warn' ? C.warn : tone === 'good' ? C.good : C.acc} />
-      {/* two lines and a little smaller if need be: "1 self-occupied" was cut to "1 self-occ…" (test report B24) */}
-      <Txt w={800} style={{ fontSize: 16, marginTop: 4, color: tone === 'bad' ? C.bad : C.ink }} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}>{value}</Txt>
+      {/* one line, shrunk to fit: "1 self-occupied" was cut to "1 self-occ…" (test report B24), and given two lines Android
+          broke it inside the word ("self-occup / ied") rather than shrinking it */}
+      <Txt w={800} style={{ fontSize: 16, marginTop: 4, color: tone === 'bad' ? C.bad : C.ink }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{value}</Txt>
       <Meta numberOfLines={2}>{label}</Meta>
     </View>
   );

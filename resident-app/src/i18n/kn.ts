@@ -172,7 +172,7 @@ export const kn: Record<Key, string> = {
   'login.terms': 'ಮುಂದುವರಿಯುವ ಮೂಲಕ ನೀವು ನಮ್ಮ {terms} ಮತ್ತು {privacy}ಗೆ ಒಪ್ಪುತ್ತೀರಿ',
   'login.termsLink': 'ನಿಯಮಗಳು',
   'login.privacyLink': 'ಗೌಪ್ಯತಾ ನೀತಿ',
-  'login.sent': '**+91 {phone}** ಗೆ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ',
+  'login.sent': '**{phone}** ಗೆ ಕೋಡ್ ಕಳುಹಿಸಲಾಗಿದೆ',
 
   'otp.title': 'ನಿಮ್ಮ ಸಂಖ್ಯೆಯನ್ನು ಪರಿಶೀಲಿಸಿ',
   'otp.verified': 'ಪರಿಶೀಲನೆ ಯಶಸ್ವಿ!',
@@ -620,7 +620,7 @@ export const kn: Record<Key, string> = {
   'events.noUp': 'ಸದ್ಯಕ್ಕೆ ಮುಂದಿನ ಕಾರ್ಯಕ್ರಮಗಳಿಲ್ಲ.',
   'events.calHanded': 'ನಿಮ್ಮ ಕ್ಯಾಲೆಂಡರ್‌ನಲ್ಲಿ ತೆರೆಯಲಾಗಿದೆ',
   'signout.title': 'ಸೈನ್ ಔಟ್ ಮಾಡುವುದೇ?',
-  'signout.body': 'ನಿಮ್ಮ ದೂರುಗಳು, ಮತಗಳು ಮತ್ತು ಪೋಸ್ಟ್‌ಗಳು +91 {phone} ಗಾಗಿ ಉಳಿಯುತ್ತವೆ. ಮತ್ತೆ ನೋಡಲು ಇದೇ ಸಂಖ್ಯೆಯಿಂದ ಸೈನ್ ಇನ್ ಮಾಡಿ.',
+  'signout.body': 'ನಿಮ್ಮ ದೂರುಗಳು, ಮತಗಳು ಮತ್ತು ಪೋಸ್ಟ್‌ಗಳು {phone} ಗಾಗಿ ಉಳಿಯುತ್ತವೆ. ಮತ್ತೆ ನೋಡಲು ಇದೇ ಸಂಖ್ಯೆಯಿಂದ ಸೈನ್ ಇನ್ ಮಾಡಿ.',
   'legal.privacy': 'ಗೌಪ್ಯತಾ ನೀತಿ',
   'legal.terms': 'ಬಳಕೆಯ ನಿಯಮಗಳು',
   'legal.updated': 'ಕೊನೆಯ ನವೀಕರಣ {date}',

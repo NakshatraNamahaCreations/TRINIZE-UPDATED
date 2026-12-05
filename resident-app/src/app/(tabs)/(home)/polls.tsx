@@ -16,8 +16,9 @@ function PollBar({ label, pct, mine }: { label: string; pct: number; mine: boole
   }, [pct, w]);
   return (
     <View style={s.bar}>
-      {/* no bar at all for 0%: its 2-px edge alone drew a coloured sliver (test report B21) */}
-      {pct > 0 && <Animated.View style={[s.fill, { width: w.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }) }]} />}
+      {/* no bar at all for 0%: its 2-px edge alone drew a coloured sliver (test report B21); and no edge at 100%, where it
+          only drew a hard line against the rounded corner */}
+      {pct > 0 && <Animated.View style={[s.fill, pct >= 100 && { borderRightWidth: 0 }, { width: w.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }) }]} />}
       <View style={s.lab}>
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
           <Txt w={600} style={{ fontSize: 12, flexShrink: 1 }}>{label}</Txt>

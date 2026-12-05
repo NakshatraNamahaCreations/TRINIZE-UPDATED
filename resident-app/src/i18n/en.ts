@@ -179,7 +179,7 @@ export const en = {
   'login.terms': 'By continuing you agree to our {terms} and {privacy}',
   'login.termsLink': 'Terms',
   'login.privacyLink': 'Privacy Policy',
-  'login.sent': 'Code sent to **+91 {phone}**',
+  'login.sent': 'Code sent to **{phone}**',
 
   /* otp */
   'otp.title': 'Verify your number',
@@ -648,7 +648,7 @@ export const en = {
   'events.noUp': 'No upcoming events right now.',
   'events.calHanded': 'Opened in your calendar',
   'signout.title': 'Sign out?',
-  'signout.body': 'Your issues, votes and posts stay saved for +91 {phone}. Sign in with the same number to see them again.',
+  'signout.body': 'Your issues, votes and posts stay saved for {phone}. Sign in with the same number to see them again.',
   'legal.privacy': 'Privacy Policy',
   'legal.terms': 'Terms of Use',
   'legal.updated': 'Last updated {date}',

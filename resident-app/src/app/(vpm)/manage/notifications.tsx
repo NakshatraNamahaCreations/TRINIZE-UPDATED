@@ -77,7 +77,7 @@ export default function VpmNotifications() {
           <FadeIn key={a.id} delay={Math.min(i, 8) * 30}>
             <Pressable onPress={() => void go(a)} accessibilityRole="button" accessibilityLabel={`${a.read ? '' : t('pm.n.unread') + '. '}${a.title}. ${ago(a.createdAt, t)}`}
               style={({ pressed }) => [s.row, !a.read && s.rowNew, pressed && { opacity: 0.85 }]}>
-              <View style={[s.ic, !a.read && { backgroundColor: C.accBg }]}><Icon name={ICON[a.kind] ?? 'notifications-outline'} size={18} color={a.read ? C.ink3 : C.acc} /></View>
+              <View style={[s.ic, !a.read && { backgroundColor: C.accBg }]}><Icon name={a.href?.startsWith('/incident') ? 'alert-circle-outline' : ICON[a.kind] ?? 'notifications-outline'} size={18} color={a.read ? C.ink3 : a.href?.startsWith('/incident') ? C.bad : C.acc} /></View>
               <View style={{ flex: 1 }}>
                 <Txt w={a.read ? 600 : 800} style={{ fontSize: 14.5, lineHeight: 20 }} numberOfLines={opened === a.id ? undefined : 2}>{a.title}</Txt>
                 {!!a.body && <Meta style={{ fontSize: 13, marginTop: 2 }} numberOfLines={opened === a.id ? undefined : 2}>{a.body}</Meta>}

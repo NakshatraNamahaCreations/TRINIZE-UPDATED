@@ -145,11 +145,11 @@ export function Sos({ guard = false, ask }: { guard?: boolean; /** an alert to o
   );
 }
 
-/** "12m ago · 4 Dec, 9:12 AM": how long ago, and when exactly */
+/** "12m ago · 4 Dec, 9:12 AM": how long ago, and when exactly. Past a week ago() is itself the date, so it isn't said twice. */
 function raisedAt(iso: string) {
-  const d = new Date(iso);
+  const d = new Date(iso), rel = ago(iso), day = `${d.getDate()} ${MON[d.getMonth()]}`;
   const clock = `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
-  return `${ago(iso)} · ${d.getDate()} ${MON[d.getMonth()]}, ${clock}`;
+  return rel === day ? `${day}, ${clock}` : `${rel} · ${day}, ${clock}`;
 }
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 

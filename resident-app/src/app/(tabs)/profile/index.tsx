@@ -9,7 +9,7 @@ import { confirm } from '@/lib/confirm';
 import { dues, rupees } from '@/lib/dues';
 import { permissionState, type PermState } from '@/lib/notify';
 import { useFocusEffect } from '@/lib/refresh';
-import { formatPhone, useAuth } from '@/store/auth';
+import { useAuth } from '@/store/auth';
 import { ME, SOCIETY } from '@/store/data';
 import { useStore } from '@/store/store';
 import { C } from '@/theme';
@@ -32,7 +32,7 @@ export default function Profile() {
   useFocusEffect(useCallback(() => { permissionState().then(setPerm).catch(() => {}); }, []));
   const blocked = perm === 'denied' || perm === 'undetermined';
   // a mis-tap shouldn't sign anyone out; their data stays saved for this number either way
-  const askSignOut = () => confirm(t('signout.title'), t('signout.body', { phone: formatPhone(phone) }), t('profile.signout'), t('common.cancel'), () => { actions.reset(); signOut(); }, { icon: 'log-out-outline' });
+  const askSignOut = () => confirm(t('signout.title'), t('signout.body', { phone: showPhone(phone) }), t('profile.signout'), t('common.cancel'), () => { actions.reset(); signOut(); }, { icon: 'log-out-outline' });
 
   return (
     <Screen header={<Header title={t('profile.title')} />}>

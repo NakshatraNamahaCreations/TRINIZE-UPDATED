@@ -41,7 +41,8 @@ export default function Gallery() {
   const scroll = useRef<ScrollViewInstance>(null);
   const [ys, setYs] = useState<Record<string, number>>({});
   const [view, setView] = useState<{ id: string; i: number } | null>(null);
-  const size = (width - 28 - GAP * (COLS - 1)) / COLS;
+  // rounded down: the exact width overflowed the row by a fraction of a pixel on some screens, wrapping 3 a row to 2
+  const size = Math.floor((width - 28 - GAP * (COLS - 1)) / COLS);
   const name = (a: GalleryAlbum) => (a.titleKey ? t(a.titleKey) : a.title);
 
   // opening from a Home tile jumps to that album
