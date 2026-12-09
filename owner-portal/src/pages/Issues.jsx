@@ -6,6 +6,7 @@ import { findAssoc, priTone, PROPERTY_MANAGERS, SLA_ORDER, slaTone, statusTone }
 import { LIVE } from '../lib/api';
 import { ago, ticketDetail } from '../lib/live';
 import { usePortal } from '../store/context';
+import { EscalationPanel, TicketLevel } from './Escalation';
 
 const SLA_NAME = { over: 'Breached', risk: 'At risk', ok: 'On track', met: 'Met' };
 
@@ -37,6 +38,7 @@ export function IssueModal({ id }) {
       <div className="kv"><span>Priority</span><b>{i.pri}</b></div>
       <div className="kv"><span>Assigned to</span><b>{i.pm}</b></div>
       <div className="kv"><span>SLA</span><b>{i.sla}</b></div>
+      {LIVE && <TicketLevel i={i} />}
       {replies.length > 0 && (
         <div className="thread">
           {replies.map((r, n) => <div key={n}><b>{r.by}</b><span>{ago(r.at)}</span><p>{r.text}</p></div>)}
@@ -80,14 +82,17 @@ export function Issues() {
         <Kpi label="Resolved" value={count(i => i.st === 'Resolved')} sub={LIVE ? 'closed with a reply' : 'both inside SLA'} onClick={() => only({ status: 'Resolved' })} icon="check_mark_button" tone="good" />
       </div>
 
+      {LIVE && <EscalationPanel issues={issues} />}
+
       <DataList
-        rows={issues} rowKey={i => i.id} noun="issue" minWidth={980} onRow={i => openModal(<IssueModal id={i.id} />)}
+        rows={issues} rowKey={i => i.id} noun="issue" minWidth={1040} onRow={i => openModal(<IssueModal id={i.id} />)}
         search={i => [i.id, i.t, i.cat, i.by, i.src, i.pm, findAssoc(i.a)?.n]} searchPlaceholder="Search by issue number, title, category, who raised it or association"
         defaultSort={{ key: 'sla', dir: 'asc' }} emptyAll="No support issue has been raised."
         filters={[
           { key: 'status', label: 'Status', get: i => i.st },
           { key: 'pri', label: 'Priority', get: i => i.pri, options: ['High', 'Medium', 'Low'] },
           { key: 'sla', label: 'SLA', get: i => SLA_NAME[i.slaState], options: ['Breached', 'At risk', 'On track', 'Met'] },
+          ...(LIVE ? [{ key: 'level', label: 'Level', get: i => 'L' + i.level, options: ['L1', 'L2', 'L3'] }] : []),
           { key: 'assigned', label: 'Assigned to', get: i => i.pm },
           { key: 'assoc', label: 'Association', get: i => findAssoc(i.a)?.n },
           { key: 'cat', label: 'Category', get: i => i.cat },
@@ -100,6 +105,7 @@ export function Issues() {
           { key: 'pri', label: 'Priority', sort: i => ({ High: 0, Medium: 1, Low: 2 })[i.pri] ?? 3, cell: i => <Pill tone={priTone(i.pri)}>{i.pri}</Pill> },
           { key: 'pm', label: 'Assigned to', sort: i => i.pm.toLowerCase(), cell: i => (i.pm === 'Unassigned' ? <Pill tone="warn">Unassigned</Pill> : i.pm) },
           { key: 'sla', label: 'SLA', sort: i => SLA_ORDER[i.slaState], cell: i => <Pill tone={slaTone(i.slaState)}>{i.sla}</Pill> },
+          ...(LIVE ? [{ key: 'level', label: 'Level', sort: i => -i.level, cell: i => <span className={'esc-badge l' + i.level} title={i.st === 'Resolved' ? 'Resolved' : 'Escalation level'}>L{i.level}</span> }] : []),
           { key: 'st', label: 'Status', sort: i => i.st, cell: i => <Pill tone={statusTone(i.st)}>{i.st}</Pill> },
         ]}
       />

@@ -2,7 +2,8 @@ import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRi
 import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Kpi, Pill, Ring } from '../components/ui';
-import { ASSOC, bandColor, bandTone, fmtL, health, num, payTone, stateTone } from '../data/portal';
+import { ConfirmationsList } from '../components/Confirmations';
+import { ASSOC, bandColor, bandTone, CONFIRMS, fmtL, health, num, payTone, stateTone } from '../data/portal';
 import { LIVE } from '../lib/api';
 import { Onboard } from './Onboard';
 import { usePortal } from '../store/context';
@@ -107,6 +108,13 @@ export function Associations() {
         <Kpi label="Owner onboarding" value={(plots ? Math.round(owners / plots * 100) : 0) + '%'} sub={`${num(owners)} of ${num(plots)} plots`} onClick={() => set({ sort: 'adopt', dir: 'asc' })} />
         <Kpi label="Renewing in 30 days" value={count(a => a.state !== 'Suspended' && a.days <= 30)} sub="Renewals and trial ends" onClick={() => set({ sort: 'renewal', dir: 'asc' })} />
       </div>
+
+      {LIVE && CONFIRMS.some(c => c.action === 'onboard' && (c.status === 'Awaiting' || c.status === 'Expired' || c.status === 'Failed')) && (
+        <div className="panel">
+          <div className="panel-h"><div><h3>Onboardings waiting for the society</h3><div className="p-sub" style={{ marginBottom: 0 }}>Each society is created when its admin confirms by email</div></div></div>
+          <ConfirmationsList rows={CONFIRMS.filter(c => c.action === 'onboard' && (c.status === 'Awaiting' || c.status === 'Expired' || c.status === 'Failed'))} />
+        </div>
+      )}
 
       <div className="list-card">
         <div className="list-bar">

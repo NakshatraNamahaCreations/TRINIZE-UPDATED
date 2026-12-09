@@ -225,6 +225,55 @@
       "when": 1796379328199,
       "tag": "0031_vpm_tasks_report_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796735571264,
+      "tag": "0032_site_geofence",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796797684939,
+      "tag": "0033_vendor_gstin",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796798542999,
+      "tag": "0034_parking",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796801123751,
+      "tag": "0035_renewals_owner_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796808350222,
+      "tag": "0036_ops_round2",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796811034183,
+      "tag": "0037_one_vpm_per_society",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796818124988,
+      "tag": "0038_issue_videos",
+      "breakpoints": true
     }
   ]
 }

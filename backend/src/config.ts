@@ -34,6 +34,8 @@ const Env = z.object({
   STAFF_LEGACY_TOKENS: z.enum(['on', 'off']).default('on'),
   /** staff roles that must use two-step sign-in (comma-separated; empty = optional for everyone) — QA S-02 */
   STAFF_2FA_ROLES: z.string().default('admin,committee'),
+  /** off = no two-step sign-in for anyone: no code screen and no setup, even for accounts that had it on (password only) */
+  STAFF_2FA: z.enum(['on', 'off']).default('on'),
   UPLOAD_DIR: z.string().default('uploads'),
   /** optional: switches the assistant, AI moderation and tone rewrite from built-in rules to an OpenAI GPT model */
   OPENAI_API_KEY: z.string().default(''),

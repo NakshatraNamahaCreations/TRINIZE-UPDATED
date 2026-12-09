@@ -6,7 +6,7 @@ import { associations, issues, opsActivity, primaryVpms as chosenVpms, refreshTo
 import { DELIVERY_OVERSTAY_MS } from '../lib/overstay.js';
 import { staffOf, userIdFrom } from '../lib/auth.js';
 import { seen } from '../lib/presence.js';
-import { primaryVpms } from '../lib/vpm.js';
+import { primaryVpms, takeSocieties } from '../lib/vpm.js';
 import { conflict, forbidden, notFound, parse } from '../lib/http.js';
 
 const Phone = z.string().regex(/^[6-9]\d{9}$/, 'Mobile numbers have 10 digits and start with 6, 7, 8 or 9');
@@ -36,6 +36,8 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
       needs: sql<number>`(select count(*)::int from issues i where i.association_id = ${associations.id} and i.status not in ('Resolved','Closed')
         and (i.priority = 'Emergency' or i.status = 'Submitted' or (i.sla_due_at < now() and i.status <> 'On Hold')))`,
       resolvedWeek: sql<number>`(select count(*)::int from issue_events e join issues i on i.id = e.issue_id where i.association_id = ${associations.id} and e.status = 'Resolved' and e.created_at > now() - interval '7 days')`,
+      // residents' new discussion posts waiting for the manager's approval
+      posts: sql<number>`(select count(*)::int from moderation_items m where m.association_id = ${associations.id} and m.state = 'open' and m.kind = 'Discussion post')`,
       homes: sql<number>`(select count(*)::int from units u where u.association_id = ${associations.id})`,
       residents: sql<number>`(select count(distinct m.user_id)::int from unit_members m join units u on u.id = m.unit_id where u.association_id = ${associations.id} and m.status = 'active')`,
     }).from(staffRoles).innerJoin(associations, eq(associations.id, staffRoles.associationId))
@@ -124,18 +126,19 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
   });
 
   /* =============== the operator, in the Owner Portal =============== */
+  const movedNote = (moved: { society: string; from: string }[]) => (moved.length ? ' · moved ' + moved.map(m => `${m.society} from ${m.from}`).join(', ') : '');
   const listVpms = async () => {
     const people = await db.selectDistinct({ id: users.id, name: users.name, phone: users.phone, email: users.email, createdAt: users.createdAt })
       .from(users).innerJoin(staffRoles, eq(staffRoles.userId, users.id)).where(and(eq(staffRoles.role, 'vpm'), isNull(users.deletedAt)));
-    const links = await db.select({ userId: staffRoles.userId, id: associations.id, name: associations.name })
+    const links = await db.select({ userId: staffRoles.userId, id: associations.id, name: associations.name, city: associations.city })
       .from(staffRoles).innerJoin(associations, eq(associations.id, staffRoles.associationId)).where(eq(staffRoles.role, 'vpm'));
     const open = await db.select({ associationId: issues.associationId, n: sql<number>`count(*)::int` }).from(issues)
       .where(sql`${issues.status} not in ('Resolved','Closed')`).groupBy(issues.associationId);
     // who residents see in each society, and how many managers share it
     const primary = await primaryVpms(db);
     return people.map(p => {
-      const societies = links.filter(l => l.userId === p.id).map(({ id, name }) => ({
-        id, name, primary: primary.get(id) === p.id, shared: links.filter(l => l.id === id).length,
+      const societies = links.filter(l => l.userId === p.id).map(({ id, name, city }) => ({
+        id, name, city, primary: primary.get(id) === p.id, shared: links.filter(l => l.id === id).length,
       }));
       const openIn = (list: typeof societies) => list.reduce((n, s) => n + (open.find(o => o.associationId === s.id)?.n ?? 0), 0);
       // a society's open requests belong to its primary manager (the one residents see) — counted there only, so no
@@ -161,8 +164,9 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
       } else {
         [u] = await tx.insert(users).values({ name: b.name, phone: b.phone, email: b.email?.toLowerCase() ?? null }).returning();
       }
+      const moved = await takeSocieties(tx, u!.id, [...new Set(b.associationIds)]);
       await tx.insert(staffRoles).values([...new Set(b.associationIds)].map(associationId => ({ userId: u!.id, associationId, role: 'vpm' as const, title: 'Property Manager' })));
-      await tx.insert(opsActivity).values({ who: op.name, what: `created property manager ${b.name} · ${found.length} ${found.length === 1 ? 'society' : 'societies'}` });
+      await tx.insert(opsActivity).values({ who: op.name, what: `created property manager ${b.name} · ${found.length} ${found.length === 1 ? 'society' : 'societies'}${movedNote(moved)}` });
       return u!.id;
     });
     return reply.status(201).send((await listVpms()).find(v => v.id === id));
@@ -179,9 +183,10 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
     const found = await db.select({ id: associations.id }).from(associations).where(inArray(associations.id, want));
     if (found.length !== want.length) throw notFound('One of those societies');
     await db.transaction(async tx => {
+      const moved = await takeSocieties(tx, id, want);
       await tx.delete(staffRoles).where(and(eq(staffRoles.userId, id), eq(staffRoles.role, 'vpm')));
       await tx.insert(staffRoles).values(want.map(associationId => ({ userId: id, associationId, role: 'vpm' as const, title: 'Property Manager' })));
-      await tx.insert(opsActivity).values({ who: op.name, what: `reassigned ${vpm.name} · now ${want.length} ${want.length === 1 ? 'society' : 'societies'}` });
+      await tx.insert(opsActivity).values({ who: op.name, what: `reassigned ${vpm.name} · now ${want.length} ${want.length === 1 ? 'society' : 'societies'}${movedNote(moved)}` });
     });
     // a society they no longer manage stops showing them to residents
     try { await db.delete(chosenVpms).where(and(eq(chosenVpms.userId, id), sql`${chosenVpms.associationId} not in (${sql.join(want.map(w => sql`${w}`), sql`, `)})`)); } catch { /* not migrated yet: nothing was chosen */ }

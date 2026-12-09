@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { testApp } from './helpers.js';
+import { testApp, withoutManager } from './helpers.js';
 
 /* What the society console used to show from built-in values, and now reads from the server. */
 describe('the console names its own society, counts gratitude notes, and the auto-hold rule is real', () => {
@@ -13,6 +13,8 @@ describe('the console names its own society, counts gratitude notes, and the aut
     admin = (await t.staffIn()).accessToken;
     ananya = (await t.signIn()).accessToken;
     rohit = (await t.signIn('9900112233')).accessToken;
+    // the auto-hold rule is for a society with no property manager (with one, every post waits for them)
+    await withoutManager(t);
   });
   afterAll(async () => { await t?.close(); });
 

@@ -73,6 +73,8 @@ export const subscriptions = pgTable('subscriptions', {
   registration: text('registration').notNull().default(''),
   address: text('address').notNull().default(''),
   since: timestamp('since', { withTimezone: true }).defaultNow().notNull(),
+  /** the Trinize team member who looks after this account: told by email when its renewal comes near */
+  ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'set null' }),
 });
 
 /** monthly adoption readings — the health score's strongest signal */
@@ -113,6 +115,10 @@ export const supportTickets = pgTable('support_tickets', {
   slaDueAt: timestamp('sla_due_at', { withTimezone: true }).notNull(),
   createdAt: at(),
   resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  /** the escalation matrix's level: 1, 2 or 3 (lib/escalation.ts) */
+  level: integer('level').notNull().default(1),
+  /** when it reached this level — the clock for the next step. Tickets older than the matrix start from its arrival. */
+  levelSince: timestamp('level_since', { withTimezone: true }).defaultNow().notNull(),
 }, t => [index().on(t.status)]);
 
 export const ticketReplies = pgTable('ticket_replies', {

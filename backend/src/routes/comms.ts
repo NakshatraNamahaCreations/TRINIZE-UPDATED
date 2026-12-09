@@ -13,6 +13,7 @@ import { audienceLabel, deliver, resolveAudience } from '../lib/comms.js';
 import { notify } from '../lib/community.js';
 import { badRequest, conflict, notFound, parse } from '../lib/http.js';
 import { clip } from '../lib/text.js';
+import { isOwnFile } from '../lib/storage.js';
 
 const Id = z.object({ id: z.uuid() });
 const When = z.iso.datetime({ offset: true });
@@ -114,7 +115,7 @@ export const commsRoutes = ({ config, db, messenger, ai }: Deps): FastifyPluginA
       if (new Date(b.scheduledAt).getTime() < Date.now() - 60_000) throw badRequest('in_the_past', 'Choose a time that hasn’t passed.');
     }
     if (b.expiresAt && new Date(b.expiresAt).getTime() <= Math.max(Date.now(), b.startsAt ? new Date(b.startsAt).getTime() : 0)) throw badRequest('bad_expiry', 'The notice must expire after it starts showing.');
-    if (b.attachmentUrl && !b.attachmentUrl.startsWith(config.PUBLIC_URL + '/files/')) throw badRequest('bad_attachment', 'Upload the attachment first.');
+    if (b.attachmentUrl && !isOwnFile(config, b.attachmentUrl)) throw badRequest('bad_attachment', 'Upload the attachment first.');
   };
   const fields = async (aid: string, b: z.infer<typeof MessageIn>) => ({
     type: b.type, title: b.title, body: b.body, priority: b.type === 'Emergency' ? 'Emergency' as const : b.priority, channels: [...new Set(b.channels)], audience: b.audience as Audience,

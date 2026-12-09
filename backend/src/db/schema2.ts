@@ -11,7 +11,7 @@ export type ContentState = 'published' | 'held' | 'hidden';
 export type ModAction = 'Allowed' | 'Warned author' | 'Rewrite suggested' | 'Hidden';
 /** Restricted: cannot post. Suspended: cannot post, comment, vote or RSVP. Blocked: cannot use the app at all until the office unblocks them. */
 export type Standing = 'Active' | 'Warned' | 'Restricted' | 'Suspended' | 'Blocked';
-export type NotifKind = 'announcements' | 'events' | 'polls' | 'discussions' | 'gratitude' | 'issues' | 'visitors' | 'messages' | 'payments';
+export type NotifKind = 'announcements' | 'events' | 'polls' | 'discussions' | 'gratitude' | 'issues' | 'visitors' | 'messages' | 'payments' | 'parking';
 
 /* ---------- discussions ---------- */
 export const posts = pgTable('posts', {

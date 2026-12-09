@@ -47,10 +47,10 @@ export default function Profile() {
 
       <Sect title={t('profile.prefs')} />
       <Card delay={120} style={{ paddingVertical: 4 }}>
-        <NavRow icon="wallet-outline" title={t('dues.title')} sub={owed === null ? undefined : owed ? t('dues.home.due', { amount: rupees(owed) }) : t('dues.home.clear')} onPress={() => router.push('/dues')} />
-        {LIVE && ME.role === 'Owner' && <NavRow icon="business-outline" title={t('own.title')} sub={t('own.entry.s')} onPress={() => router.push('/owner')} />}
-        {LIVE && <NavRow icon="clipboard-outline" title={t('ins.mine')} sub={t('ins.mine.s')} onPress={() => router.push('/inspections')} />}
-        <NavRow icon="chatbubbles-outline" title={t('profile.messages')} sub={t('profile.messages.s')} onPress={() => router.push('/messages')} />
+        <NavRow icon="wallet-outline" title={t('dues.title')} sub={owed === null ? undefined : owed ? t('dues.home.due', { amount: rupees(owed) }) : t('dues.home.clear')} onPress={() => router.push({ pathname: '/dues', params: { from: '/profile' } })} />
+        {LIVE && ME.role === 'Owner' && <NavRow icon="business-outline" title={t('own.title')} sub={t('own.entry.s')} onPress={() => router.push({ pathname: '/owner', params: { from: '/profile' } })} />}
+        {LIVE && <NavRow icon="clipboard-outline" title={t('ins.mine')} sub={t('ins.mine.s')} onPress={() => router.push({ pathname: '/inspections', params: { from: '/profile' } })} />}
+        {/* "Messages with the office" is not listed here: residents reach the office from Home (Chat now with the property manager) */}
         <NavRow icon="globe-outline" title={t('profile.lang')} sub={LANGS.find(l => l.code === lang)?.native} onPress={() => router.push('/profile/language')} />
         <NavRow icon="notifications-outline" title={t('profile.notif')} sub={blocked ? t('profile.notif.blocked') : t('profile.notif.s', { n: notif.filter(Boolean).length, total: notif.length })} warn={blocked} onPress={() => router.push('/profile/notifications')} />
         <NavRow icon="lock-closed-outline" title={t('profile.privacy')} sub={t('profile.privacy.s')} onPress={() => router.push('/profile/privacy')} />

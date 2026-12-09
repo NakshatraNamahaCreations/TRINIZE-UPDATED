@@ -1,9 +1,10 @@
-import { ArrowRight, Check, ChevronLeft, ChevronRight, CircleAlert, CalendarClock, Minus, PauseCircle, PlayCircle, Plus, Settings2 } from 'lucide-react';
+import { ArrowRight, Check, ChevronLeft, ChevronRight, CircleAlert, CalendarClock, MailCheck, Minus, PauseCircle, PlayCircle, Plus, Settings2 } from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { DataList } from '../components/DataList';
 import { Kpi, Pill } from '../components/ui';
-import { ASSOC, findAssoc, fmtI, fmtL, MODULES, num, PLAN_INFO, stateTone } from '../data/portal';
+import { ConfirmationsList, ConfirmPill } from '../components/Confirmations';
+import { ASSOC, awaitingFor, CONFIRMS, findAssoc, fmtI, fmtL, MODULES, num, PLAN_INFO, stateTone } from '../data/portal';
 import { LIVE } from '../lib/api';
 import { usePortal } from '../store/context';
 import { Onboard } from './Onboard';
@@ -56,6 +57,9 @@ export function ManageSubscription({ id, start = {} }) {
   const before = modulesOf(a.plan), after = modulesOf(plan);
   const gained = after.filter(m => !before.includes(m)), lost = before.filter(m => !after.includes(m));
   const termsOk = amount !== '' && !Number.isNaN(annual) && annual >= 0 && !!renew;
+  // renewing, converting a trial and reactivating wait for the society contact's email confirmation (the server decides; this says so first)
+  const held = a.state === 'Suspended' && state !== 'Suspended' ? 'reactivation' : a.state === 'Trial' && state === 'Active' ? 'conversion' : renew && was.renew && renew > was.renew ? 'renewal' : '';
+  const waiting = LIVE ? awaitingFor(a.id) : null;
 
   const save = async () => {
     if (!LIVE) { toast('Subscription updated', a.n); closeModal(); return; }
@@ -133,7 +137,11 @@ export function ManageSubscription({ id, start = {} }) {
           {state === 'Suspended' && a.state !== 'Suspended' && (
             <div className="callout bad"><CircleAlert size={16} /><div><b>This switches off the society’s access.</b> Its office and residents keep their data, but nobody can use the plan’s modules until it is made active again.</div></div>
           )}
-          {a.state === 'Suspended' && state !== 'Suspended' && <div className="callout good"><Check size={16} /><div><b>Access is restored</b> as soon as you confirm.</div></div>}
+          {a.state === 'Suspended' && state !== 'Suspended' && !held && <div className="callout good"><Check size={16} /><div><b>Access is restored</b> as soon as you confirm.</div></div>}
+          {LIVE && held && changes.length > 0 && (
+            <div className="callout warn"><MailCheck size={16} /><div><b>This {held} waits for the society’s confirmation.</b> {a.admin && a.admin !== '—' ? a.admin : 'The society’s contact'}{a.em ? ` (${a.em})` : ''} is emailed a link; nothing changes until they confirm, within 72 hours.{!a.em && ' There is no contact email on file — add one under Edit details first.'}</div></div>
+          )}
+          {waiting && <div className="callout bad"><CircleAlert size={16} /><div><b>{a.n} is already waiting to confirm “{waiting.title}”.</b> Withdraw that request on the society’s page before asking for another.</div></div>}
           {gained.length > 0 && <div className="mods"><b><Plus size={13} /> {gained.length} module{gained.length === 1 ? '' : 's'} added</b><div>{gained.map(m => <span key={m} className="pill good">{m}</span>)}</div></div>}
           {lost.length > 0 && <div className="mods"><b><Minus size={13} /> {lost.length} module{lost.length === 1 ? '' : 's'} removed</b><div>{lost.map(m => <span key={m} className="pill bad">{m}</span>)}</div></div>}
           {changes.length > 0 && (
@@ -148,7 +156,7 @@ export function ManageSubscription({ id, start = {} }) {
         {step > 0 ? <button className="btn ghost sm" onClick={() => setStep(step - 1)}><ChevronLeft size={14} /> Back</button> : <button className="btn ghost sm" onClick={closeModal}>Cancel</button>}
         <span className="spacer" />
         {step < 2 && <button className="btn sm" onClick={() => setStep(step + 1)} disabled={step === 1 && !termsOk}>{step === 0 ? 'Set the terms' : 'Review changes'} <ChevronRight size={14} /></button>}
-        {step === 2 && <button className={'btn sm' + (state === 'Suspended' && a.state !== 'Suspended' ? ' danger' : '')} onClick={save} disabled={!changes.length || busy}>{busy ? 'Saving…' : state === 'Suspended' && a.state !== 'Suspended' ? 'Suspend the subscription' : 'Confirm changes'}</button>}
+        {step === 2 && <button className={'btn sm' + (state === 'Suspended' && a.state !== 'Suspended' ? ' danger' : '')} onClick={save} disabled={!changes.length || busy}>{busy ? 'Saving…' : state === 'Suspended' && a.state !== 'Suspended' ? 'Suspend the subscription' : LIVE && held ? 'Send for confirmation' : 'Confirm changes'}</button>}
       </div>
     </div>
   );
@@ -221,7 +229,7 @@ export function Subscriptions() {
           columns={[
             { key: 'name', label: 'Association', sort: a => a.n.toLowerCase(), stop: true, cell: a => <button className="a-cell" onClick={() => go('a360', a.id)}><span className="a-logo" style={{ background: a.c, color: a.tc }}>{a.ini}</span><span><b>{a.n}</b><i>{a.billing === 'monthly' ? 'Billed monthly' : 'Billed yearly'}</i></span></button> },
             { key: 'plan', label: 'Plan', dir: 'desc', sort: a => RANK[a.plan], cell: a => <span className={'plan-chip ' + a.plan.toLowerCase()}>{a.plan}</span> },
-            { key: 'state', label: 'State', sort: a => a.state, cell: a => <Pill tone={stateTone(a.state)}>{a.state}</Pill> },
+            { key: 'state', label: 'State', sort: a => a.state, cell: a => <span className="pill-stack"><Pill tone={stateTone(a.state)}>{a.state}</Pill>{LIVE && awaitingFor(a.id) && <span title={awaitingFor(a.id).title}><ConfirmPill status="Awaiting" /></span>}</span> },
             { key: 'annual', label: 'Annual value', right: true, dir: 'desc', sort: a => a.annual, cell: a => <b className="num" style={{ color: 'var(--ink)' }}>{fmtL(a.annual)}</b> },
             { key: 'renewal', label: 'Renewal', sort: a => (a.state === 'Suspended' ? Infinity : a.days), cell: a => <span style={{ whiteSpace: 'nowrap' }}>{a.renew}<i className={'a-sub' + (a.days <= 30 && a.state !== 'Suspended' ? ' warn' : '')}>{a.trial ? 'trial ends ' : ''}{when(a)}</i></span> },
             { key: 'act', label: 'Actions', right: true, stop: true, cell: a => (
@@ -235,6 +243,12 @@ export function Subscriptions() {
             ) },
           ]}
         />
+        {LIVE && (
+          <div className="panel" style={{ marginTop: 14 }}>
+            <div className="panel-h"><div><h3>Waiting for the society to confirm</h3><div className="p-sub" style={{ marginBottom: 0 }}>Onboard, renew, convert, reactivate and remove happen only after the society’s contact confirms by email · the last 30 days</div></div></div>
+            <ConfirmationsList rows={CONFIRMS} empty="No request has been sent in the last 30 days." />
+          </div>
+        )}
         <div className="panel" style={{ marginTop: 14 }}>
           <div className="panel-h"><div><h3>Recent changes</h3><div className="p-sub" style={{ marginBottom: 0 }}>Plan moves, activations and suspensions</div></div></div>
           {history.length ? (

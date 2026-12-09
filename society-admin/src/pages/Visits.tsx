@@ -1,10 +1,10 @@
-import { ArrowCounterClockwise, CalendarCheck, CalendarX, Check, CheckCircle, Plus, Trash, UserCircle, X } from '@phosphor-icons/react';
+import { ArrowCounterClockwise, ArrowSquareOut, CalendarCheck, CalendarX, Check, CheckCircle, Crosshair, MapPin, Plus, Trash, UserCircle, X } from '@phosphor-icons/react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useToast } from '../components/toast-context';
 import { Empty, IconBtn, PageHead, PanelHead, Pill, Stat } from '../components/ui';
 import { ApiError, LIVE } from '../lib/api';
 import { confirmBox } from '../lib/dialog';
-import { addItem, clearPlan, clock, dayLabel, removeItem, savePlan, setDay, siteBoard, updateItem, WEEKDAYS, type SiteBoard, type SiteDay, type SiteItem } from '../lib/visits';
+import { addItem, clearPlan, clearSiteLocation, clock, dayLabel, metres, parseSpot, removeItem, savePlan, setDay, setSiteLocation, siteBoard, updateItem, WEEKDAYS, type SiteBoard, type SiteDay, type SiteItem } from '../lib/visits';
 
 const KINDS = ['Inspection', 'Meeting', 'Follow-up'] as const;
 type Draft = { time: string; title: string; location: string; kind: (typeof KINDS)[number] };
@@ -15,6 +15,12 @@ const small = { fontSize: 12, color: 'var(--ink3)' } as const;
 const at = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
 /** '2h 45m' between two instants */
 const span = (a: string, b: string) => { const m = Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 60000)); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
+const mapUrl = (p: { lat: number; lng: number }) => `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
+/** where the phone was at check-in / check-out, e.g. "Checked in 40 m from the society · checked out 25 m away" */
+const placeLine = (d: SiteDay) => [
+  d.checkInPlace?.distance != null && `Checked in ${metres(d.checkInPlace.distance)} from the society`,
+  d.checkOutPlace?.distance != null && `${d.checkInPlace?.distance != null ? 'checked' : 'Checked'} out ${metres(d.checkOutPlace.distance)} away`,
+].filter(Boolean).join(' · ');
 
 /**
  * Visits & planning: the Virtual Property Manager's weekly on-site visit. The regular slot, residents' requests
@@ -28,6 +34,7 @@ export function Visits() {
   const [adding, setAdding] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(blank);
   const [answer, setAnswer] = useState<{ id: string; date: string; time: string; reply: string } | null>(null);
+  const [spot, setSpot] = useState('');
 
   const fail = useCallback((e: unknown) => toast(e instanceof ApiError ? e.message : 'Something went wrong', undefined, 'warn'), [toast]);
   const load = useCallback(() => siteBoard(28).then(b => { setBoard(b); if (b.plan) setPlanDraft(b.plan); }).catch(fail), [fail]);
@@ -56,6 +63,27 @@ export function Visits() {
   const stopPlan = async () => {
     if (!(await confirmBox('Stop the regular weekly visit? Days already planned stay on the schedule.'))) return;
     void run(clearPlan, 'Regular visit stopped');
+  };
+  const saveSpot = (e: FormEvent) => {
+    e.preventDefault();
+    const p = parseSpot(spot);
+    if (!p) { toast('Paste coordinates like “12.9716, 77.5946”, or a full Google Maps link that shows them', undefined, 'warn'); return; }
+    void run(async () => { await setSiteLocation(p.lat, p.lng); setSpot(''); }, 'Society location saved — the manager checks in within 200 m of it');
+  };
+  const useHere = () => {
+    if (!navigator.geolocation) { toast('This browser can’t share its location — paste the coordinates instead', undefined, 'warn'); return; }
+    navigator.geolocation.getCurrentPosition(
+      p => {
+        setSpot(`${p.coords.latitude.toFixed(6)}, ${p.coords.longitude.toFixed(6)}`);
+        if (p.coords.accuracy > 100) toast(`This computer’s location is only accurate to about ${metres(p.coords.accuracy)} — check it on the map before saving`, undefined, 'warn');
+      },
+      () => toast('Couldn’t read this computer’s location — paste the coordinates instead', undefined, 'warn'),
+      { enableHighAccuracy: true, timeout: 15_000 },
+    );
+  };
+  const removeSpot = async () => {
+    if (!(await confirmBox('Remove the society’s location? The property manager won’t be able to check in to visits until it is set again.'))) return;
+    void run(clearSiteLocation, 'Society location removed');
   };
   const submitItem = (d: SiteDay) => (e: FormEvent) => {
     e.preventDefault();
@@ -107,6 +135,27 @@ export function Visits() {
           </div>
         </form>
       </div>
+
+      {board && (
+        <div className="panel">
+          <PanelHead icon={MapPin} tone={board.site ? 'acc' : 'warn'} title="Society location"
+            sub={board.site
+              ? `${board.site.lat.toFixed(5)}, ${board.site.lng.toFixed(5)} — the property manager can check in and out of a visit only within ${board.site.radius} m of this point`
+              : 'Not set — the property manager can’t check in to visits until you set it'}
+            right={board.site && <a className="a-btn ghost xs" href={mapUrl(board.site)} target="_blank" rel="noreferrer"><ArrowSquareOut size={13} />Open in Google Maps</a>} />
+          <form className="form-grid" onSubmit={saveSpot}>
+            <label className="full">{board.site ? 'Move it to' : 'Coordinates or Google Maps link'}
+              <input className="a-in" value={spot} maxLength={2000} placeholder="e.g. 12.9716, 77.5946" onChange={e => setSpot(e.target.value)} />
+              <span style={small}>In Google Maps, right-click the society’s main gate and click the numbers at the top to copy them.</span>
+            </label>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="a-btn" disabled={busy || !spot.trim()}><Check size={15} />Save</button>
+              <button type="button" className="a-btn ghost" disabled={busy} onClick={useHere}><Crosshair size={15} />Use this computer’s location</button>
+              {board.site && <button type="button" className="a-btn ghost" disabled={busy} onClick={removeSpot}><Trash size={15} />Remove</button>}
+            </div>
+          </form>
+        </div>
+      )}
 
       {!!board?.requests.length && (
         <div className="panel">
@@ -167,6 +216,7 @@ export function Visits() {
               <b style={{ fontSize: 13 }}>{d.checkedOutAt
                 ? `On site ${at(d.checkedInAt)} – ${at(d.checkedOutAt)} · ${span(d.checkedInAt, d.checkedOutAt)}`
                 : `The manager is on site — checked in at ${at(d.checkedInAt)}`}</b>
+              {!!placeLine(d) && <div style={{ ...small, marginTop: 2 }}><MapPin size={12} style={{ verticalAlign: -1 }} /> {placeLine(d)}</div>}
               {!!d.report && <div style={{ fontSize: 13, color: 'var(--ink2)', marginTop: 4, whiteSpace: 'pre-wrap' }}>{d.report}</div>}
             </div>
           )}

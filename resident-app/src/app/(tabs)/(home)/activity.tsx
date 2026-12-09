@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useUI } from '@/components/Overlay';
 import { Btn, Card, CountUp, FadeIn, Header, Icon, Meta, Screen, Txt, type IconName } from '@/components/ui';
@@ -75,6 +75,14 @@ export default function Activity() {
 
   // on opening, and again when pulled to refresh
   useFocusEffect(useCallback(() => { void load(); }, [load]));
+  // a note sent from this page's own sheet never leaves the page, so focus doesn't fire: read again once it lands
+  const sentCount = state.gratitudes.length;
+  const seen = useRef(sentCount);
+  useEffect(() => {
+    if (kind !== 'gratitudes' || seen.current === sentCount) return;
+    seen.current = sentCount;
+    void load();
+  }, [kind, sentCount, load]);
 
   const list = rows ?? local();
   const count = kind === 'days' ? (days?.total ?? my.days) : (total ?? my[kind]);

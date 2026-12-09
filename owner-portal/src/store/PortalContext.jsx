@@ -128,35 +128,55 @@ export function PortalProvider({ children }) {
   }, [toast, log, reload, fail]);
 
   /** connected only: plan, state, annual value or renewal date of an account */
+  /** a request held for the society contact's email confirmation: say who must answer, and whether the email left */
+  const awaiting = useCallback(w => {
+    if (w.delivery === 'Sent' || w.delivery === 'Delivered') toast('Waiting for ' + (w.contactName || w.email) + ' to confirm', 'We emailed ' + w.email + '. Nothing changes until they confirm — the link works for 72 hours.', 'outbox_tray');
+    else if (w.delivery === 'Logged') toast('Request saved · email written to the server log', 'This server has no mail provider connected, so ' + w.email + ' was not emailed. The confirmation link is in the server log; send it again once mail is switched on.', 'warning');
+    else toast('Request saved, but the email was not sent', (w.delivery === 'Skipped' ? 'Email is switched off on this server' : 'The mail provider refused it') + '. Send it again from the request once mail works.', 'warning');
+  }, [toast]);
+
   const updateSubscription = useCallback(async (id, patch, msg) => {
     try {
-      await live.setSubscription(id, patch);
-      toast(msg ?? 'Subscription updated', findAssoc(id)?.n, 'check_mark_button');
+      const r = await live.setSubscription(id, patch);
+      if (r?.awaiting) awaiting(r.awaiting);
+      else toast(msg ?? 'Subscription updated', findAssoc(id)?.n, 'check_mark_button');
       await reload();
       return true;
     } catch (e) { fail(e); return false; }
-  }, [toast, reload, fail]);
+  }, [toast, reload, fail, awaiting]);
 
   /** connected only: a new society with its subscription and first admin login; resolves to an error message or null */
   const onboardAssociation = useCallback(async body => {
     try {
-      const a = await live.onboard(body);
+      const r = await live.onboard(body);
       await reload();
       setModal(null);
-      toast(a.name + ' onboarded', a.adminLogin ? 'Its admin can sign in to the society console now.' : 'No console login was created for its admin.', 'check_mark_button');
-      navigate('/associations/' + a.id);
+      // nothing is created until the society's contact confirms by email
+      awaiting(r.awaiting);
+      navigate('/associations');
       return null;
     } catch (e) { return e?.message ?? 'Something went wrong.'; }
-  }, [toast, reload, navigate]);
+  }, [reload, navigate, awaiting]);
 
   /* ---- property managers (VPMs): each resolves to an error message, or null on success ---- */
   const societiesOf = ids => ids.map(id => ({ id, name: findAssoc(id)?.n ?? '' }));
+  /* demo data: one society, one manager — the same rule as the server's */
+  const moveDemoSocieties = (self, ids) => {
+    for (const v of VPMS.filter(x => x.id !== self)) {
+      if (v.societies.some(s => ids.includes(s.id)) && v.societies.every(s => ids.includes(s.id)))
+        return `${v.societies.map(s => s.name).join(' and ')} ${v.societies.length === 1 ? 'is the only society' : 'are the only societies'} ${v.name} looks after. Give ${v.name} another society first, or remove ${v.name}.`;
+    }
+    VPMS.forEach(v => { if (v.id !== self) v.societies = v.societies.filter(s => !ids.includes(s.id)); });
+    return null;
+  };
   const createManager = useCallback(async v => {
     if (LIVE) {
       try { await live.createVpm({ name: v.name, phone: v.phone, email: v.email || undefined, associationIds: v.associationIds }); await reload(); }
       catch (e) { return e?.message ?? 'Something went wrong.'; }
     } else {
       if (VPMS.some(x => x.phone === v.phone)) return 'That number already belongs to a property manager.';
+      const refused = moveDemoSocieties(null, v.associationIds);
+      if (refused) return refused;
       VPMS.push({ id: 'vpm-' + Date.now(), name: v.name, phone: v.phone, email: v.email || null, societies: societiesOf(v.associationIds), openIssues: 0 });
       setVpms([...VPMS]);
       log('created property manager ' + v.name);
@@ -172,6 +192,8 @@ export function PortalProvider({ children }) {
       try { await live.setVpmSocieties(id, associationIds); await reload(); }
       catch (e) { return e?.message ?? 'Something went wrong.'; }
     } else {
+      const refused = moveDemoSocieties(id, associationIds);
+      if (refused) return refused;
       m.societies = societiesOf(associationIds);
       setVpms([...VPMS]);
       log('reassigned ' + m.name);
@@ -197,18 +219,6 @@ export function PortalProvider({ children }) {
   }, [reload, toast, log]);
 
   /** make this manager the one residents of a society see and call, when several manage it */
-  const makePrimary = useCallback(async (id, associationId) => {
-    const m = VPMS.find(x => x.id === id), society = findAssoc(associationId)?.n ?? 'that society';
-    if (LIVE) {
-      try { await live.setPrimaryVpm(id, associationId); await reload(); }
-      catch (e) { toast('Couldn’t change it', e?.message ?? 'Something went wrong.', 'warning'); return; }
-    } else {
-      VPMS.forEach(v => v.societies.forEach(s => { if (s.id === associationId) s.primary = v.id === id; }));
-      setVpms([...VPMS]);
-      log(`made ${m.name} the primary property manager for ${society}`);
-    }
-    toast(`${m.name} is now shown to residents`, `Residents of ${society} see and call ${m.name.split(' ')[0]}. The other managers keep working the requests.`, 'check_mark_button');
-  }, [reload, toast, log]);
 
   /* ---- copilot ---- */
   const openCop = useCallback(() => setCop(c => ({ ...c, open: true, log: c.log.length ? c.log : [COPILOT_INTRO] })), []);
@@ -235,13 +245,13 @@ export function PortalProvider({ children }) {
 
   const value = useMemo(() => ({
     done, feed, issues, vpms, view, patchView, ready, loadError, version, reload,
-    go, doAct, chase, recordPayment, assignIssue, updateSubscription, onboardAssociation,
-    createManager, assignManager, removeManager, makePrimary, toast,
+    go, doAct, chase, recordPayment, assignIssue, updateSubscription, onboardAssociation, awaiting,
+    createManager, assignManager, removeManager, toast,
     toastMsg, modal, openModal, closeModal,
     cmdkOpen, setCmdkOpen, tip, showTip, hideTip,
     cop, openCop, closeCop, copAsk,
-  }), [done, feed, issues, vpms, view, patchView, ready, loadError, version, reload, go, doAct, chase, recordPayment, assignIssue, updateSubscription, onboardAssociation,
-    createManager, assignManager, removeManager, makePrimary, toast, toastMsg, modal, openModal, closeModal, cmdkOpen, tip, showTip, hideTip, cop, openCop, closeCop, copAsk]);
+  }), [done, feed, issues, vpms, view, patchView, ready, loadError, version, reload, go, doAct, chase, recordPayment, assignIssue, updateSubscription, onboardAssociation, awaiting,
+    createManager, assignManager, removeManager, toast, toastMsg, modal, openModal, closeModal, cmdkOpen, tip, showTip, hideTip, cop, openCop, closeCop, copAsk]);
 
   return <PortalCtx.Provider value={value}>{children}</PortalCtx.Provider>;
 }

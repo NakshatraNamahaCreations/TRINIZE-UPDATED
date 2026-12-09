@@ -253,7 +253,7 @@ export default function Assistant() {
                 </View>
               )}
               {!!m.link && (
-                <Pressable onPress={() => router.navigate(m.link!.href as Href)} accessibilityRole="button" style={({ pressed }) => [s.linkBtn, pressed && { opacity: 0.8 }]}>
+                <Pressable onPress={() => router.navigate(fromAssistant(m.link!.href as Href))} accessibilityRole="button" style={({ pressed }) => [s.linkBtn, pressed && { opacity: 0.8 }]}>
                   <Txt w={800} style={{ fontSize: 13, color: '#fff' }}>{m.link.label}</Txt>
                   <Icon name="arrow-forward" size={15} color="#fff" />
                 </Pressable>
@@ -299,6 +299,11 @@ export default function Assistant() {
  * "Source: Announcement AN-118" opens that notice; a live record opens its screen (QA A-13). A handbook passage
  * has no screen of its own, so its source is plain text rather than a link that does nothing.
  */
+/** a screen opened from a reply comes back to the chat, not to the top of its own tab */
+function fromAssistant(href: Href): Href {
+  return typeof href === 'string' ? ({ pathname: href, params: { from: '/assistant' } } as Href) : href;
+}
+
 function sourceHref(src: string): Href | null {
   const an = /Announcement (AN-\d+)/.exec(src);
   if (an) return `/announcements/${an[1]}` as Href;
@@ -322,7 +327,7 @@ function SourceLine({ src }: { src: string }) {
     </>
   );
   return href
-    ? <Pressable onPress={() => router.navigate(href)} accessibilityRole="link" accessibilityLabel={t('ai.openSource', { src })} hitSlop={6} style={({ pressed }) => [s.src, pressed && { opacity: 0.6 }]}>{line}</Pressable>
+    ? <Pressable onPress={() => router.navigate(fromAssistant(href))} accessibilityRole="link" accessibilityLabel={t('ai.openSource', { src })} hitSlop={6} style={({ pressed }) => [s.src, pressed && { opacity: 0.6 }]}>{line}</Pressable>
     : <View style={s.src}>{line}</View>;
 }
 

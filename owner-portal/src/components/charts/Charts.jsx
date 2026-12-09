@@ -88,7 +88,8 @@ export function UsageChart({ assoc }) {
 
 export function BilledChart() {
   const tip = useTipProps();
-  const d = BILLED, W = 520, H = 170, PL = 40, PR = 8, PT = 10, PB = 24;
+  // drawn narrower than the others: it sits in half-width panels, where a 520-wide drawing shrinks its labels to unreadable
+  const d = BILLED, W = 400, H = 170, PL = 44, PR = 8, PT = 10, PB = 24;
   if (!d.length) return <Short>No invoices yet.</Short>;
   const mx = Math.max(...d.map(r => r[1])) * 1.1 || 1;
   const bw = (W - PL - PR) / d.length;
@@ -98,7 +99,7 @@ export function BilledChart() {
       {[0, mx / 2, mx].map(v => (
         <g key={v}>
           <line x1={PL} y1={y(v)} x2={W - PR} y2={y(v)} stroke="#EFEEE9" />
-          <text x={PL - 6} y={y(v) + 3.5} fill="#76747F" fontSize="9" textAnchor="end" className="num">{fmtL(Math.round(v))}</text>
+          <text x={PL - 6} y={y(v) + 4} fill="#76747F" fontSize="11" textAnchor="end" className="num">{fmtL(Math.round(v))}</text>
         </g>
       ))}
       {d.map(([m, inv, col, full = m + ' 2026'], i) => {
@@ -107,7 +108,7 @@ export function BilledChart() {
           <g key={m}>
             <rect x={x0} y={y(inv)} width={w} height={H - PB - y(inv)} rx="3" fill="var(--s1)" {...tip(<Tip head={fmtI(inv) + ' invoiced'} line={full} />)} />
             <rect x={x0 + w + 2} y={y(col)} width={w} height={H - PB - y(col)} rx="3" fill="var(--s2)" {...tip(<Tip head={fmtI(col) + ' collected'} line={full} />)} />
-            <text x={x0 + w} y={H - 8} fill="#76747F" fontSize="9" textAnchor="middle">{m}</text>
+            <text x={x0 + w} y={H - 7} fill="#76747F" fontSize="11" textAnchor="middle">{m}</text>
           </g>
         );
       })}

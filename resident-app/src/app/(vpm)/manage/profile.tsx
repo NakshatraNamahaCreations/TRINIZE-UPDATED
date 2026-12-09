@@ -1,10 +1,10 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUI } from '@/components/Overlay';
 import { NavRow } from '@/components/Settings';
-import { Avatar, Check, Head, PageTop, Panel, Sheet } from '@/components/vpm/Kit';
+import { Check, Head, PageTop, Panel, Sheet } from '@/components/vpm/Kit';
 import { cleanRef, emptyTask, groupOf, GROUPS, sortTasks, TaskFields, TaskMeta, type TaskDraft } from '@/components/vpm/Tasks';
 import { Btn, Icon, Meta, Txt } from '@/components/ui';
 import { LANGS, useT } from '@/i18n';
@@ -98,7 +98,8 @@ export default function VpmProfile() {
       <PageTop title={t('mgr.p.title')} onBack={() => (router.canGoBack() ? router.back() : router.navigate('/manage'))} />
       <ScrollView contentContainerStyle={{ paddingBottom: 30 + insets.bottom }}>
         <Panel style={s.who}>
-          <Avatar name={me?.name ?? ''} size={64} />
+          {/* the company's logo, not the manager's initials */}
+          <Image source={require('../../../../assets/icon.png')} style={s.logo} accessibilityIgnoresInvertColors importantForAccessibility="no" />
           <View style={{ flex: 1 }}>
             <Txt w={800} style={{ fontSize: 19 }}>{me?.name ?? ' '}</Txt>
             <Meta style={{ fontSize: 13.5, marginTop: 2 }}>{t('pm.p.role', { n: societies.length })}</Meta>
@@ -253,6 +254,7 @@ export default function VpmProfile() {
 
 const s = StyleSheet.create({
   who: { flexDirection: 'row', gap: 14, alignItems: 'center', marginTop: 4 },
+  logo: { width: 64, height: 64, borderRadius: 32 },
   task: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, marginBottom: 10 },
   group: { fontSize: 12.5, color: C.ink2, paddingHorizontal: 18, marginBottom: 8, marginTop: 2, letterSpacing: 0.3 },
   doneToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', padding: 8 },

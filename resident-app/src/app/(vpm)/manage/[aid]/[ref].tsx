@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUI } from '@/components/Overlay';
 import { ago, Avatar, CATEGORY_ICON, Option, PageTop, Panel, Sheet, slaLine, statusWord } from '@/components/vpm/Kit';
 import { Chip } from '@/components/Sheets';
+import { VideoClip } from '@/components/VideoClip';
 import { Btn, Card, EmptyState, Icon, Input, Meta, Pill, Row, Sect, Txt } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
 import { API_URL, ApiError } from '@/lib/api';
@@ -43,6 +44,8 @@ export default function VpmTicket() {
   const [vlist, setVlist] = useState<VendorRow[]>([]);
   const [vendorId, setVendorId] = useState('');
   const [access, setAccess] = useState('');
+  // why another vendor takes over the job — required when it already has one
+  const [why, setWhy] = useState('');
   const [note, setNote] = useState('');
   const [days] = useState(() => ['Today', ...nextDays(6)]);
   const [day, setDay] = useState(0);
@@ -85,11 +88,13 @@ export default function VpmTicket() {
     side();
   }, [aid, ref, fail, side]);
 
+  /** another vendor than the one the job already has */
+  const changingTo = (id: string) => !!it?.vendor && !!id && id !== vlist.find(v => v.name === it.vendor)?.id;
   /** send a vendor — picking it up first when nobody has; changing one puts the job on hold for a moment, then gives it to the new vendor */
   const sendVendor = () => act(async () => {
     if (it?.status === 'Submitted') await move(aid, ref, 'Acknowledged');
     if (it?.status === 'Assigned' || it?.status === 'In Progress') await move(aid, ref, 'On Hold', { note: t('pm.q.changingVendor') });
-    const r = await move(aid, ref, 'Assigned', { vendorId, accessNote: access.trim() || undefined });
+    const r = await move(aid, ref, 'Assigned', { vendorId, accessNote: access.trim() || undefined, ...(changingTo(vendorId) ? { reason: why.trim() } : {}) });
     setSheet(null);
     return r;
   }, t('mgr.assigned'));
@@ -215,10 +220,11 @@ export default function VpmTicket() {
           </View>
         )}
         {!closed && <Meta style={{ fontSize: 12.5, marginHorizontal: 18, marginTop: 2 }}>{t('mgr.respondBy')}: {when(it.slaDueAt)}</Meta>}
-        {(it.updates.some(u => u.text) || it.updates.some(u => u.photoUrl)) && (
+        {it.updates.some(u => u.text || u.photoUrl || u.videoUrl) && (
           <Panel style={{ marginTop: 12 }}>
             {it.updates.filter(u => u.text).map((u, i) => <Txt key={i} style={s.body}>“{u.text}”</Txt>)}
             {it.updates.filter(u => u.photoUrl).map((u, i) => <Image key={i} source={{ uri: u.photoUrl! }} style={s.photo} resizeMode="cover" />)}
+            {it.updates.filter(u => u.videoUrl).map((u, i) => <VideoClip key={'v' + i} uri={u.videoUrl!} style={{ marginTop: 8 }} />)}
           </Panel>
         )}
 
@@ -257,11 +263,11 @@ export default function VpmTicket() {
         {!closed && (
           <View style={{ marginHorizontal: 16, gap: 10 }}>
             {it.status === 'Submitted' && <Btn full icon="hand-right-outline" label={t('pm.q.start')} disabled={busy} onPress={() => act(() => move(aid, ref, 'Acknowledged'), t('mgr.acknowledged'))} style={s.primary} textStyle={s.primaryT} />}
-            {it.status === 'Acknowledged' && <Btn full icon="construct-outline" label={t('pm.q.sendVendor')} disabled={busy} onPress={() => { setVendorId(''); setAccess(''); setSheet('vendor'); }} style={s.primary} textStyle={s.primaryT} />}
+            {it.status === 'Acknowledged' && <Btn full icon="construct-outline" label={t('pm.q.sendVendor')} disabled={busy} onPress={() => { setVendorId(''); setAccess(''); setWhy(''); setSheet('vendor'); }} style={s.primary} textStyle={s.primaryT} />}
             {(it.status === 'Assigned' || it.status === 'In Progress') && <Btn full icon="checkmark-circle-outline" label={t('pm.q.fixed')} disabled={busy} onPress={() => { setFixNote(''); setSheet('fix'); }} style={s.primary} textStyle={s.primaryT} />}
             {it.status === 'On Hold' && <Btn full icon="play-outline" label={t('mgr.resume')} disabled={busy} onPress={() => act(() => move(aid, ref, it.vendor ? 'Assigned' : 'In Progress', { note: t('mgr.resumedNote') }), t('mgr.saved'))} style={s.primary} textStyle={s.primaryT} />}
-            {it.status === 'Submitted' && <Btn full variant="ghost" icon="construct-outline" label={t('pm.q.sendVendor')} disabled={busy} onPress={() => { setVendorId(''); setAccess(''); setSheet('vendor'); }} style={s.second} textStyle={s.secondT} />}
-            {(it.status === 'Assigned' || it.status === 'In Progress') && <Btn full variant="ghost" icon="swap-horizontal" label={t('pm.q.changeVendor')} disabled={busy} onPress={() => { setVendorId(''); setAccess(it.accessNote ?? ''); setSheet('vendor'); }} style={s.second} textStyle={s.secondT} />}
+            {it.status === 'Submitted' && <Btn full variant="ghost" icon="construct-outline" label={t('pm.q.sendVendor')} disabled={busy} onPress={() => { setVendorId(''); setAccess(''); setWhy(''); setSheet('vendor'); }} style={s.second} textStyle={s.secondT} />}
+            {(it.status === 'Assigned' || it.status === 'In Progress') && <Btn full variant="ghost" icon="swap-horizontal" label={t('pm.q.changeVendor')} disabled={busy} onPress={() => { setVendorId(''); setAccess(it.accessNote ?? ''); setWhy(''); setSheet('vendor'); }} style={s.second} textStyle={s.secondT} />}
             <Btn full variant="ghost" icon="calendar-outline" label={t('pm.q.addVisit')} disabled={busy} onPress={openVisits} style={s.second} textStyle={s.secondT} />
           </View>
         )}
@@ -458,14 +464,21 @@ export default function VpmTicket() {
       </ScrollView>
 
       <Sheet visible={sheet === 'vendor'} onClose={() => setSheet(null)} title={t(it.vendor ? 'pm.q.changeVendor' : 'pm.q.sendVendor')} sub={it.title}>
+        {!!it.vendor && <Meta style={{ marginTop: 4, fontSize: 13.5 }}>{t('pm.q.nowWith', { name: it.vendor })}</Meta>}
         <Txt w={800} style={s.sheetLabel}>{t('pm.q.whoGoes')}</Txt>
         {!vlist.length && <Meta>{t('pm.q.noVendors')}</Meta>}
-        {best.map(v => (
+        {/* changing the vendor: the one already on the job isn't a choice */}
+        {best.filter(v => !(withVendor && v.name === it.vendor)).map(v => (
           <Option key={v.id} on={vendorId === v.id} title={v.name} sub={vendorLine(v)} badge={matches(v, it.category) ? t('pm.q.best') : undefined} onPress={() => setVendorId(v.id)} />
         ))}
+        {changingTo(vendorId) && <>
+          <Txt w={800} style={s.sheetLabel}>{t('pm.q.why')}</Txt>
+          <Input value={why} onChangeText={setWhy} placeholder={t('pm.q.whyPh')} maxLength={300} multiline style={{ minHeight: 70, textAlignVertical: 'top' }} accessibilityLabel={t('pm.q.why')} />
+          <Meta style={{ marginTop: 6, fontSize: 12.5 }}>{t('pm.q.whySeen')}</Meta>
+        </>}
         <Txt w={800} style={s.sheetLabel}>{t('mgr.access')}</Txt>
         <Input value={access} onChangeText={setAccess} placeholder={t('mgr.accessPh')} maxLength={300} />
-        <Btn full icon="construct-outline" label={vendorId ? t('pm.q.sendName', { name: vlist.find(v => v.id === vendorId)?.name ?? '' }) : t('pm.q.pickFirst')} disabled={busy || !vendorId}
+        <Btn full icon="construct-outline" label={vendorId ? t('pm.q.sendName', { name: vlist.find(v => v.id === vendorId)?.name ?? '' }) : t('pm.q.pickFirst')} disabled={busy || !vendorId || (changingTo(vendorId) && why.trim().length < 5)}
           onPress={() => void sendVendor()} style={{ marginHorizontal: 0, marginTop: 16, minHeight: 50 }} />
       </Sheet>
 

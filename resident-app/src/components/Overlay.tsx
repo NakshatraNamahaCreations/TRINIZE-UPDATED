@@ -19,6 +19,9 @@ type UI = {
 };
 
 const UICtx = createContext<UI | null>(null);
+/** the toast on screen right now, kept apart from UICtx so showing one doesn't re-render every screen */
+type Shown = { msg: string; icon: IconName; key: number } | null;
+const ToastCtx = createContext<{ shown: Shown; done: () => void } | null>(null);
 
 export function useUI() {
   const ui = useContext(UICtx);
@@ -39,6 +42,9 @@ export function UIProvider({ children }: { children: ReactNode }) {
     setTimeout(() => setBursts(b => b.filter(x => x !== id)), 2000);
   }, []);
 
+  const done = useCallback(() => setToastMsg(null), []);
+  const shown = useMemo(() => ({ shown: toastMsg, done }), [toastMsg, done]);
+
   const value = useMemo<UI>(() => ({
     toast, confetti, sheet, item,
     openSheet: (k, it) => { setItem(it ?? null); setSheet(k); },
@@ -47,11 +53,21 @@ export function UIProvider({ children }: { children: ReactNode }) {
 
   return (
     <UICtx.Provider value={value}>
-      {children}
-      {bursts.map(id => <Confetti key={id} />)}
-      {toastMsg && <Toast key={toastMsg.key} msg={toastMsg.msg} icon={toastMsg.icon} onDone={() => setToastMsg(null)} />}
+      <ToastCtx.Provider value={shown}>
+        {children}
+        {bursts.map(id => <Confetti key={id} />)}
+        {toastMsg && <Toast key={toastMsg.key} msg={toastMsg.msg} icon={toastMsg.icon} onDone={done} />}
+      </ToastCtx.Provider>
     </UICtx.Provider>
   );
+}
+
+/** The same toast, drawn inside a sheet or dialog. A React Native Modal is a window of its own above the app, so the
+   app's toast sits underneath it: "write something first" from a sheet's button was never seen and the button looked dead. */
+export function ModalToast() {
+  const ctx = useContext(ToastCtx);
+  if (!ctx?.shown) return null;
+  return <Toast key={ctx.shown.key} msg={ctx.shown.msg} icon={ctx.shown.icon} onDone={ctx.done} />;
 }
 
 /** Renders **bold** segments; everything else plain. */

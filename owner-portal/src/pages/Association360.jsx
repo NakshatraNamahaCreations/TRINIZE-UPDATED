@@ -4,16 +4,28 @@ import { useParams } from 'react-router';
 import { UsageChart } from '../components/charts/Charts';
 import { DataList } from '../components/DataList';
 import { CommunityPanel, Kpi, Pill, Ring } from '../components/ui';
-import { bandColor, COMMUNITY_SIM_URL, findAssoc, fmtL, health, initials, INVOICES, num, payTone, priTone, slaTone, stateTone, statusTone } from '../data/portal';
+import { awaitingFor, bandColor, COMMUNITY_SIM_URL, findAssoc, fmtL, health, initials, INVOICES, num, payTone, priTone, slaTone, stateTone, statusTone } from '../data/portal';
 import { LIVE } from '../lib/api';
-import { addPlots, assocDetail } from '../lib/live';
+import { assocDetail, operators } from '../lib/live';
 import { usePortal } from '../store/context';
+import { AwaitingBanner } from '../components/Confirmations';
 import { EditSociety, RaiseInvoice, RemoveSociety } from './AccountActions';
+import { DocumentsPanel } from './Documents';
 import { ManageSubscription } from './Subscriptions';
+import { SetUpUnits } from './SetUpUnits';
 
 /** The account's subscription at a glance; changing it is its own guided flow. */
 function Subscription({ a }) {
-  const { openModal, go } = usePortal();
+  const { openModal, go, updateSubscription } = usePortal();
+  const [team, setTeam] = useState([]);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { operators().then(setTeam).catch(() => {}); }, []);
+  const setOwner = async e => {
+    const ownerId = e.target.value || null;
+    setSaving(true);
+    await updateSubscription(a.id, { ownerId }, ownerId ? 'Account owner: ' + (team.find(o => o.id === ownerId)?.name ?? '') : 'No account owner');
+    setSaving(false);
+  };
   return (
     <div className="panel">
       <div className="panel-h">
@@ -27,49 +39,20 @@ function Subscription({ a }) {
         <div><span>{a.trial ? 'Trial ends' : 'Renews'}</span><b>{a.renew}</b></div>
         <button className="btn sm" onClick={() => openModal(<ManageSubscription id={a.id} />)}>Manage subscription</button>
       </div>
-    </div>
-  );
-}
-
-/** Set up a run of numbered plots for the society, e.g. P-001 to P-096 in "Phase 1". */
-function SetUpPlots({ a, onDone }) {
-  const left = Math.max(1, a.plots - a.homes.length);
-  const [f, setF] = useState({ block: '', prefix: 'P', from: String(a.homes.length + 1), to: String(a.homes.length + left), flatType: a.type === 'Apartment' ? '' : 'Plot' });
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState(null);
-  const set = k => e => setF(v => ({ ...v, [k]: e.target.value }));
-  const digits = k => e => setF(v => ({ ...v, [k]: e.target.value.replace(/\D/g, '') }));
-  const from = Number(f.from), to = Number(f.to), count = to >= from && from > 0 ? to - from + 1 : 0;
-  const block = f.block.trim(), prefix = f.prefix.trim().toUpperCase(), width = Math.max(3, f.to.length);
-  const code = n => `${prefix}-${String(n).padStart(width, '0')}`;
-  const ready = block && prefix && count > 0 && count <= 2000;
-
-  const submit = async e => {
-    e.preventDefault();
-    if (!ready || busy) return;
-    setBusy(true); setMsg(null);
-    try {
-      const units = Array.from({ length: count }, (_, i) => ({ code: code(from + i), tower: block, label: `${block}, Plot ${from + i}`, flatType: f.flatType, occupancy: 'Vacant' }));
-      const r = await addPlots(a.id, units);
-      setMsg({ ok: true, text: `${r.added} added${r.skipped ? ` · ${r.skipped} already existed` : ''}.` });
-      await onDone();
-    } catch (err) {
-      setMsg({ ok: false, text: err?.message || 'That didn’t go through.' });
-    } finally { setBusy(false); }
-  };
-
-  return (
-    <form onSubmit={submit} style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', alignItems: 'end', marginTop: 14 }}>
-      <label className="fl">Block or phase<input className="in" value={f.block} onChange={set('block')} maxLength={40} placeholder="Phase 1" /></label>
-      <label className="fl">Short code<input className="in" value={f.prefix} onChange={set('prefix')} maxLength={8} placeholder="P" /></label>
-      <label className="fl">From number<input className="in num" inputMode="numeric" value={f.from} onChange={digits('from')} /></label>
-      <label className="fl">To number<input className="in num" inputMode="numeric" value={f.to} onChange={digits('to')} /></label>
-      <label className="fl">Type<select className="in" value={f.flatType} onChange={set('flatType')}>{['', 'Plot', 'Villa', '1BHK', '2BHK', '3BHK', '4BHK'].map(t => <option key={t} value={t}>{t || 'Not set'}</option>)}</select></label>
-      <button className="btn" type="submit" disabled={!ready || busy}>{busy ? 'Adding…' : count > 0 ? `Add ${num(count)} plot${count === 1 ? '' : 's'}` : 'Add plots'}</button>
-      <div style={{ gridColumn: '1 / -1', fontSize: 12, color: msg ? (msg.ok ? 'var(--good)' : 'var(--bad)') : 'var(--ink3)' }} role="status">
-        {msg ? msg.text : ready ? `Creates ${code(from)} to ${code(to)} in ${block}, all marked vacant. Numbers that already exist are skipped.` : count > 2000 ? 'Add at most 2,000 at a time.' : 'Name the block, then choose the range of plot numbers.'}
+      <div className="owner-row">
+        <label className="fl" style={{ margin: 0, minWidth: 220 }}>Account owner at Trinize
+          <select className="in" value={a.ownerId ?? ''} onChange={setOwner} disabled={saving}>
+            <option value="">Nobody yet</option>
+            {team.map(o => <option key={o.id} value={o.id}>{o.name}{o.title ? ' · ' + o.title : ''}</option>)}
+            {a.ownerId && team.length > 0 && !team.some(o => o.id === a.ownerId) && <option value={a.ownerId}>A former team member</option>}
+          </select>
+        </label>
+        <div className="p-sub" style={{ margin: 0, flex: 1, minWidth: 220 }}>
+          Emailed when the renewal is 60, 30 and 7 days away; the society’s property managers are told in their app.
+          {a.notices?.length > 0 && <> Sent so far: {a.notices.map(n => (n.days ? `${n.days}-day` : 'by hand')).join(', ')}.</>}
+        </div>
       </div>
-    </form>
+    </div>
   );
 }
 
@@ -129,11 +112,13 @@ export function Association360() {
             <button className="btn sm ghost danger-txt" onClick={() => openModal(<RemoveSociety id={a.id} />)}><Trash2 size={13} /> Remove society</button>
           </div>}
         </div>
-        <div className="healthbox">
+        <div className="healthbox" title={'Account health score, out of 100: owner adoption (×0.35), payment state, the 90-day usage trend and recent support tickets. 75+ Healthy · 52–74 Watch · below 52 At risk. A suspended account is held at 12 (Critical) until it is reactivated.'}>
           <div className="ring"><Ring pct={h.score} size={56} color={col} /><b className="num" style={{ color: col }}>{h.score}</b></div>
-          <div className="hl"><b style={{ color: col }}>{h.band}</b><span>{h.why}</span></div>
+          <div className="hl"><span className="hl-k">Health score · {h.score}/100</span><b style={{ color: col }}>{h.band}</b><span>{h.why}</span></div>
         </div>
       </div>
+
+      {LIVE && <AwaitingBanner c={awaitingFor(a.id)} />}
 
       <div className={'att ' + (h.band === 'Healthy' ? 'good' : 'warn')} style={{ marginBottom: 16 }}>
         <div className="t">What matters on this account</div>
@@ -226,22 +211,23 @@ export function Association360() {
               <h3>Plots & flats</h3>
               <div className="p-sub">None of the {num(a.plots)} contracted plots is set up on the app yet</div>
               <div style={{ fontSize: 13, color: 'var(--ink2)', maxWidth: '75ch' }}>
-                The {num(a.plots)} is the size agreed when the society was onboarded. The plots themselves are set up below, or by the society’s office in its own console (<b>Users &amp; units → Flats → Add flats</b>, which can also build a tower floor by floor).
+                The {num(a.plots)} is the size agreed when the society was onboarded. Set the homes up below — a tower floor by floor with each flat’s type (1BHK, 2BHK, 3BHK…), or numbered plots — or leave it to the society’s office in its own console (<b>Users &amp; units → Flats → Add flats</b>).
               </div>
-              <SetUpPlots a={a} onDone={reload} />
+              <SetUpUnits a={a} onDone={reload} />
             </div>
           )}
           {a.homes.length > 0 && a.homes.length < a.plots && (
             <div className="panel" style={{ marginTop: 14, marginBottom: 0 }}>
               <h3>Add more plots</h3>
               <div className="p-sub">{num(a.plots - a.homes.length)} of the contracted {num(a.plots)} are still to be set up</div>
-              <SetUpPlots key={a.homes.length} a={a} onDone={reload} />
+              <SetUpUnits key={a.homes.length} a={a} onDone={reload} />
             </div>
           )}
         </div>
       )}
 
       {LIVE && <Subscription a={a} />}
+      {LIVE && a.detail && <DocumentsPanel a={a} onChange={reload} />}
 
       {iss.length > 0 && (
         <div style={{ marginBottom: 14 }}>

@@ -1,8 +1,8 @@
-import { and, eq, gte, sql } from 'drizzle-orm';
+import { and, eq, gte, ne, sql } from 'drizzle-orm';
 import type { DB } from '../db/client.js';
-import { aiBudgets, aiUsage } from '../db/schema.js';
+import { aiBudgets, aiUsage, platformSettings } from '../db/schema.js';
 import type { Ai } from './ai.js';
-import { costOf, currentAssociation, type Prices } from './usage.js';
+import { costOf, currentAssociation, currentUser, type Prices } from './usage.js';
 
 /*
  * A society's monthly AI spending cap. The operator sets it in dollars; once the society's spend this India-time
@@ -57,9 +57,64 @@ async function overCap(db: Reader, prices: Prices) {
   return cap !== null && (await monthSpend(db, prices, aid)) >= cap;
 }
 
+/* ---------- each person's monthly token allowance ----------
+ * Set by the operator (AI usage page) and kept in platform_settings under 'ai_person_tokens':
+ *   monthly   tokens (in + out) one person may use in an India-time month; null: no limit
+ *   people    one person's own figure, overriding it; null there: no limit for that person
+ * Past it, that person's assistant answers, rewrites and drafts fall back to the built-in rules until the month
+ * turns. The abuse check is never held back, and its tokens aren't counted against anyone.
+ */
+export type PersonLimits = { monthly: number | null; people: Record<string, number | null> };
+const NO_LIMITS: PersonLimits = { monthly: null, people: {} };
+const KEY = 'ai_person_tokens';
+let limitsHit: { at: number; v: PersonLimits } | null = null;
+const personUse = new Map<string, { at: number; n: number }>();
+export const forgetPersonLimits = () => { limitsHit = null; personUse.clear(); };
+
+export async function personLimits(db: Reader): Promise<PersonLimits> {
+  if (limitsHit && Date.now() - limitsHit.at < TTL) return limitsHit.v;
+  let v = NO_LIMITS;
+  try {
+    const [row] = await db.select({ value: platformSettings.value }).from(platformSettings).where(eq(platformSettings.key, KEY));
+    const raw = row?.value as Partial<PersonLimits> | undefined;
+    if (raw) v = { monthly: typeof raw.monthly === 'number' ? raw.monthly : null, people: raw.people && typeof raw.people === 'object' ? raw.people : {} };
+  } catch { v = NO_LIMITS; }
+  limitsHit = { at: Date.now(), v };
+  return v;
+}
+export async function savePersonLimits(db: Pick<DB, 'insert'>, v: PersonLimits, by: string) {
+  await db.insert(platformSettings).values({ key: KEY, value: v, updatedBy: by }).onConflictDoUpdate({ target: platformSettings.key, set: { value: v, updatedBy: by, updatedAt: new Date() } });
+  forgetPersonLimits();
+}
+/** this person's limit: their own figure if one is set, else everyone's */
+export const limitFor = (l: PersonLimits, userId: string) => (userId in l.people ? l.people[userId]! : l.monthly);
+
+/** tokens (in + out) this person's AI use has taken this India-time month — the abuse check not counted */
+export async function personTokens(db: Reader, userId: string, fresh = false): Promise<number> {
+  const hit = personUse.get(userId);
+  if (!fresh && hit && Date.now() - hit.at < TTL) return hit.n;
+  let n = 0;
+  try {
+    const [r] = await db.select({ n: sql<number>`coalesce(sum(${aiUsage.inputTokens} + ${aiUsage.outputTokens}), 0)::int` }).from(aiUsage)
+      .where(and(eq(aiUsage.userId, userId), gte(aiUsage.createdAt, monthStart()), eq(aiUsage.fromCache, false), ne(aiUsage.feature, 'moderate')));
+    n = r?.n ?? 0;
+  } catch { n = 0; }
+  personUse.set(userId, { at: Date.now(), n });
+  if (personUse.size > 5_000) for (const [k, x] of personUse) if (Date.now() - x.at > TTL) personUse.delete(k);
+  return n;
+}
+
+/** has the person the current request is for used up their monthly tokens? */
+async function personOver(db: Reader) {
+  const uid = currentUser();
+  if (!uid) return false;
+  const cap = limitFor(await personLimits(db), uid);
+  return cap !== null && (await personTokens(db, uid)) >= cap;
+}
+
 /** the AI, held to each society's monthly cap: past it, answers, rewrites, drafts and readings return null (rules take over) */
 export function withBudget(ai: Ai, db: Reader, prices: Prices): Ai {
-  const gate = <A extends unknown[], R>(fn: (...a: A) => Promise<R | null>) => async (...a: A): Promise<R | null> => ((await overCap(db, prices)) ? null : fn(...a));
+  const gate = <A extends unknown[], R>(fn: (...a: A) => Promise<R | null>) => async (...a: A): Promise<R | null> => ((await overCap(db, prices)) || (await personOver(db)) ? null : fn(...a));
   return {
     get enabled() { return ai.enabled; },
     moderate: text => ai.moderate(text), // never capped

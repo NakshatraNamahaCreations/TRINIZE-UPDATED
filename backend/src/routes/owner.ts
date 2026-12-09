@@ -14,6 +14,7 @@ import { changes, badRequest, conflict, forbidden, notFound, parse } from '../li
 import { balances, byRole, chartOf, isDate, monthName, post, today } from '../lib/ledger.js';
 import { likeOf, offsetOf, paged, PageQuery } from '../lib/paging.js';
 import { clip } from '../lib/text.js';
+import { isOwnFile } from '../lib/storage.js';
 
 const Id = z.object({ id: z.uuid() });
 const Ymd = z.string().refine(isDate, 'Use a date like 2026-11-17');
@@ -463,7 +464,7 @@ export const ownerRoutes = ({ config, db }: Deps): FastifyPluginAsync => async a
   app.post('/admin/:aid/documents', async (req, reply) => {
     const { aid, by } = await office(req);
     const b = parse(z.object({ title: z.string().trim().min(2).max(120), kind: z.enum(DOCUMENT_KINDS).default('Other'), fileUrl: z.url(), unitId: z.uuid().nullish(), shared: z.boolean().default(true) }), req.body);
-    if (!b.fileUrl.startsWith(config.PUBLIC_URL + '/files/')) throw badRequest('bad_attachment', 'Upload the file first.');
+    if (!isOwnFile(config, b.fileUrl)) throw badRequest('bad_attachment', 'Upload the file first.');
     let code = 'all owners';
     if (b.unitId) {
       const [u] = await db.select({ code: units.code }).from(units).where(and(eq(units.id, b.unitId), eq(units.associationId, aid)));

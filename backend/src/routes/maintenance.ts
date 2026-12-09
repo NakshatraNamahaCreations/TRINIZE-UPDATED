@@ -12,7 +12,9 @@ import { addExpense, payExpense } from '../lib/finance.js';
 import { byCode, byRole, chartOf } from '../lib/ledger.js';
 import { CATEGORIES, COMMON_ASSETS, createIssue, loadIssue, OTHER_ASSET, parseRef, ref, SLA_HOURS } from '../lib/issues.js';
 import { applyEstimate, maintenanceReport, staffOfSociety, sweep } from '../lib/maintenance.js';
+import { gstinOk, tidyGstin } from '../lib/gstin.js';
 import { clip } from '../lib/text.js';
+import { isOwnFile, isOwnVideo } from '../lib/storage.js';
 
 const Aid = z.object({ aid: z.uuid() });
 const AidRef = Aid.extend({ ref: z.string() });
@@ -29,7 +31,7 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
     const { aid } = parse(Aid, req.params);
     return { aid, s: await staffOf(db, await uid(req), aid, roles) };
   };
-  const ownFile = (u?: string) => { if (u && !u.startsWith(config.PUBLIC_URL + '/files/')) throw badRequest('invalid_file', 'Attachments must come from /v1/uploads.'); return u ?? null; };
+  const ownFile = (u?: string) => { if (u && !isOwnFile(config, u)) throw badRequest('invalid_file', 'Attachments must come from /v1/uploads.'); return u ?? null; };
   const touch = (issueId: string) => db.update(issues).set({ lastActivityAt: new Date() }).where(eq(issues.id, issueId));
   const thread = (issueId: string, which: 'resident' | 'vendor') =>
     db.select({ id: issueMessages.id, from: issueMessages.fromRole, by: users.name, text: issueMessages.text, attachmentUrl: issueMessages.attachmentUrl, at: issueMessages.createdAt })
@@ -53,6 +55,7 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
     const b = parse(z.object({
       title: z.string().trim().min(4).max(120), details: z.string().trim().max(2000).optional(), category: z.enum(CATEGORIES), asset: z.enum(COMMON_ASSETS),
       location: z.string().trim().max(80).optional(), priority: z.enum(['Low', 'Medium', 'High', 'Emergency']), photoUrl: z.string().optional(),
+      videoUrl: z.string().refine(u => isOwnVideo(config, u), 'videoUrl must come from /v1/uploads/video').optional(),
     }), req.body);
     if (b.asset === OTHER_ASSET && !b.location) throw badRequest('where_needed', 'Say where it is.');
     const row = await createIssue(db, { ...b, photoUrl: ownFile(b.photoUrl) ?? undefined, location: b.location || b.asset, scope: 'common', via: 'form', associationId: r.associationId, reporterId: r.userId, reporterName: r.name, unitId: null });
@@ -119,7 +122,7 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
       location: z.string().trim().min(2).max(80), priority: z.enum(['Low', 'Medium', 'High', 'Emergency']),
       scope: z.enum(['unit', 'common']).default('common'), asset: z.enum(COMMON_ASSETS).optional(), unitId: z.uuid().optional(), reporterId: z.uuid().optional(),
       // a photo of what was found, uploaded first through /v1/uploads
-      photoUrl: z.string().refine(u => u.startsWith(config.PUBLIC_URL + '/files/'), 'photoUrl must come from /v1/uploads').optional(),
+      photoUrl: z.string().refine(u => isOwnFile(config, u), 'photoUrl must come from /v1/uploads').optional(),
     }), req.body);
     const row = await createIssue(db, { ...b, via: 'admin', associationId: aid, reporterId: b.reporterId ?? s.userId, reporterName: s.name, unitId: b.unitId ?? null });
     return reply.status(201).send(await loadIssue(db, aid, row.number, { internal: true }));
@@ -194,11 +197,16 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
   });
 
   /* ----- vendors ----- */
+  /** optional; when given it must be a real GSTIN — spaces and case don't matter, it is stored tidied */
+  const Gstin = z.string().max(20).transform(tidyGstin);
+  const checkGstin = (g: string | undefined) => {
+    if (g && !gstinOk(g)) throw badRequest('bad_gstin', 'That GST number doesn’t look right. It has 15 characters, e.g. 29ABCDE1234F1Z5.');
+  };
   app.get('/admin/:aid/vendor-list', async req => {
     const { aid } = await staff(req);
     return db.select({
       id: vendors.id, name: vendors.name, category: vendors.category, contact: vendors.contact, phone: vendors.phone, email: vendors.email, serviceArea: vendors.serviceArea,
-      active: vendors.active,
+      gstin: vendors.gstin, active: vendors.active,
       // "vendors.id" written out: Drizzle prints ${vendors.id} as a bare "id" here, which the subquery reads as the issue's own id
       openJobs: sql<number>`(select count(*)::int from issues i where i.vendor_id = vendors.id and i.status not in ('Resolved','Closed'))`,
       rating: sql<number | null>`(select round(avg(i.rating), 1)::float from issues i where i.vendor_id = vendors.id)`,
@@ -211,16 +219,19 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
     const b = parse(z.object({
       name: z.string().trim().min(2).max(80), category: z.string().trim().min(2).max(40), contact: z.string().trim().max(80).default(''),
       phone: z.string().trim().max(20).default(''), email: z.email().optional(), serviceArea: z.string().trim().max(80).default(''),
+      gstin: Gstin.default(''),
     }), req.body);
-    const [row] = await db.insert(vendors).values({ associationId: aid, name: b.name, category: b.category, contact: b.contact, phone: b.phone, email: b.email ?? '', serviceArea: b.serviceArea }).returning();
-    await audit(db, aid, s.userId, s.name, `vendor added · ${b.name} (${b.category})`);
+    checkGstin(b.gstin);
+    const [row] = await db.insert(vendors).values({ associationId: aid, name: b.name, category: b.category, contact: b.contact, phone: b.phone, email: b.email ?? '', serviceArea: b.serviceArea, gstin: b.gstin }).returning();
+    await audit(db, aid, s.userId, s.name, `vendor added · ${b.name} (${b.category})${b.gstin ? ' · GSTIN ' + b.gstin : ''}`);
     return reply.status(201).send(row);
   });
 
   app.put('/admin/:aid/vendor-list/:id', async req => {
     const { aid, s } = await staff(req, ['admin', 'operator']);
     const { id } = parse(Aid.extend({ id: z.uuid() }), req.params);
-    const b = parse(z.object({ name: z.string().trim().min(2).max(80), category: z.string().trim().min(2).max(40), contact: z.string().trim().max(80), phone: z.string().trim().max(20), email: z.email(), serviceArea: z.string().trim().max(80), active: z.boolean() }).partial(), req.body);
+    const b = parse(z.object({ name: z.string().trim().min(2).max(80), category: z.string().trim().min(2).max(40), contact: z.string().trim().max(80), phone: z.string().trim().max(20), email: z.email(), serviceArea: z.string().trim().max(80), gstin: Gstin, active: z.boolean() }).partial(), req.body);
+    checkGstin(b.gstin);
     const [v] = await db.update(vendors).set(changes(b)).where(and(eq(vendors.id, id), eq(vendors.associationId, aid))).returning();
     if (!v) throw notFound('Vendor');
     await audit(db, aid, s.userId, s.name, `vendor updated · ${v.name}${b.active === false ? ' · deactivated' : ''}`);

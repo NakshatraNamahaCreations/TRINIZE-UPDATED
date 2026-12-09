@@ -1,7 +1,8 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation, useRouter, type Href } from 'expo-router';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
-import { Animated, Easing, Pressable, ScrollView, StyleSheet, TextInput, View, type LayoutRectangle, type StyleProp, type ScrollViewInstance, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter, type Href } from 'expo-router';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { Animated, BackHandler, Easing, Pressable, ScrollView, StyleSheet, TextInput, View, type LayoutRectangle, type StyleProp, type ScrollViewInstance, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
+import { StackActions } from 'expo-router/react-navigation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useT } from '@/i18n';
 import { unreadCount, useStore } from '@/store/store';
@@ -158,11 +159,32 @@ export function Header({ title, back, bell }: { title: ReactNode; back?: Href; b
   // tab (QA A-09 — back from an issue opened in My Issues went to Home › Visitors). At a stack's first screen, Back goes
   // to the parent this screen names instead.
   const navigation = useNavigation();
-  const goBack = () => {
+  // …unless it was opened from another tab (Profile, the Assistant, the quick menu): those pass `from`, and Back
+  // returns there. My dues lives in Home's stack, so opened from Profile its Back went to Home.
+  const { from } = useLocalSearchParams<{ from?: string }>();
+  const cross = typeof from === 'string' && from.startsWith('/');
+  const goBack = useCallback(() => {
     const st = navigation.getState();
+    if (cross) {
+      // take this screen off its own tab's stack too, or that tab reopens on it next time (Home showed My dues)
+      // (a stack opened straight onto this screen reports its state before it has a type: count that as a stack)
+      const stack = !!st && (st.type === 'stack' || !st.type);
+      if (stack && (st.index ?? 0) > 0) navigation.goBack();
+      // opened into a tab not visited yet, it is that stack's only screen: swap it for the tab's own first page
+      // (Home → Community guidelines left Profile showing the guidelines)
+      else if (stack && st.routes[0]?.name !== 'index' && st.routeNames?.includes('index')) navigation.dispatch(StackActions.replace('index'));
+      router.navigate(from as Href);
+      return;
+    }
     if (st?.type === 'stack' && (st.index ?? 0) > 0) navigation.goBack();
     else if (back) router.navigate(back);
-  };
+  }, [cross, from, back, navigation, router]);
+  // Android's own Back (key or gesture) goes the same way when the screen was opened from another tab
+  useFocusEffect(useCallback(() => {
+    if (!cross) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { goBack(); return true; });
+    return () => sub.remove();
+  }, [cross, goBack]));
   const insets = useSafeAreaInsets();
   const { state } = useStore();
   const { t } = useT();

@@ -12,6 +12,8 @@ export type Issue = {
   tl: { s: IssueStatus; w: string; n?: string }[];
   /** admin/vendor-only notes — never shown to residents */
   internal: { w: string; n: string }[];
+  /** what the resident sent with the request and after it: words, a photo, a video */
+  updates?: { w: string; text: string; photo?: string; video?: string }[];
 };
 export type ModItem = {
   id: string; kind: string; by: string; unit: string; when: string; text: string; cat: string;

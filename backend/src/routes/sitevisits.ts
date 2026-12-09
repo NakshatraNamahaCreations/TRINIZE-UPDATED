@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
@@ -12,7 +12,8 @@ import { deliver } from '../lib/comms.js';
 import { notify } from '../lib/community.js';
 import { isOnline } from '../lib/presence.js';
 import { primaryVpms } from '../lib/vpm.js';
-import { badRequest, conflict, notFound, parse } from '../lib/http.js';
+import { distanceText, Fix, GEOFENCE_M, MAX_ACCURACY_M, metresBetween, SitePoint } from '../lib/geo.js';
+import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js';
 import { clip } from '../lib/text.js';
 
 const Aid = z.object({ aid: z.uuid() });
@@ -67,17 +68,41 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
   const officeIds = async (aid: string) =>
     (await db.select({ userId: staffRoles.userId }).from(staffRoles).where(and(eq(staffRoles.associationId, aid), inArray(staffRoles.role, ['admin', 'vpm'])))).map(r => r.userId);
 
+  /** where the phone was at check-in and check-out — for the office and the manager, never residents */
+  const placesOf = (v: Visit) => ({
+    checkInPlace: v.checkInLat != null && v.checkInLng != null ? { lat: v.checkInLat, lng: v.checkInLng, accuracy: v.checkInAccuracy, distance: v.checkInDistance } : null,
+    checkOutPlace: v.checkOutLat != null && v.checkOutLng != null ? { lat: v.checkOutLat, lng: v.checkOutLng, accuracy: v.checkOutAccuracy, distance: v.checkOutDistance } : null,
+  });
+  /** the society's point, set by its admin, and how near it the manager has to be */
+  const siteOf = async (aid: string) => {
+    const [a] = await db.select({ lat: associations.lat, lng: associations.lng }).from(associations).where(eq(associations.id, aid));
+    return a?.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng, radius: GEOFENCE_M } : null;
+  };
+  /** metres from the society, when the phone is close enough to check in or out; otherwise why not */
+  const near = async (aid: string, fix: Fix, verb: 'in' | 'out') => {
+    const site = await siteOf(aid);
+    if (!site) throw conflict('no_site_location', `The society office hasn’t set where the society is yet, so check-${verb} can’t be confirmed. Ask them to set it on the Visits page of the console.`);
+    if (fix.accuracy != null && fix.accuracy > MAX_ACCURACY_M) throw conflict('weak_location', `Your location is only accurate to about ${Math.round(fix.accuracy)} m. Step into the open, wait a few seconds and try again.`);
+    const d = Math.round(metresBetween(site, fix));
+    if (d > GEOFENCE_M) throw conflict('too_far', `You’re ${distanceText(d)} from the society. You can check ${verb} within ${GEOFENCE_M} m of it.`);
+    return d;
+  };
+  const fixCols = (fix: Fix, distance: number | null, side: 'in' | 'out') => side === 'in'
+    ? { checkInLat: fix.lat, checkInLng: fix.lng, checkInAccuracy: fix.accuracy != null ? Math.round(fix.accuracy) : null, checkInDistance: distance }
+    : { checkOutLat: fix.lat, checkOutLng: fix.lng, checkOutAccuracy: fix.accuracy != null ? Math.round(fix.accuracy) : null, checkOutDistance: distance };
+
   /** the visit days from `from` for `n` days: the stored ones, and the regular slot's days that nothing has been stored for yet */
   const days = async (aid: string, from: string, n: number) => {
     const to = addDays(from, n);
     const plan = await planOf(aid);
     const stored = await db.select().from(siteVisits)
       .where(and(eq(siteVisits.associationId, aid), gte(siteVisits.date, from), lt(siteVisits.date, to))).orderBy(asc(siteVisits.date));
-    const out: (Pick<Visit, 'date' | 'start' | 'end' | 'status' | 'note' | 'checkedInAt' | 'checkedOutAt' | 'report' | 'reportPublishedAt'> & { id: string | null })[] = stored.map(v => ({
+    const out: (Pick<Visit, 'date' | 'start' | 'end' | 'status' | 'note' | 'checkedInAt' | 'checkedOutAt' | 'report' | 'reportPublishedAt'> & { id: string | null } & ReturnType<typeof placesOf>)[] = stored.map(v => ({
       id: v.id, date: v.date, start: v.start, end: v.end, status: v.status, note: v.note, checkedInAt: v.checkedInAt, checkedOutAt: v.checkedOutAt, report: v.report, reportPublishedAt: v.reportPublishedAt,
+      ...placesOf(v),
     }));
     if (plan) for (let d = from; d < to; d = addDays(d, 1)) {
-      if (weekdayOf(d) === plan.weekday && !out.some(v => v.date === d)) out.push({ id: null, date: d, start: plan.start, end: plan.end, status: 'Planned', note: '', checkedInAt: null, checkedOutAt: null, report: '', reportPublishedAt: null });
+      if (weekdayOf(d) === plan.weekday && !out.some(v => v.date === d)) out.push({ id: null, date: d, start: plan.start, end: plan.end, status: 'Planned', note: '', checkedInAt: null, checkedOutAt: null, report: '', reportPublishedAt: null, checkInPlace: null, checkOutPlace: null });
     }
     return { plan, days: out.sort((a, b) => a.date.localeCompare(b.date)) };
   };
@@ -124,7 +149,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
     const manager = await managerOf(aid);
     const card = manager && { name: manager.name, title: manager.title, phone: manager.phone, online: await isOnline(db, manager.id) };
     // before the visit tables exist (a migration not yet run) residents still see their manager, with no visits
-    try { return { manager: card, ...(await schedule(me, aid, today)) }; } catch { return { manager: card, plan: null, next: null, visits: [], requests: [] }; }
+    try { return { manager: card, ...(await schedule(me, aid, today)) }; } catch (e) { req.log.error({ err: e }, 'resident visit schedule failed'); return { manager: card, plan: null, next: null, visits: [], requests: [] }; }
   });
   /** the visits a resident sees, and their own requests */
   const schedule = async (me: Awaited<ReturnType<typeof residentOf>>, aid: string, today: string) => {
@@ -167,7 +192,10 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
       // only the resident's own request, or one on their flat
       if (!i || (i.reporterId !== me.userId && i.unitId !== me.unitId)) throw notFound('That request');
       if (!(OPEN_STATUSES as readonly string[]).includes(i.status)) throw conflict('issue_closed', 'That request is already resolved.');
-      const [dup] = await db.select({ id: siteItems.id }).from(siteItems).where(and(eq(siteItems.issueId, i.id), inArray(siteItems.status, ['Requested', 'Scheduled'])));
+      // on a visit that is over it no longer counts (see the manager's add below)
+      const [dup] = await db.select({ id: siteItems.id }).from(siteItems).leftJoin(siteVisits, eq(siteVisits.id, siteItems.visitId))
+        .where(and(eq(siteItems.issueId, i.id), inArray(siteItems.status, ['Requested', 'Scheduled']),
+          or(isNull(siteItems.visitId), and(eq(siteVisits.status, 'Planned'), isNull(siteVisits.checkedOutAt)))));
       if (dup) throw conflict('already_on_visit', 'That request is already on the property manager’s visit list.');
       issue = i;
     } else if (b.note.length < 3) throw badRequest('note_required', 'Tell the property manager what you’d like looked at.');
@@ -210,16 +238,36 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
     const { plan, days: list } = await days(aid, from, q.days);
     // a visit checked in to on an earlier day but never finished stays on the board until the manager finishes it
     const open = await db.select().from(siteVisits).where(and(eq(siteVisits.associationId, aid), lt(siteVisits.date, from), isNotNull(siteVisits.checkedInAt), isNull(siteVisits.checkedOutAt))).orderBy(asc(siteVisits.date));
-    list.unshift(...open.map(v => ({ id: v.id, date: v.date, start: v.start, end: v.end, status: v.status, note: v.note, checkedInAt: v.checkedInAt, checkedOutAt: v.checkedOutAt, report: v.report, reportPublishedAt: v.reportPublishedAt })));
+    list.unshift(...open.map(v => ({ id: v.id, date: v.date, start: v.start, end: v.end, status: v.status, note: v.note, checkedInAt: v.checkedInAt, checkedOutAt: v.checkedOutAt, report: v.report, reportPublishedAt: v.reportPublishedAt, ...placesOf(v) })));
     const ids = list.map(d => d.id).filter((x): x is string => !!x);
     const items = await detail(ids.length ? await db.select().from(siteItems).where(and(inArray(siteItems.visitId, ids), inArray(siteItems.status, ['Scheduled', 'Done', 'Follow-up']))) : []);
     const waiting = await detail(await db.select().from(siteItems).where(and(eq(siteItems.associationId, aid), eq(siteItems.status, 'Requested'))).orderBy(asc(siteItems.createdAt)));
     const strip = ({ requestedBy: _r, issue, ...i }: (typeof items)[number]) => ({ ...i, ref: issue?.ref ?? null, issueStatus: issue?.status ?? null });
     return {
-      manager: await managerOf(aid), plan, today: todayIst(),
+      manager: await managerOf(aid), plan, today: todayIst(), site: await siteOf(aid),
       days: list.map(d => ({ ...d, startsAt: instant(d.date, d.start), items: sortItems(items.filter(i => d.id && i.date === d.date).map(i => ({ ...i, createdAt: new Date(i.createdAt) }))).map(strip) })),
       requests: waiting.map(strip),
     };
+  });
+
+  /** where the society is: the society's own admins set it (not the manager, who is checked against it) */
+  const siteSetter = async (req: FastifyRequest) => {
+    const { aid, s } = await staff(req, ['admin', 'committee', 'operator']);
+    if (s.role === 'vpm') throw forbidden('The society office sets the society’s location — ask them to change it.');
+    return { aid, s };
+  };
+  app.put('/admin/:aid/site-location', async req => {
+    const { aid, s } = await siteSetter(req);
+    const p = parse(SitePoint, req.body);
+    await db.update(associations).set({ lat: p.lat, lng: p.lng }).where(eq(associations.id, aid));
+    await audit(db, aid, s.userId, s.name, `Set the society’s location for visit check-in to ${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}`);
+    return { lat: p.lat, lng: p.lng, radius: GEOFENCE_M };
+  });
+  app.delete('/admin/:aid/site-location', async (req, reply) => {
+    const { aid, s } = await siteSetter(req);
+    await db.update(associations).set({ lat: null, lng: null }).where(eq(associations.id, aid));
+    await audit(db, aid, s.userId, s.name, 'Cleared the society’s location for visit check-in');
+    return reply.status(204).send();
   });
 
   /** the regular slot */
@@ -262,9 +310,12 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
     const v = await ensureVisit(aid, date);
     if (v.status === 'Cancelled') throw cancelled();
     if (v.checkedInAt) throw conflict('already_checked_in', 'You checked in to this visit already.');
-    const [u] = await db.update(siteVisits).set({ checkedInAt: new Date() }).where(eq(siteVisits.id, v.id)).returning();
-    await audit(db, aid, s.userId, s.name, `Checked in to the on-site visit on ${date}`);
-    return { date: u!.date, checkedInAt: u!.checkedInAt, checkedOutAt: u!.checkedOutAt, status: u!.status };
+    // only at the society: within 200 m of the point its admin set
+    const fix = parse(Fix, req.body ?? {});
+    const distance = await near(aid, fix, 'in');
+    const [u] = await db.update(siteVisits).set({ checkedInAt: new Date(), ...fixCols(fix, distance, 'in') }).where(eq(siteVisits.id, v.id)).returning();
+    await audit(db, aid, s.userId, s.name, `Checked in to the on-site visit on ${date} · ${distanceText(distance)} from the society`);
+    return { date: u!.date, checkedInAt: u!.checkedInAt, checkedOutAt: u!.checkedOutAt, status: u!.status, ...placesOf(u!) };
   });
   /** "4 Dec" */
   const dayName = (d: string) => `${Number(d.slice(8, 10))} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(d.slice(5, 7)) - 1]}`;
@@ -289,7 +340,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
     return u!;
   };
   const visitOut = (u: Visit, returned?: number) => ({
-    date: u.date, checkedInAt: u.checkedInAt, checkedOutAt: u.checkedOutAt, status: u.status, report: u.report, reportPublishedAt: u.reportPublishedAt,
+    date: u.date, checkedInAt: u.checkedInAt, checkedOutAt: u.checkedOutAt, status: u.status, report: u.report, reportPublishedAt: u.reportPublishedAt, ...placesOf(u),
     ...(returned !== undefined ? { returned } : {}),
   });
 
@@ -301,12 +352,28 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
     const [v] = await db.select().from(siteVisits).where(and(eq(siteVisits.associationId, aid), eq(siteVisits.date, date)));
     if (!v?.checkedInAt) throw conflict('not_checked_in', 'Check in to the visit first.');
     if (v.checkedOutAt) throw conflict('already_checked_out', 'This visit is finished already.');
-    const [out] = await db.update(siteVisits).set({ checkedOutAt: new Date(), report, status: 'Done' }).where(eq(siteVisits.id, v.id)).returning();
+    // on the day, leaving is confirmed at the society too. A visit left open on an earlier day can be finished from
+    // anywhere (nobody goes back to check out) — where the phone was is still recorded, and the office sees it.
+    let place: ReturnType<typeof fixCols> | Record<string, never> = {};
+    let away = '';
+    if (date === todayIst()) {
+      const fix = parse(Fix, req.body);
+      place = fixCols(fix, await near(aid, fix, 'out'), 'out');
+    } else {
+      const fix = Fix.safeParse(req.body);
+      if (fix.success) {
+        const site = await siteOf(aid);
+        const d = site ? Math.round(metresBetween(site, fix.data)) : null;
+        place = fixCols(fix.data, d, 'out');
+        if (d != null) away = ` · checked out later, ${distanceText(d)} from the society`;
+      }
+    }
+    const [out] = await db.update(siteVisits).set({ checkedOutAt: new Date(), report, status: 'Done', ...place }).where(eq(siteVisits.id, v.id)).returning();
     // a resident's request that wasn't done — not reached, or marked for a follow-up — goes back to the list of requests, so it isn't lost
     const left = await db.update(siteItems).set({ visitId: null, time: null, status: 'Requested' })
       .where(and(eq(siteItems.visitId, v.id), eq(siteItems.kind, 'Request'), inArray(siteItems.status, ['Scheduled', 'Follow-up']))).returning({ by: siteItems.requestedBy });
     const back = [...new Set(left.map(x => x.by).filter((x): x is string => !!x))];
-    await audit(db, aid, s.userId, s.name, `Finished the on-site visit on ${date} (${Math.round((out!.checkedOutAt!.getTime() - out!.checkedInAt!.getTime()) / 60_000)} min on site)${publish ? '' : ' · report saved as a draft'}`);
+    await audit(db, aid, s.userId, s.name, `Finished the on-site visit on ${date} (${Math.round((out!.checkedOutAt!.getTime() - out!.checkedInAt!.getTime()) / 60_000)} min on site)${away}${publish ? '' : ' · report saved as a draft'}`);
     if (publish) {
       const u = await publishReport(aid, s, out!, report);
       // those whose request went back to the list hear it with the report
@@ -369,8 +436,11 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
       const [i] = await db.select({ id: issues.id }).from(issues).where(and(eq(issues.associationId, aid), eq(issues.number, Number(b.issueRef.slice(4)))));
       if (!i) throw notFound('That request');
       issueId = i.id;
-      // once is enough: it is already waiting for, or planned on, a visit
-      const [dup] = await db.select({ id: siteItems.id }).from(siteItems).where(and(eq(siteItems.issueId, i.id), inArray(siteItems.status, ['Requested', 'Scheduled'])));
+      // once is enough: it is already waiting for, or planned on, a visit still to happen. Left unticked on a visit
+      // that is over (finished, or marked done) it no longer counts — it can go on another visit.
+      const [dup] = await db.select({ id: siteItems.id }).from(siteItems).leftJoin(siteVisits, eq(siteVisits.id, siteItems.visitId))
+        .where(and(eq(siteItems.issueId, i.id), inArray(siteItems.status, ['Requested', 'Scheduled']),
+          or(isNull(siteItems.visitId), and(eq(siteVisits.status, 'Planned'), isNull(siteVisits.checkedOutAt)))));
       if (dup) throw conflict('already_on_visit', 'That request is already on the visit list.');
     }
     const v = await ensureVisit(aid, b.date);

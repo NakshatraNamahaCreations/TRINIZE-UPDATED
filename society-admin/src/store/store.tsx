@@ -47,20 +47,21 @@ function useActions(update: (fn: (d: Draft<State>) => void) => void, ref: { curr
     },
 
     /* ---- issues ---- */
-    advanceIssue(id: string, { note, internal, vendor }: { note: string; internal: boolean; vendor?: string }) {
+    advanceIssue(id: string, { note, internal, vendor, reason }: { note: string; internal: boolean; vendor?: string; reason?: string }) {
       const cur = ref.current.issues.find(x => x.id === id);
       const to = cur && FLOW[cur.status];
       if (!cur || !to) return;
       if (LIVE) {
         // an internal note is saved as a staff note; a public one travels with the status change
         const work = (internal && note ? internalNoteLive(id, note) : Promise.resolve())
-          .then(() => moveIssueLive(id, to, internal ? undefined : note, to === 'Assigned' ? vendor || undefined : undefined));
+          .then(() => moveIssueLive(id, to, internal ? undefined : note, to === 'Assigned' ? vendor || undefined : undefined, to === 'Assigned' ? reason : undefined));
         send(work, () => toast(id + ' → ' + to, 'Resident notified in the app · audit entry written'));
         return;
       }
       update(d => {
         const i = d.issues.find(x => x.id === id)!;
         if (internal && note) i.internal.push({ w: 'Just now', n: note });
+        if (to === 'Assigned' && reason) i.internal.push({ w: 'Just now', n: `Vendor changed from ${i.vendor} to ${vendor}: ${reason}` });
         if (to === 'Assigned') i.vendor = vendor || '—';
         i.status = to;
         i.tl.push({ s: to, w: 'Just now', n: internal ? (to === 'Assigned' ? i.vendor + ' assigned' : '') : note || (to === 'Assigned' ? i.vendor + ' assigned' : '') });
@@ -247,13 +248,13 @@ function useActions(update: (fn: (d: Draft<State>) => void) => void, ref: { curr
       });
       toast(n + ' suspended', 'Posting and social actions are blocked · audit entry written');
     },
-    /** out of the app altogether, until unblocked */
-    blockUser(n: string) {
-      if (LIVE) { send(standingLive(n, 'Blocked'), () => toast(n + ' blocked', 'Signed out and cannot use the app until unblocked · audit entry written')); return; }
+    /** out of the app altogether, until unblocked — always with a reason, which goes to the audit log */
+    blockUser(n: string, reason: string) {
+      if (LIVE) { send(standingLive(n, 'Blocked', reason), () => toast(n + ' blocked', 'Signed out and cannot use the app until unblocked · reason in the audit log')); return; }
       update(d => {
         const u = d.users.find(x => x.n === n)!;
         u.status = 'Blocked';
-        audit(d, 'blocked ' + u.n + ' from the app');
+        audit(d, 'blocked ' + u.n + ' from the app · reason: “' + reason + '”');
       });
       toast(n + ' blocked', 'Cannot use the app until unblocked · audit entry written');
     },

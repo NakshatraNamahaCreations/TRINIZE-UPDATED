@@ -5,13 +5,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useT } from '@/i18n';
 import { LIVE } from '@/lib/api';
 import { confirm } from '@/lib/confirm';
-import { neighbourLabels } from '@/lib/live2';
+import { neighbourFlats, neighbourLabels } from '@/lib/live2';
 import { Clipboard } from '@/lib/native';
 import { ME } from '@/store/data';
 import { nextDays } from '@/store/dates';
 import { useStore } from '@/store/store';
 import { C } from '@/theme';
-import { useUI } from './Overlay';
+import { ModalToast, useUI } from './Overlay';
 import { Btn, Icon, IconTile, Input, Meta, Txt, type IconName } from './ui';
 
 /** Fades the veil and slides the panel up — the web simulation's .sheet. */
@@ -31,6 +31,7 @@ function BottomSheet({ visible, onClose, children }: { visible: boolean; onClose
           {children}
         </Animated.View>
       </KeyboardAvoidingView>
+      <ModalToast />
     </Modal>
   );
 }
@@ -53,10 +54,11 @@ function SuggestForm() {
   const { closeSheet } = useUI();
   const { t } = useT();
   const [title, setTitle] = useState('');
-  // picked, not typed: the next three weeks and the usual community time slots
+  // picked, not typed: the next three weeks, and a time slot from–to ("10 AM – 12 PM")
   const [days] = useState(() => nextDays(21));
   const [day, setDay] = useState('');
   const [time, setTime] = useState('');
+  // "Fri 11 Dec · 10 AM – 12 PM": the committee reads it as written
   const when = day && time ? day + ' · ' + time : '';
   const [where, setWhere] = useState('');
   const [note, setNote] = useState('');
@@ -84,7 +86,7 @@ function SuggestForm() {
       </ScrollView>
       <Meta style={s.label}>{t('sug.time')}</Meta>
       <View style={s.chips}>
-        {TIMES.map(x => <Chip key={x} label={x} on={time === x} onPress={() => setTime(x)} />)}
+        {SLOTS.map(x => <Chip key={x} label={x} on={time === x} onPress={() => setTime(x)} />)}
       </View>
       {tried && !when && <Meta style={{ color: C.bad }}>{t('sug.pickWhen')}</Meta>}
       <Meta style={s.label}>{t('sug.where')}</Meta>
@@ -97,12 +99,17 @@ function SuggestForm() {
   );
 }
 
-const TIMES = ['7:00 AM', '9:00 AM', '11:00 AM', '1:00 PM', '4:00 PM', '6:00 PM', '7:30 PM'];
+/** two-hour slots through the day, each shown from–to */
+const SLOTS = ['6 – 8 AM', '8 – 10 AM', '10 AM – 12 PM', '12 – 2 PM', '2 – 4 PM', '4 – 6 PM', '6 – 8 PM', '8 – 10 PM'];
 
 const CATS = ['General', 'Help received', 'Motivation', 'Kindness'];
 const RECIPIENTS = ['The whole community', 'Arjun Mehta (T1-1503)', 'Rohit Sharma (T2-0704)', 'Neha Iyer (T5-0110)', 'Security team'];
 /** connected: the groups anyone can thank; neighbours are found by name or flat from the society's own list */
 const GROUPS = ['The whole community', 'Security team', 'Housekeeping team'];
+/** the "A flat" chip; a note to a flat goes to "Flat T2-0704" */
+const FLAT_PICK = '__flat__', FLAT = 'Flat ';
+/** "t2 0704", "T2-0704" and "t20704" are the same flat */
+const flatKey = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 function GratitudeForm() {
   const { actions } = useStore();
@@ -116,12 +123,30 @@ function GratitudeForm() {
   const [everyone] = useState(neighbourLabels);
   const needle = find.trim().toLowerCase();
   const found = needle.length >= 2 ? everyone.filter(n => n.toLowerCase().includes(needle)).slice(0, 6) : [];
-  // the groups, the neighbour already chosen, and whoever the search turns up
-  const choices = LIVE ? [...new Set([...GROUPS, ...(GROUPS.includes(to) ? [] : [to]), ...found])] : RECIPIENTS;
+  // a whole flat: type its number, pick it from the flats that have someone on the app
+  const [flats] = useState(neighbourFlats);
+  const [flatMode, setFlatMode] = useState(false);
+  const [flatQ, setFlatQ] = useState('');
+  const fq = flatKey(flatQ);
+  const flatHits = fq ? flats.filter(f => flatKey(f.code).includes(fq)).slice(0, 6) : [];
+  const typeFlat = (v: string) => {
+    setFlatQ(v);
+    const hit = flats.find(f => flatKey(f.code) === flatKey(v));
+    setTo(hit ? FLAT + hit.code : '');
+  };
+  // the groups (with "A flat" where there are flats to pick), the neighbour already chosen, and whoever the search turns up
+  const groups = flats.length ? [GROUPS[0]!, GROUPS[1]!, FLAT_PICK, ...GROUPS.slice(2)] : GROUPS;
+  const choices = LIVE ? [...new Set([...groups, ...(GROUPS.includes(to) || !to || to.startsWith(FLAT) ? [] : [to]), ...found])] : RECIPIENTS;
+  const pick = (r: string) => {
+    if (r === FLAT_PICK) { setFlatMode(true); typeFlat(flatQ); return; }
+    setFlatMode(false);
+    setTo(r);
+  };
 
   const send = () => {
     const note = text.trim();
     if (!note) { toast(t('grat.writeFirst'), 'create'); return; }
+    if (flatMode && !to.startsWith(FLAT)) { toast(t('grat.pickFlat'), 'home'); return; }
     setSending(true);
     actions.sendGratitude(note, cat, to);
     closeSheet();
@@ -145,9 +170,25 @@ function GratitudeForm() {
       </View>
       <Meta style={{ marginTop: 6, marginBottom: 2, color: C.ink2 }}>{t('grat.sendTo')}</Meta>
       <View style={s.chips}>
-        {choices.map(r => <Chip key={r} label={tx('to', r)} on={to === r} onPress={() => setTo(r)} />)}
+        {choices.map(r => r === FLAT_PICK
+          ? <Chip key={r} label={to.startsWith(FLAT) ? tx('to', to) : t('grat.aFlat')} on={flatMode} onPress={() => pick(r)} />
+          : <Chip key={r} label={tx('to', r)} on={!flatMode && to === r} onPress={() => pick(r)} />)}
       </View>
-      {LIVE && everyone.length > 0 && <Input value={find} onChangeText={setFind} placeholder={t('grat.findNeighbour')} style={{ marginTop: 8 }} accessibilityLabel={t('grat.findNeighbour')} />}
+      {flatMode ? (
+        <>
+          <Input value={flatQ} onChangeText={typeFlat} placeholder={t('grat.flatPh')} autoCapitalize="characters" autoFocus
+            style={{ marginTop: 8 }} accessibilityLabel={t('grat.flatPh')} />
+          {flatHits.length > 0 && (
+            <View style={[s.chips, { marginTop: 6 }]}>
+              {flatHits.map(f => (
+                <Chip key={f.code} label={`${f.code} · ${t('grat.flatN', { n: f.n })}`} on={to === FLAT + f.code}
+                  onPress={() => { setFlatQ(f.code); setTo(FLAT + f.code); }} />
+              ))}
+            </View>
+          )}
+          {fq.length >= 2 && !flatHits.length && <Meta style={{ marginTop: 6, color: C.bad }}>{t('grat.noFlat')}</Meta>}
+        </>
+      ) : LIVE && everyone.length > 0 && <Input value={find} onChangeText={setFind} placeholder={t('grat.findNeighbour')} style={{ marginTop: 8 }} accessibilityLabel={t('grat.findNeighbour')} />}
       <Btn variant="gradient" icon="heart" label={t('grat.title')} onPress={send} disabled={sending} style={{ marginTop: 10 }} />
     </View>
   );

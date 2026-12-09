@@ -41,10 +41,12 @@ export type Poll = {
 export type Contact = { n: string; r: string; ph: string; c: string; tc: string };
 export type TimelineStep = { s: IssueStatus; w: string; n?: string };
 /** resident-added comment (optionally with a photo) — public on the ticket, unlike `internal` */
-export type IssueUpdate = { text: string; when: string; photo?: string };
+export type IssueUpdate = { text: string; when: string; photo?: string; video?: string };
 export type Issue = {
   id: string; title: string; cat: string; loc: string; pri: Priority; by: string; unit: string;
   mine?: boolean; when: string; status: IssueStatus; vendor: string; sla: string;
+  /** the assigned vendor's contact person and phone, so the resident can call them */
+  vendorContact?: string; vendorPhone?: string;
   /** when it was raised (ISO); `when` is the same as text, frozen at load — shown from `at` when there is one */
   at?: string;
   slaState: 'ok' | 'over' | 'met'; tl: TimelineStep[];
@@ -62,6 +64,8 @@ export type Notif = {
   id: number; icon: IconName; c: string; tc: string; t: string; s: string; when: string; unread: boolean; goTo: NotifTarget;
   /** the exact screen to open; without it the notification opens the goTo list */
   href?: string;
+  /** when the phone raised it itself, so its "Just now" ages like the server's notifications do */
+  at?: string;
 };
 export type Gratitude = { by: string; to: string; cat: string; text: string; when: string };
 export const RELATIONS = ['Spouse', 'Parent', 'Child', 'Sibling', 'Tenant', 'Other'] as const;
@@ -69,7 +73,7 @@ export const RELATIONS = ['Spouse', 'Parent', 'Child', 'Sibling', 'Tenant', 'Oth
 export type Relation = 'Owner' | 'Family' | (typeof RELATIONS)[number];
 /** `you` is the signed-in resident; `pending` until the admin office verifies a newly added member */
 export type Member = { id: string; name: string; rel: Relation; phone: string; you?: boolean; pending?: boolean };
-export type NotifPrefs = Record<'announcements' | 'events' | 'polls' | 'discussions' | 'gratitude' | 'issues' | 'quiet', boolean> & { promos?: boolean };
+export type NotifPrefs = Record<'announcements' | 'events' | 'polls' | 'discussions' | 'gratitude' | 'issues' | 'quiet', boolean> & { promos?: boolean; parking?: boolean };
 export type PrivacyPrefs = Record<'showFlat' | 'showPhone' | 'aiHistory', boolean>;
 export type IssueDraft = { title: string; desc: string; cat: string; loc: string; pri: Priority; photo?: string };
 export type ChatMsg =

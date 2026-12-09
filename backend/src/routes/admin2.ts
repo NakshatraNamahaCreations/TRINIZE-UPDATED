@@ -7,7 +7,7 @@ import {
   type StaffRole,
 } from '../db/schema.js';
 import { audit } from '../lib/audit.js';
-import { eraseAccount } from '../lib/erase.js';
+import { DELETION, eraseAccount } from '../lib/erase.js';
 import { forgetBlocked, staffOf, userIdFrom } from '../lib/auth.js';
 import { notify, residentsOf } from '../lib/community.js';
 import { conflict, notFound, parse } from '../lib/http.js';
@@ -33,7 +33,7 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
       action: moderationItems.action, createdAt: moderationItems.createdAt, resolvedAt: moderationItems.resolvedAt, authorId: moderationItems.authorId, by: users.name,
       unit: sql<string | null>`(select u.code from unit_members m join units u on u.id = m.unit_id where m.user_id = ${moderationItems.authorId} limit 1)`,
     }).from(moderationItems).leftJoin(users, eq(users.id, moderationItems.authorId))
-      .where(and(eq(moderationItems.associationId, aid), eq(moderationItems.state, state))).orderBy(desc(moderationItems.createdAt));
+      .where(and(eq(moderationItems.associationId, aid), eq(moderationItems.state, state), sql`${moderationItems.kind} <> ${DELETION}`)).orderBy(desc(moderationItems.createdAt));
     return rows.map(({ number, ...m }) => ({ ...m, ref: 'MOD-' + number, by: m.by ?? 'Former resident' }));
   });
 
@@ -87,6 +87,7 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
     return db.transaction(async tx => {
       const [m] = await tx.select().from(moderationItems).where(and(eq(moderationItems.id, id), eq(moderationItems.associationId, aid))).for('update');
       if (!m) throw notFound('Item');
+      if (m.kind === DELETION) throw conflict('wrong_queue', 'Account deletion requests are decided under Residents.');
       if (m.state === 'done') throw conflict('already_decided', 'Someone has already decided this one.');
       const visible = action === 'Allowed';
       if (m.targetId) {
@@ -101,7 +102,13 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
           .onConflictDoUpdate({ target: [standings.userId, standings.associationId], set: { warnings: sql`${standings.warnings} + 1`, status: sql`case when ${standings.status} = 'Active' then 'Warned' else ${standings.status} end` } });
       }
       await tx.update(moderationItems).set({ state: 'done', action, resolvedBy: s.userId, resolvedAt: new Date() }).where(eq(moderationItems.id, id));
-      if (m.authorId && !m.kind.startsWith('Reported')) {
+      if (m.authorId && m.category === 'Needs approval' && m.targetType === 'post' && m.targetId) {
+        // an ordinary post the property manager approved or turned down: the author was waiting to hear, so it is said plainly
+        const [p] = await tx.select({ number: posts.number, title: posts.title }).from(posts).where(eq(posts.id, m.targetId));
+        await notify(tx, [m.authorId], visible
+          ? { kind: 'messages', title: 'Your post is live', body: `“${p?.title ?? 'Your post'}” was approved — your neighbours can see it now.`, href: p ? '/discussions/D-' + p.number : '/discussions' }
+          : { kind: 'messages', title: 'Your post wasn’t approved', body: message || `“${p?.title ?? 'Your post'}” wasn’t approved for the community feed.`, href: '/discussions' });
+      } else if (m.authorId && !m.kind.startsWith('Reported')) {
         const body = message || (action === 'Allowed' ? 'A moderator reviewed it and it’s now visible.'
           : action === 'Rewrite suggested' ? 'A moderator asked for it to be rephrased before it can be posted.'
           : action === 'Warned author' ? 'It wasn’t published. Please keep posts respectful — this counts as a warning.'
@@ -366,7 +373,7 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
       union all select ${day('r.created_at')} from replies r join posts p on p.id = r.post_id where p.association_id = ${aid}
       union all select ${day('g.created_at')} from gratitudes g where g.association_id = ${aid})`;
     // what the safety check flagged (resident reports are not a verdict on tone)
-    const flagged = sql`(select ${day('m.created_at')} as d from moderation_items m where m.association_id = ${aid} and m.category <> 'Reported by a resident')`;
+    const flagged = sql`(select ${day('m.created_at')} as d from moderation_items m where m.association_id = ${aid} and m.category not in ('Reported by a resident', 'Needs approval', ${DELETION}))`;
 
     const [writing] = await q<{ today: number; yesterday: number; total30: number; flagged30: number; totalPrev: number; flaggedPrev: number }>(sql`
       select (select count(*) from posts p where p.association_id = ${aid} and ${day('p.created_at')} = ${today})::int
@@ -381,6 +388,8 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
     const [held] = await q<{ now: number; prev: number }>(sql`
       with h as (
         select ${day('p.created_at')} as d from posts p where p.association_id = ${aid} and p.state <> 'published'
+          -- an ordinary post waiting for (or turned down at) the property manager's approval was never held by the safety check
+          and not exists (select 1 from moderation_items m where m.target_id = p.id and m.category = 'Needs approval')
         union all select ${day('r.created_at')} from replies r join posts p on p.id = r.post_id where p.association_id = ${aid} and r.state <> 'published'
         union all select ${day('g.created_at')} from gratitudes g where g.association_id = ${aid} and g.state = 'held')
       select count(*) filter (where d > ${today} - 30)::int as now, count(*) filter (where d > ${today} - 60 and d <= ${today} - 30)::int as prev from h`);
@@ -447,7 +456,9 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
   app.put('/:aid/users/:id/standing', async req => {
     const { aid, s } = await staff(req, ['admin', 'operator']);
     const { id } = parse(AidId, req.params);
-    const { status } = parse(z.object({ status: z.enum(['Active', 'Warned', 'Restricted', 'Suspended', 'Blocked']) }), req.body);
+    // a block shuts someone out of the app altogether, so the office says why — kept in the audit log
+    const { status, reason } = parse(z.object({ status: z.enum(['Active', 'Warned', 'Restricted', 'Suspended', 'Blocked']), reason: z.string().trim().max(300).optional() })
+      .refine(b => b.status !== 'Blocked' || (b.reason ?? '').length >= 3, { message: 'Give a reason for blocking this resident.', path: ['reason'] }), req.body);
     if (status === 'Blocked' && id === s.userId) throw conflict('own_account', 'You can’t block your own account.');
     const [m] = await db.select({ name: users.name }).from(unitMembers).innerJoin(units, eq(units.id, unitMembers.unitId)).innerJoin(users, eq(users.id, unitMembers.userId))
       .where(and(eq(unitMembers.userId, id), eq(units.associationId, aid)));
@@ -456,7 +467,7 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
     forgetBlocked(db, id); // a block, or an unblock, counts from this request on
     // blocked means out of the app now, not when their session next runs out
     if (status === 'Blocked') await db.update(refreshTokens).set({ revokedAt: new Date() }).where(and(eq(refreshTokens.userId, id), isNull(refreshTokens.revokedAt)));
-    await audit(db, aid, s.userId, s.name, status === 'Blocked' ? `blocked ${m.name} from the app` : `standing of ${m.name} set to ${status}`);
+    await audit(db, aid, s.userId, s.name, status === 'Blocked' ? `blocked ${m.name} from the app · reason: “${reason}”` : `standing of ${m.name} set to ${status}${reason ? ` · reason: “${reason}”` : ''}`);
     return { status };
   });
 
@@ -465,10 +476,9 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
    * The issues they raised stay as anonymous records. There is no undo, so this is the society admin's alone, and it
    * refuses anyone who is also on the console team (their console sign-in would go with it) or lives in another society too.
    */
-  app.delete('/:aid/users/:id', async (req, reply) => {
-    const { aid, s } = await staff(req, ['admin']);
-    const { id } = parse(AidId, req.params);
-    if (id === s.userId) throw conflict('own_account', 'You can’t delete your own account.');
+  /** who may be erased from this society's console: a resident here only, not the admin, not on a team, not living elsewhere too */
+  const erasable = async (aid: string, id: string, adminId: string) => {
+    if (id === adminId) throw conflict('own_account', 'You can’t delete your own account.');
     const homes = await db.select({ name: users.name, unit: units.code, associationId: units.associationId }).from(unitMembers)
       .innerJoin(units, eq(units.id, unitMembers.unitId)).innerJoin(users, eq(users.id, unitMembers.userId)).where(eq(unitMembers.userId, id));
     const here = homes.filter(h => h.associationId === aid);
@@ -476,11 +486,58 @@ export const admin2Routes = ({ config, db }: Deps): FastifyPluginAsync => async 
     if (homes.length > here.length) throw conflict('lives_elsewhere', 'This person is also registered in another society, so their account can’t be deleted from here. Remove them from the flat instead.');
     const [onTeam] = await db.select({ id: staffRoles.id }).from(staffRoles).where(eq(staffRoles.userId, id)).limit(1);
     if (onTeam) throw conflict('on_team', 'This person also signs in to a console or the gate. Remove them under Team & access (or Gate → Guards) first.');
+    return here;
+  };
+
+  app.delete('/:aid/users/:id', async (req, reply) => {
+    const { aid, s } = await staff(req, ['admin']);
+    const { id } = parse(AidId, req.params);
+    const here = await erasable(aid, id, s.userId);
     await db.transaction(async tx => {
       await eraseAccount(tx, id);
       await audit(tx, aid, s.userId, s.name, `resident deleted permanently · ${here[0]!.name} (${here.map(h => h.unit).join(', ')})`);
     });
     return reply.status(204).send();
+  });
+
+  /* ---------- residents' requests to delete their account ---------- */
+  /** waiting ones first, then the last 30 days' decisions */
+  app.get('/:aid/deletion-requests', async req => {
+    const { aid } = await staff(req, ['admin']);
+    const rows = await db.select({
+      id: moderationItems.id, userId: moderationItems.authorId, reason: moderationItems.text, unit: moderationItems.context, state: moderationItems.state,
+      action: moderationItems.action, createdAt: moderationItems.createdAt, resolvedAt: moderationItems.resolvedAt, name: users.name, phone: users.phone,
+    }).from(moderationItems).leftJoin(users, eq(users.id, moderationItems.authorId))
+      .where(and(eq(moderationItems.associationId, aid), eq(moderationItems.kind, DELETION),
+        sql`(${moderationItems.state} = 'open' or ${moderationItems.resolvedAt} > now() - interval '30 days')`))
+      .orderBy(desc(sql`${moderationItems.state} = 'open'`), desc(moderationItems.createdAt));
+    return rows.map(({ action, ...r }) => ({ ...r, decision: r.state === 'open' ? null : action === 'Allowed' ? 'approved' : 'declined' }));
+  });
+
+  /** approve (the account is erased, as with Delete permanently) or decline (the resident is told why) */
+  app.post('/:aid/deletion-requests/:id', async req => {
+    const { aid, s } = await staff(req, ['admin']);
+    const { id } = parse(AidId, req.params);
+    const b = parse(z.object({ approve: z.boolean(), message: z.string().trim().max(300).optional() }), req.body);
+    const [m] = await db.select().from(moderationItems).where(and(eq(moderationItems.id, id), eq(moderationItems.associationId, aid), eq(moderationItems.kind, DELETION)));
+    if (!m) throw notFound('Request');
+    if (m.state === 'done') throw conflict('already_decided', 'Someone has already decided this one.');
+    if (!m.authorId) throw conflict('gone', 'This account no longer exists.');
+    if (b.approve) {
+      const here = await erasable(aid, m.authorId, s.userId);
+      await db.transaction(async tx => {
+        await eraseAccount(tx, m.authorId!);
+        await tx.update(moderationItems).set({ state: 'done', action: 'Allowed', resolvedBy: s.userId, resolvedAt: new Date() }).where(eq(moderationItems.id, m.id));
+        await audit(tx, aid, s.userId, s.name, `account deletion request approved · account erased · ${here[0]!.name} (${here.map(h => h.unit).join(', ')})`);
+      });
+      return { state: 'approved' };
+    }
+    // the answer is kept with the request, so the resident sees it in the app as well as in the alert
+    await db.update(moderationItems).set({ state: 'done', action: 'Hidden', resolvedBy: s.userId, resolvedAt: new Date(), reason: b.message ? 'Declined: ' + b.message : m.reason })
+      .where(eq(moderationItems.id, m.id));
+    await audit(db, aid, s.userId, s.name, `account deletion request declined · ${m.context}${b.message ? ` · “${b.message}”` : ''}`);
+    await notify(db, [m.authorId], { kind: 'messages', title: 'Your account wasn’t deleted', body: b.message || 'The society office declined your request to delete your account. Contact them from the Directory if you have questions.', href: '/profile/account' });
+    return { state: 'declined' };
   });
 
   /** verify a household member an owner added — they can sign in from then on */

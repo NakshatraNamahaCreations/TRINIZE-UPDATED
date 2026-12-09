@@ -11,13 +11,14 @@ import { ApiError } from '@/lib/api';
 import { showPhone } from '@/lib/phone';
 import { useFocusEffect } from '@/lib/refresh';
 import { addVendor, CATEGORIES, tickets, vendorList, vpmMe, type Society, type Ticket } from '@/lib/vpm';
+import { gstinOk, tidyGstin } from '@/lib/gstin';
 import { DAY, one, resolvedAt } from '@/lib/vpmPortfolio';
 import { C } from '@/theme';
 
 type Job = Ticket & { aid: string; society: string };
 /** one vendor, maybe on the books of more than one society (each society keeps its own record) */
 type Card = {
-  key: string; name: string; category: string; phone: string; societies: string[];
+  key: string; name: string; category: string; phone: string; contact: string; gstin: string; societies: string[];
   open: Job[]; late: number; done30: number; onTime: number | null; rating: number | null; ratings: number;
 };
 const digits = (p: string) => p.replace(/\D/g, '');
@@ -38,6 +39,8 @@ export default function VpmVendors() {
   const [vName, setVName] = useState('');
   const [vCat, setVCat] = useState<string | null>(null);
   const [vPhone, setVPhone] = useState('');
+  const [vContact, setVContact] = useState('');
+  const [vGst, setVGst] = useState('');
   const [vSoc, setVSoc] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const msg = useCallback((e: unknown) => (e instanceof ApiError ? e.message : t('live.failed')), [t]);
@@ -58,7 +61,9 @@ export default function VpmVendors() {
           // the same firm in two societies is one card: same name and number
           const key = v.name.trim().toLowerCase() + '|' + digits(v.phone ?? '');
           const mine = jobs.filter(j => (j.vendorId !== undefined ? j.vendorId === v.id : j.vendor === v.name));
-          const c = byKey.get(key) ?? { key, name: v.name, category: v.category, phone: v.phone ?? '', societies: [], jobs: [], open: [], late: 0, done30: 0, onTime: null, rating: null, ratings: 0 };
+          const c = byKey.get(key) ?? { key, name: v.name, category: v.category, phone: v.phone ?? '', contact: '', gstin: '', societies: [], jobs: [], open: [], late: 0, done30: 0, onTime: null, rating: null, ratings: 0 };
+          c.contact ||= v.contact ?? '';
+          c.gstin ||= v.gstin ?? '';
           c.societies.push(so.short);
           c.jobs.push(...mine);
           byKey.set(key, c);
@@ -83,16 +88,18 @@ export default function VpmVendors() {
   useFocusEffect(useCallback(() => { void load(); }, [load]));
   const back = () => (router.canGoBack() ? router.back() : router.navigate('/manage'));
 
-  const openAdd = () => { setVName(''); setVCat(null); setVPhone(''); setVSoc(societies.length === 1 ? societies[0]!.id : null); setAdding(true); };
+  const openAdd = () => { setVName(''); setVCat(null); setVPhone(''); setVContact(''); setVGst(''); setVSoc(societies.length === 1 ? societies[0]!.id : null); setAdding(true); };
   const save = async () => {
     const phone = digits(vPhone);
     if (vName.trim().length < 2) { toast(t('pmx.ven.nameReq'), 'alert-circle'); return; }
     if (!vCat) { toast(t('pmx.ven.catReq'), 'alert-circle'); return; }
     if (phone.length < 10 || phone.length > 12) { toast(t('pmx.ven.phoneReq'), 'alert-circle'); return; }
+    const gstin = tidyGstin(vGst);
+    if (gstin && !gstinOk(gstin)) { toast(t('pmx.ven.gstBad'), 'alert-circle'); return; }
     if (!vSoc) { toast(t('pmx.ven.socReq'), 'alert-circle'); return; }
     setBusy(true);
     try {
-      await addVendor(vSoc, { name: vName.trim(), category: vCat, phone });
+      await addVendor(vSoc, { name: vName.trim(), category: vCat, phone, contact: vContact.trim() || undefined, gstin: gstin || undefined });
       setAdding(false);
       toast(t('pmx.ven.added', { name: vName.trim() }), 'checkmark-circle');
       void load();
@@ -115,6 +122,7 @@ export default function VpmVendors() {
                 <View style={{ flex: 1 }}>
                   <Txt w={800} style={{ fontSize: 16 }} numberOfLines={1}>{v.name}</Txt>
                   <Meta numberOfLines={1}>{tx('cat', v.category)}{societies.length > 1 ? ' · ' + v.societies.join(', ') : ''}</Meta>
+                  {!!(v.contact || v.gstin) && <Meta numberOfLines={1} style={{ fontSize: 12.5 }}>{[v.contact, v.gstin && t('pmx.ven.gstin', { g: v.gstin })].filter(Boolean).join(' · ')}</Meta>}
                 </View>
               </View>
               <View style={s.stats}>
@@ -164,6 +172,12 @@ export default function VpmVendors() {
         <Chips items={CATEGORIES.map(c => [c, tx('cat', c)] as const)} value={vCat} onChange={setVCat} />
         <Label>{t('pmx.ven.phone')}</Label>
         <Input value={vPhone} onChangeText={setVPhone} keyboardType="phone-pad" maxLength={16} placeholder={t('pmx.ven.phonePh')} accessibilityLabel={t('pmx.ven.phone')} />
+        <Label>{t('pmx.ven.contact')}</Label>
+        <Input value={vContact} onChangeText={setVContact} maxLength={80} placeholder={t('pmx.ven.contactPh')} accessibilityLabel={t('pmx.ven.contact')} />
+        <Label>{t('pmx.ven.gst')}</Label>
+        <Input value={vGst} onChangeText={g => setVGst(g.toUpperCase())} maxLength={17} autoCapitalize="characters" autoCorrect={false}
+          placeholder={t('pmx.ven.gstPh')} accessibilityLabel={t('pmx.ven.gst')} />
+        <Meta style={{ fontSize: 12, marginTop: 6 }}>{t('pmx.ven.gstHint')}</Meta>
         {societies.length > 1 && <>
           <Label>{t('pm.log.society')}</Label>
           <Chips items={societies.map(so => [so.id, so.short] as const)} value={vSoc} onChange={setVSoc} />

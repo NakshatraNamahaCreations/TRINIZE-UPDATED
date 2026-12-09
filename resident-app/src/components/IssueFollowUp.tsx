@@ -6,8 +6,9 @@ import type { Issue } from '@/store/data';
 import { useStore } from '@/store/store';
 import { C, font } from '@/theme';
 import { Icon } from './Icon';
-import { useUI } from './Overlay';
+import { ModalToast, useUI } from './Overlay';
 import { Btn, Card, Sect } from './ui';
+import { PickedVideoRow, pickVideo, VIDEO_MAX_MB, VideoClip, type PickedVideo } from './VideoClip';
 import { Meta, Txt } from './Txt';
 
 /** Resident comments/photos already sent on this ticket. */
@@ -21,6 +22,7 @@ export function IssueUpdates({ issue }: { issue: Issue }) {
         <Card key={i} delay={i * 40}>
           {!!u.text && <Txt style={{ fontSize: 13, lineHeight: 19 }}>{u.text}</Txt>}
           {!!u.photo && <Image source={{ uri: u.photo }} style={[s.photo, !!u.text && { marginTop: 8 }]} resizeMode="cover" />}
+          {!!u.video && <VideoClip uri={u.video} style={(!!u.text || !!u.photo) && { marginTop: 8 }} />}
           <Meta style={{ marginTop: 6 }}>{u.when}</Meta>
         </Card>
       ))}
@@ -28,13 +30,22 @@ export function IssueUpdates({ issue }: { issue: Issue }) {
   );
 }
 
-/** Comment box with an optional photo — the photo picker needs the rebuilt app (see lib/native). */
+/** Comment box with an optional photo or video — the pickers need the rebuilt app (see lib/native). */
 export function UpdateComposer({ issueId }: { issueId: string }) {
   const { t } = useT();
   const { toast } = useUI();
   const { actions } = useStore();
   const [text, setText] = useState('');
   const [photo, setPhoto] = useState<string | undefined>();
+  const [video, setVideo] = useState<PickedVideo | undefined>();
+
+  const pickClip = async () => {
+    const v = await pickVideo();
+    if (v === 'unavailable') toast(t('video.unavailable'), 'videocam');
+    else if (v === 'denied') toast(t('video.denied'), 'videocam');
+    else if (v === 'too_big') toast(t('video.tooBig', { mb: VIDEO_MAX_MB }), 'videocam');
+    else if (v) setVideo(v);
+  };
 
   const pick = async () => {
     if (!ImagePicker) { toast(t('issue.photoUnavailable'), 'image'); return; }
@@ -49,10 +60,11 @@ export function UpdateComposer({ issueId }: { issueId: string }) {
 
   const send = () => {
     const v = text.trim();
-    if (!v && !photo) { toast(t('issue.updateEmpty'), 'create'); return; }
-    actions.addIssueUpdate(issueId, v, photo);
+    if (!v && !photo && !video) { toast(t('issue.updateEmpty'), 'create'); return; }
+    actions.addIssueUpdate(issueId, v, photo, video?.uri);
     setText('');
     setPhoto(undefined);
+    setVideo(undefined);
   };
 
   return (
@@ -74,8 +86,10 @@ export function UpdateComposer({ issueId }: { issueId: string }) {
           </Pressable>
         </View>
       )}
+      {!!video && <View style={{ marginTop: 8 }}><PickedVideoRow v={video} onRemove={() => setVideo(undefined)} /></View>}
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-        <Btn variant="ghost" icon="image-outline" label={t('issue.addPhoto')} onPress={pick} />
+        <Btn variant="ghost" icon="image-outline" label={t('issue.photoShort')} onPress={pick} />
+        <Btn variant="ghost" icon="videocam-outline" label={t('issue.videoShort')} onPress={pickClip} />
         <Btn icon="send" label={t('issue.send')} onPress={send} style={{ flex: 1 }} />
       </View>
     </Card>
@@ -122,6 +136,7 @@ export function ReopenModal({ issueId, visible, onClose }: { issueId: string; vi
           </View>
         </View>
       </View>
+      <ModalToast />
     </Modal>
   );
 }

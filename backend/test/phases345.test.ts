@@ -167,7 +167,7 @@ describe('operator portal', () => {
     expect(s.overdueCount).toBe(4);
     // one request carries what the portal used to fetch in six — and says the same things
     const boot = (await t.call('GET', '/v1/ops/bootstrap', { token: op })).body;
-    expect(Object.keys(boot).sort()).toEqual(['activity', 'associations', 'invoices', 'modules', 'plans', 'summary', 'tickets']);
+    expect(Object.keys(boot).sort()).toEqual(['activity', 'associations', 'confirmations', 'escalation', 'invoices', 'me', 'modules', 'plans', 'renewalNotices', 'summary', 'tickets']);
     expect(boot.summary).toEqual(s);
     expect(boot.associations).toEqual(list);
     expect(boot.invoices).toHaveLength((await t.call('GET', '/v1/ops/invoices', { token: op })).body.length);
@@ -285,9 +285,19 @@ describe('onboarding a society', () => {
   };
 
   it('creates the association, its subscription and an admin login', async () => {
-    const made = await t.call('POST', '/v1/ops/associations', { token: op, body });
-    expect(made.status).toBe(201);
-    expect(made.body).toMatchObject({ name: 'Coastal Grove Residency', plan: 'Professional', state: 'Trial', pay: 'Trial', plots: 340, adminLogin: true });
+    const asked = await t.call('POST', '/v1/ops/associations', { token: op, body });
+    expect(asked.status).toBe(202);
+    expect(asked.body.awaiting).toMatchObject({ action: 'onboard', status: 'Awaiting', email: 'ronald@coastalgrove.example', society: 'Coastal Grove Residency' });
+    // nothing exists until the society's contact confirms by email
+    expect((await t.call('GET', '/v1/ops/associations', { token: op })).body).toHaveLength(4);
+    expect((await t.call('POST', '/v1/ops/associations', { token: op, body })).body.error.code).toBe('awaiting_confirmation');
+    const answered = await t.confirmLast();
+    expect(answered.to).toBe('ronald@coastalgrove.example');
+    expect(answered.page).toContain('Onboard Coastal Grove Residency onto Trinize');
+    expect(answered.page).not.toContain('Coastal@2026'); // the password is never shown or kept
+    expect(answered.html).toContain('Confirmed');
+    const made = { body: (await t.call('GET', '/v1/ops/associations', { token: op })).body.find((a: { name: string }) => a.name === 'Coastal Grove Residency') };
+    expect(made.body).toMatchObject({ name: 'Coastal Grove Residency', plan: 'Professional', state: 'Trial', pay: 'Trial', plots: 340 });
     expect(made.body.contact.email).toBe('ronald@coastalgrove.example');
     expect((await t.call('GET', '/v1/ops/associations', { token: op })).body).toHaveLength(5);
     // the new admin can sign in to the console and sees only their society

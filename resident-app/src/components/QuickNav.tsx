@@ -1,4 +1,4 @@
-import { useRouter, type Href } from 'expo-router';
+import { usePathname, useRouter, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Keyboard, PanResponder, Pressable, StyleSheet, useWindowDimensions, View, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -41,6 +41,7 @@ const turn = (v: Animated.Value, sign: 1 | -1) =>
  */
 export function QuickNav() {
   const router = useRouter();
+  const path = usePathname();
   const { t } = useT();
   const insets = useSafeAreaInsets();
   const { width: W, height: H } = useWindowDimensions();
@@ -170,7 +171,8 @@ export function QuickNav() {
     // some platforms still hand the item its press when a spin ends on top of it: ignore that one
     if (justNow(spin.spunAt)) return;
     setOpen(false);
-    router.navigate(to);
+    // Back on the screen it opens returns here, not to the top of whichever tab that screen lives in
+    router.navigate(typeof to === 'string' && to !== path ? { pathname: to, params: { from: path } } as Href : to);
   };
 
   // the circle: items evenly round the rim, the close button in the middle
@@ -210,8 +212,8 @@ export function QuickNav() {
           accessible accessibilityRole="button" accessibilityLabel={t('fab.menu')} accessibilityHint={t('fab.hint')} onAccessibilityTap={() => setOpen(true)}
           style={[s.fab, side === 'left' ? s.fabLeft : s.fabRight, { transform: pos.getTranslateTransform() }]}
         >
-          <Icon name="apps" size={13} color="#fff" />
-          <View style={s.grip} />
+          {/* one clear mark: a 13 px grid with a bar under it was too small to read in an 18 px strip */}
+          <Icon name="apps" size={15} color="#fff" />
         </Animated.View>
       )}
     </>
@@ -227,10 +229,9 @@ const s = StyleSheet.create({
   itemL: { fontSize: 10.5, color: C.ink2, textAlign: 'center', lineHeight: 13 },
   close: { position: 'absolute', width: 56, height: 56, borderRadius: 28, backgroundColor: C.acc, alignItems: 'center', justifyContent: 'center' },
   fab: {
-    position: 'absolute', left: 0, top: 0, width: HANDLE_W, height: HANDLE_H, backgroundColor: C.acc, opacity: 0.92, alignItems: 'center', justifyContent: 'center', gap: 6,
+    position: 'absolute', left: 0, top: 0, width: HANDLE_W, height: HANDLE_H, backgroundColor: C.acc, alignItems: 'center', justifyContent: 'center',
     zIndex: 40, elevation: 6, shadowColor: '#7C55F7', shadowOpacity: 0.35, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
   },
-  fabRight: { borderTopLeftRadius: 12, borderBottomLeftRadius: 12 },
-  fabLeft: { borderTopRightRadius: 12, borderBottomRightRadius: 12 },
-  grip: { width: 3, height: 14, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.7)' },
+  fabRight: { borderTopLeftRadius: HANDLE_W, borderBottomLeftRadius: HANDLE_W },
+  fabLeft: { borderTopRightRadius: HANDLE_W, borderBottomRightRadius: HANDLE_W },
 });

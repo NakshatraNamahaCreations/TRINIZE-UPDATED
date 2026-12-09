@@ -41,8 +41,8 @@ export const adminRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync
   app.post('/:aid/issues/:ref/status', async req => {
     const { aid, s } = await staff(req, ['admin', 'operator']);
     const n = parseRef(parse(AidRef, req.params).ref);
-    const b = parse(z.object({ to: z.enum(STATUSES as [string, ...string[]]), note: z.string().trim().max(500).optional(), vendorId: z.uuid().optional(), dueAt: z.iso.datetime({ offset: true }).optional(), accessNote: z.string().trim().max(300).optional() }), req.body);
-    await moveIssue(db, { associationId: aid, number: n, to: b.to as never, note: b.note, vendorId: b.vendorId, byUserId: s.userId, byName: s.name, dueAt: b.dueAt ? new Date(b.dueAt) : undefined, accessNote: b.accessNote });
+    const b = parse(z.object({ to: z.enum(STATUSES as [string, ...string[]]), note: z.string().trim().max(500).optional(), vendorId: z.uuid().optional(), reason: z.string().trim().max(300).optional(), dueAt: z.iso.datetime({ offset: true }).optional(), accessNote: z.string().trim().max(300).optional() }), req.body);
+    await moveIssue(db, { associationId: aid, number: n, to: b.to as never, note: b.note, vendorId: b.vendorId, reason: b.reason, byUserId: s.userId, byName: s.name, dueAt: b.dueAt ? new Date(b.dueAt) : undefined, accessNote: b.accessNote });
     return loadIssue(db, aid, n, { internal: true });
   });
 

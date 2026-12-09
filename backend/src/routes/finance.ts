@@ -17,6 +17,7 @@ import {
 } from '../lib/finance.js';
 import { changes, badRequest, conflict, notFound, parse } from '../lib/http.js';
 import { assertOpen, balances, byRole, chartOf, isDate, monthName, post, reverse, settingsOf, today } from '../lib/ledger.js';
+import { isOwnFile } from '../lib/storage.js';
 
 const Id = z.object({ id: z.uuid() });
 const Ymd = z.string().refine(isDate, 'Use a date like 2026-11-17');
@@ -354,7 +355,7 @@ export const financeRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsy
       /** already paid (petty cash, a card swipe): book and pay in one step */
       paid: z.object({ mode: z.enum(PAYMENT_MODES), accountId: z.uuid().optional(), reference: z.string().trim().max(60).optional(), paidOn: Ymd.optional() }).optional(),
     }), req.body);
-    if (b.receiptUrl && !b.receiptUrl.startsWith(config.PUBLIC_URL + '/files/')) throw badRequest('bad_attachment', 'Upload the receipt first.');
+    if (b.receiptUrl && !isOwnFile(config, b.receiptUrl)) throw badRequest('bad_attachment', 'Upload the receipt first.');
     if (b.vendorId) {
       const [v] = await db.select({ id: vendors.id }).from(vendors).where(and(eq(vendors.id, b.vendorId), eq(vendors.associationId, aid)));
       if (!v) throw notFound('That vendor');

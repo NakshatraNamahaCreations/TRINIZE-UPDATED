@@ -1,17 +1,23 @@
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
 import {
-  associations, contacts, invoices, knowledgeDocs, opsActivity, staffRoles, subscriptions, supportTickets, ticketReplies, unitMembers, units, usageSnapshots, users,
+  associationDocuments, associations, contacts, invoices, staffRoles as staffRolesT, opsActivity, subscriptions, supportTickets, ticketReplies, unitMembers, units, usageSnapshots, users,
 } from '../db/schema.js';
+import { applySubscription, checkOnboard, describeSubscription, Doc, lifecycleOf, OnboardBody, SubscriptionPatch, type Onboard } from '../lib/accounts.js';
 import { staffOf, userIdFrom } from '../lib/auth.js';
+import { cancel, confirmationsList, hold, resend } from '../lib/confirm.js';
 import { hashPassword } from '../lib/crypto.js';
-import { factDocs, FACTS, type FactKey } from '../lib/facts.js';
-import { defaultContacts } from './directory.js';
-import { conflict, notFound, parse } from '../lib/http.js';
+import { escalateNow, matrixOf, nextStepIn, PRIORITIES, saveMatrix, type Matrix } from '../lib/escalation.js';
+import { FACTS } from '../lib/facts.js';
+import { badRequest, conflict, notFound, parse } from '../lib/http.js';
 import { healthOf, invoiceState, payStateOf, PLAN_RANK } from '../lib/ops.js';
-import { forgetPlans, modulesWith, planConfig, type PlanConfig } from '../lib/plans.js';
+import { OPS_ROLES, OPS_SECTIONS, opsSectionsOf, roleName } from '../lib/opsaccess.js';
+import { modulesWith, planConfig, type PlanConfig } from '../lib/plans.js';
+import { noticesFor, remindNow } from '../lib/renewals.js';
+import { saveUpload } from './uploads.js';
+import { isOwnFile } from '../lib/storage.js';
 
 const Id = z.object({ id: z.uuid() });
 const DAY = 864e5;
@@ -83,6 +89,7 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
         onApp: { units: b.onApp.find(x => x.associationId === a.id)?.n ?? 0, residents: b.people.find(x => x.associationId === a.id)?.n ?? 0 },
         health: healthOf({ state: s.state, pay, adoption, usage: series, openTickets: open.length, recentTickets: recent }),
         contact: { name: s.adminName, role: s.adminRole, phone: s.adminPhone, email: s.adminEmail }, registration: s.registration, address: s.address, since: s.since,
+        ownerId: s.ownerId, lat: a.lat, lng: a.lng,
       };
     });
   };
@@ -113,7 +120,7 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
     };
   };
   const invoicesOf = (b: Base) => b.inv.map(({ i, name }) => ({ ...i, association: name, state: invoiceState(i), balance: i.amount - i.paid, daysToDue: calendarDaysTo(i.dueAt) }));
-  const ticketsOf = (b: Base) => b.tix.map(({ t, association }) => ({ ...ticketOut(t), association }));
+  const ticketsOf = (b: Base, m?: Matrix) => b.tix.map(({ t, association }) => ({ ...ticketOut(t, m), association }));
   /** share of associations whose plan includes each module */
   const modulesOf = (list: Row[], c: PlanConfig) => {
     const total = list.length || 1;
@@ -123,11 +130,21 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
 
   /** Everything the portal's screens need, in one round trip. */
   app.get('/bootstrap', async req => {
-    await operator(req);
-    const [b, feed, plans] = await Promise.all([base(), activity(), planConfig(db)]);
+    const op = await operator(req);
+    // the newer records are read leniently, so the portal still opens on a database a migration behind
+    const [b, feed, plans, notices, confirmations, matrix, me] = await Promise.all([base(), activity(), planConfig(db), noticesFor(db).catch(() => []),
+      confirmationsList(db).catch(() => []), matrixOf(db), meOf(op)]);
     const list = portfolioOf(b);
-    return { summary: summaryOf(list, b), associations: byRisk(list), invoices: invoicesOf(b), tickets: ticketsOf(b), activity: feed, modules: modulesOf(list, plans), plans: plans.plans };
+    return { summary: summaryOf(list, b), associations: byRisk(list), invoices: invoicesOf(b), tickets: ticketsOf(b, matrix), activity: feed, modules: modulesOf(list, plans), plans: plans.plans,
+      renewalNotices: notices, confirmations, escalation: matrix, me };
   });
+
+  /** who is signed in, and which parts of the portal their role holds (null: all of it) */
+  const meOf = async (op: { userId: string; name: string }) => {
+    const sections = (await opsSectionsOf(db, op.userId)) ?? null;
+    return { id: op.userId, name: op.name, sections, role: roleName(sections), allSections: OPS_SECTIONS, roles: OPS_ROLES };
+  };
+  app.get('/me', async req => meOf(await operator(req)));
 
   /* ---------- command centre ---------- */
   app.get('/summary', async req => {
@@ -147,45 +164,28 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
     return byRisk(await portfolio());
   });
 
-  /** Onboard a society: the association, its subscription and (optionally) the first admin login for the console. */
+  /**
+   * Onboard a society. Everything is checked now, but nothing is created until the society's contact confirms
+   * by email (lib/confirm.ts) — the answer is the request, waiting. The console password is kept only as its hash.
+   */
   app.post('/associations', async (req, reply) => {
     const op = await operator(req);
-    const b = parse(z.object({
-      name: z.string().trim().min(3).max(80), short: z.string().trim().min(2).max(40).optional(), city: z.string().trim().min(2).max(60),
-      kind: z.enum(['Apartment', 'Villa', 'Plotted', 'Mixed']).default('Apartment'), plan: z.enum(['Starter', 'Professional', 'Enterprise']),
-      billing: z.enum(['monthly', 'yearly']).default('yearly'), state: z.enum(['Active', 'Trial', 'Pending']).default('Trial'),
-      annualAmount: z.number().int().min(0), renewsAt: z.iso.datetime({ offset: true }), plots: z.number().int().min(1).max(100000),
-      registration: z.string().trim().max(60).default(''), address: z.string().trim().max(200).default(''),
-      admin: z.object({ name: z.string().trim().min(2).max(80), role: z.string().trim().max(40).default('Secretary'), phone: z.string().trim().max(20).default(''), email: z.email() }),
-      /** set to give that person a login to the society console */
-      adminPassword: z.string().min(8).max(100).optional(),
-      /** timings and rules noted while onboarding — the assistant answers residents from these from day one */
-      facts: z.object(Object.fromEntries(FACTS.map(f => [f.key, z.string().trim().max(f.key === 'other' ? 2000 : 300).optional()])) as Record<FactKey, z.ZodOptional<z.ZodString>>).default({}),
-    }), req.body);
-    const email = b.admin.email.toLowerCase();
-    const id = await db.transaction(async tx => {
-      const [dup] = await tx.select({ id: associations.id }).from(associations).where(sql`lower(${associations.name}) = ${b.name.toLowerCase()}`);
-      if (dup) throw conflict('name_taken', 'There is already an association with that name.');
-      if (b.adminPassword) {
-        const [taken] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
-        if (taken) throw conflict('email_taken', 'That email already has a login. Use a different one for this admin.');
-      }
-      const [a] = await tx.insert(associations).values({ name: b.name, short: b.short ?? b.name.split(' ').slice(0, 2).join(' '), city: b.city }).returning();
-      await tx.insert(subscriptions).values({
-        associationId: a!.id, kind: b.kind, plan: b.plan, billing: b.billing, state: b.state, annualAmount: b.annualAmount, renewsAt: new Date(b.renewsAt), plots: b.plots, owners: 0,
-        adminName: b.admin.name, adminRole: b.admin.role, adminPhone: b.admin.phone, adminEmail: email, registration: b.registration, address: b.address,
-      });
-      if (b.adminPassword) {
-        const [u] = await tx.insert(users).values({ name: b.admin.name, email, passwordHash: await hashPassword(b.adminPassword) }).returning();
-        await tx.insert(staffRoles).values({ userId: u!.id, associationId: a!.id, role: 'admin', title: b.admin.role });
-      }
-      await tx.insert(contacts).values(defaultContacts(a!.id));
-      const docs = factDocs(a!.id, b.facts);
-      if (docs.length) await tx.insert(knowledgeDocs).values(docs);
-      await tx.insert(opsActivity).values({ who: op.name, what: `onboarded ${b.name} · ${b.plots} plots · ${b.plan}${b.state === 'Trial' ? ' trial' : ''}` });
-      return a!.id;
-    });
-    return reply.status(201).send({ ...(await portfolio()).find(a => a.id === id), adminLogin: !!b.adminPassword });
+    const { adminPassword, ...b } = parse(OnboardBody, req.body);
+    // the agreement and papers must be files this server stored, as on the society's own documents
+    if (b.documents?.some(d => !isOwnFile(config, d.url))) throw badRequest('not_uploaded', 'Upload the documents first.');
+    const held: Onboard = { ...b, ...(adminPassword ? { adminPasswordHash: await hashPassword(adminPassword) } : {}) };
+    const { vpm } = await checkOnboard(db, held);
+    const rupees = (n: number) => '₹' + n.toLocaleString('en-IN');
+    const summary = [
+      `${b.name}, ${b.city} · ${b.kind} · ${b.plots} plots or flats`,
+      `${b.plan} plan${b.state === 'Trial' ? ' · free trial' : ''} · ${rupees(b.annualAmount)} a year, billed ${b.billing}`,
+      `${b.state === 'Trial' ? 'Trial ends' : 'Renews'} on ${new Date(b.renewsAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}`,
+      `Contact: ${b.admin.name} (${b.admin.role})${adminPassword ? ' · with a login to the society console' : ''}`,
+      ...(vpm ? [`Property manager: ${vpm.name}`] : []),
+      ...(b.documents.length ? [`Documents: ${b.documents.map(d => d.name).join(', ')}`] : []),
+    ];
+    const waiting = await hold(db, messenger, config, { action: 'onboard', associationId: null, society: b.name, payload: held as unknown as Record<string, unknown>, summary, email: b.admin.email, contactName: b.admin.name, by: op });
+    return reply.status(202).send({ awaiting: waiting });
   });
 
   /** what the onboarding form asks about a society's timings and rules */
@@ -197,7 +197,7 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
     const { id } = parse(Id, req.params);
     const a = (await portfolio()).find(x => x.id === id);
     if (!a) throw notFound('Association');
-    const [inv, tix, committee, towers, homes] = await Promise.all([
+    const [inv, tix, committee, towers, homes, documents] = await Promise.all([
       db.select().from(invoices).where(eq(invoices.associationId, id)).orderBy(desc(invoices.dueAt)),
       db.select().from(supportTickets).where(eq(supportTickets.associationId, id)).orderBy(desc(supportTickets.createdAt)),
       db.select({ name: contacts.name, role: contacts.role, phone: contacts.phone }).from(contacts).where(and(eq(contacts.associationId, id), eq(contacts.group, 'committee'))).orderBy(asc(contacts.position)),
@@ -208,36 +208,85 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
         owner: sql<string | null>`(select u.name from unit_members m join users u on u.id = m.user_id where m.unit_id = units.id and m.role = 'Owner' and m.status = 'active' order by m.created_at limit 1)`,
         residents: sql<number>`(select count(*)::int from unit_members m where m.unit_id = units.id and m.status = 'active')`,
       }).from(units).where(eq(units.associationId, id)).orderBy(units.tower, units.code),
+      docsOf(id).catch(() => []),
     ]);
     return {
       ...a,
-      towers, committee, homes,
+      towers, committee, homes, documents,
       invoices: inv.map(i => ({ ...i, state: invoiceState(i) })),
       tickets: tix.map(({ number, ...t }) => ({ ...t, ref: SUP(number) })),
       modules: modulesWith(await planConfig(db)).map(m => ({ ...m, included: PLAN_RANK[a.plan] >= PLAN_RANK[m.from] })),
     };
   });
 
-  app.put('/associations/:id/subscription', async req => {
+  /** Change a subscription. Renewing, converting a trial and reactivating wait for the society contact's email confirmation (202). */
+  app.put('/associations/:id/subscription', async (req, reply) => {
     const op = await operator(req);
     const { id } = parse(Id, req.params);
-    const { note, ...b } = parse(z.object({ plan: z.enum(['Starter', 'Professional', 'Enterprise']), state: z.enum(['Active', 'Trial', 'Pending', 'Suspended']), billing: z.enum(['monthly', 'yearly']), annualAmount: z.number().int().min(0),
-      renewsAt: z.iso.datetime({ offset: true }), /** why — kept in the activity log */ note: z.string().trim().max(300) }).partial(), req.body);
-    const [was] = await db.select().from(subscriptions).where(eq(subscriptions.associationId, id));
-    if (!was) throw notFound('Association');
-    if (!Object.keys(b).length) throw conflict('nothing_to_change', 'Nothing was changed.');
-    const [s] = await db.update(subscriptions).set({ ...b, renewsAt: b.renewsAt ? new Date(b.renewsAt) : undefined }).where(eq(subscriptions.associationId, id)).returning();
+    const patch = parse(SubscriptionPatch, req.body);
+    const { was, moved } = await describeSubscription(db, id, patch);
+    const action = lifecycleOf(was, patch);
+    if (!action) return applySubscription(db, id, patch, op.name);
     const [a] = await db.select({ name: associations.name }).from(associations).where(eq(associations.id, id));
-    // the log says what moved, in words: "plan Starter → Professional", not field names
-    const day = (d: Date) => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-    const moved = [
-      b.plan && b.plan !== was.plan ? `plan ${was.plan} → ${b.plan}` : '', b.state && b.state !== was.state ? `${was.state} → ${b.state}` : '',
-      b.annualAmount !== undefined && b.annualAmount !== was.annualAmount ? `annual value ₹${was.annualAmount.toLocaleString('en-IN')} → ₹${b.annualAmount.toLocaleString('en-IN')}` : '',
-      b.renewsAt && day(new Date(b.renewsAt)) !== day(was.renewsAt) ? `renewal ${day(was.renewsAt)} → ${day(new Date(b.renewsAt))}` : '', b.billing && b.billing !== was.billing ? `billing ${was.billing} → ${b.billing}` : '',
-    ].filter(Boolean);
-    forgetPlans(db, id);
-    await log(op.name, `updated the subscription · ${a?.name} · ${moved.join(', ') || 'no change'}${note ? ` · “${note}”` : ''}`);
-    return s!;
+    const waiting = await hold(db, messenger, config, { action, associationId: id, society: a!.name, payload: patch as Record<string, unknown>, summary: moved.map(m => m[0]!.toUpperCase() + m.slice(1)),
+      email: was.adminEmail, contactName: was.adminName, by: op });
+    return reply.status(202).send({ awaiting: waiting });
+  });
+
+  /* ---------- waiting for the society contact ---------- */
+  app.get('/confirmations', async req => { await operator(req); return confirmationsList(db); });
+  app.post('/confirmations/:id/resend', async req => { const op = await operator(req); return resend(db, messenger, config, parse(Id, req.params).id, op.name); });
+  app.post('/confirmations/:id/cancel', async req => { const op = await operator(req); return cancel(db, parse(Id, req.params).id, op.name); });
+
+  /* ---------- a society's documents ---------- */
+  /** a PDF or a photo of a paper, kept on the server; the portal then files it against the society */
+  app.post('/uploads', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+    await operator(req);
+    const file = await req.file();
+    if (!file) throw badRequest('no_file', 'Choose a file to upload.');
+    return reply.status(201).send({ ...(await saveUpload(config, await file.toBuffer())), name: file.filename });
+  });
+  const docsOf = (id: string) => db.select().from(associationDocuments).where(eq(associationDocuments.associationId, id)).orderBy(desc(associationDocuments.createdAt));
+  app.get('/associations/:id/documents', async req => { await operator(req); return docsOf(parse(Id, req.params).id); });
+  app.post('/associations/:id/documents', async (req, reply) => {
+    const op = await operator(req);
+    const { id } = parse(Id, req.params);
+    const d = parse(Doc, req.body);
+    if (!isOwnFile(config, d.url)) throw badRequest('not_uploaded', 'Upload the file first.');
+    const [a] = await db.select({ name: associations.name }).from(associations).where(eq(associations.id, id));
+    if (!a) throw notFound('Association');
+    const [row] = await db.insert(associationDocuments).values({ associationId: id, kind: d.kind, name: d.name, url: d.url, bytes: d.bytes, validUntil: d.validUntil ? new Date(d.validUntil) : null, uploadedBy: op.name, uploadedById: op.userId }).returning();
+    await log(op.name, `added ${d.kind === 'Other' ? 'a document' : 'the ' + d.kind.toLowerCase()} “${d.name}” · ${a.name}`);
+    return reply.status(201).send(row);
+  });
+  app.delete('/documents/:id', async (req, reply) => {
+    const op = await operator(req);
+    const [d] = await db.delete(associationDocuments).where(eq(associationDocuments.id, parse(Id, req.params).id)).returning();
+    if (!d) throw notFound('That document');
+    const [a] = await db.select({ name: associations.name }).from(associations).where(eq(associations.id, d.associationId));
+    await log(op.name, `removed the document “${d.name}” · ${a?.name ?? ''}`);
+    return reply.status(204).send();
+  });
+
+  /** the renewal runway's "notify now": the society's managers in the app, the account owner by email */
+  app.post('/associations/:id/renewal-notice', async req => {
+    const op = await operator(req);
+    const { id } = parse(Id, req.params);
+    const r = await remindNow(db, messenger, id, op.name);
+    if (!r) throw notFound('Association');
+    return r;
+  });
+
+  /** the Trinize Assistant's answer, emailed — to the operator themselves unless they name someone */
+  app.post('/assistant/email', async req => {
+    const op = await operator(req);
+    const b = parse(z.object({ to: z.email().optional(), subject: z.string().trim().min(1).max(150), text: z.string().trim().min(1).max(8000) }), req.body);
+    const [me] = await db.select({ email: users.email }).from(users).where(eq(users.id, op.userId));
+    const to = (b.to ?? me?.email ?? '').toLowerCase();
+    if (!to) throw conflict('no_email', 'Your login has no email address. Type the address to send it to.');
+    const sent = await messenger.send('email', to, { subject: b.subject, body: b.text + '\n\n— Sent from the Trinize Assistant by ' + op.name });
+    await log(op.name, `emailed an assistant answer to ${to} · ${sent.status.toLowerCase()}`);
+    return { to, delivered: sent.status === 'Sent' || sent.status === 'Delivered', delivery: sent.status, detail: sent.detail };
   });
 
   /* ---------- collections ---------- */
@@ -289,10 +338,10 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
   });
 
   /* ---------- support tickets ---------- */
-  const ticketOut = <T extends { number: number; slaDueAt: Date; status: string }>(t: T) => {
+  const ticketOut = <T extends { number: number; slaDueAt: Date; status: string; level: number; levelSince: Date; priority: string }>(t: T, m?: Matrix) => {
     const { number, ...rest } = t;
     const left = t.slaDueAt.getTime() - Date.now();
-    return { ...rest, ref: SUP(number), slaState: t.status === 'Resolved' ? 'met' : left < 0 ? 'over' : left < 6 * 3600e3 ? 'risk' : 'ok' };
+    return { ...rest, ref: SUP(number), slaState: t.status === 'Resolved' ? 'met' : left < 0 ? 'over' : left < 6 * 3600e3 ? 'risk' : 'ok', nextStepIn: m ? nextStepIn(m, t) : null };
   };
 
   app.get('/tickets', async req => {
@@ -306,7 +355,39 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
     const [t] = await db.select().from(supportTickets).where(eq(supportTickets.id, id));
     if (!t) throw notFound('Ticket');
     const replies = await db.select({ by: ticketReplies.byName, text: ticketReplies.text, at: ticketReplies.createdAt }).from(ticketReplies).where(eq(ticketReplies.ticketId, id)).orderBy(asc(ticketReplies.createdAt));
-    return { ...ticketOut(t), replies };
+    return { ...ticketOut(t, await matrixOf(db)), replies };
+  });
+
+  /** move a ticket up the escalation matrix by hand */
+  app.post('/tickets/:id/escalate', async req => {
+    const op = await operator(req);
+    const { id } = parse(Id, req.params);
+    const { reason } = parse(z.object({ reason: z.string().trim().max(300).default('') }), req.body ?? {});
+    const t = await escalateNow(db, messenger, id, op.name, reason);
+    if (t === undefined) throw notFound('Ticket');
+    if (t === null) throw conflict('cannot_escalate', 'This ticket is resolved or already at L3.');
+    return ticketOut(t, await matrixOf(db));
+  });
+
+  /* ---------- the escalation matrix ---------- */
+  app.get('/escalation', async req => { await operator(req); return matrixOf(db); });
+  app.put('/escalation', async req => {
+    const op = await operator(req);
+    const Hours = z.number().int().min(1).max(720);
+    const m = parse(z.object({
+      levels: z.array(z.object({ level: z.union([z.literal(1), z.literal(2), z.literal(3)]), name: z.string().trim().min(2).max(60), userIds: z.array(z.uuid()).max(20) })).length(3),
+      hours: z.object(Object.fromEntries(PRIORITIES.map(p => [p, z.object({ sla: Hours, toL2: Hours, toL3: Hours })])) as Record<'High' | 'Medium' | 'Low', z.ZodObject<{ sla: typeof Hours; toL2: typeof Hours; toL3: typeof Hours }>>),
+    }), req.body) as Matrix;
+    if (new Set(m.levels.map(l => l.level)).size !== 3) throw badRequest('levels', 'Give L1, L2 and L3 once each.');
+    const ids = [...new Set(m.levels.flatMap(l => l.userIds))];
+    if (ids.length) {
+      const ok = await db.selectDistinct({ id: staffRolesT.userId }).from(staffRolesT).where(and(inArray(staffRolesT.userId, ids), eq(staffRolesT.role, 'operator')));
+      if (ok.length !== ids.length) throw notFound('One of the people named');
+    }
+    m.levels.sort((a, b) => a.level - b.level);
+    await saveMatrix(db, m, op.name);
+    await log(op.name, `changed the escalation matrix · ${PRIORITIES.map(p => `${p} ${m.hours[p].sla}h/${m.hours[p].toL2}h/${m.hours[p].toL3}h`).join(', ')}`);
+    return m;
   });
 
   app.post('/tickets/:id/assign', async req => {
@@ -316,7 +397,7 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
     const [t] = await db.update(supportTickets).set({ assignee, status: sql`case when ${supportTickets.status} = 'Open' then 'In progress' else ${supportTickets.status} end` }).where(eq(supportTickets.id, id)).returning();
     if (!t) throw notFound('Ticket');
     await log(op.name, `assigned ${SUP(t.number)} to ${assignee}`);
-    return ticketOut(t);
+    return ticketOut(t, await matrixOf(db));
   });
 
   app.post('/tickets/:id/reply', async req => {
@@ -328,7 +409,7 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
     await db.insert(ticketReplies).values({ ticketId: id, byUserId: op.userId, byName: op.name, text: b.text });
     const [u] = b.resolve ? await db.update(supportTickets).set({ status: 'Resolved', resolvedAt: new Date() }).where(eq(supportTickets.id, id)).returning() : [t];
     await log(op.name, `${b.resolve ? 'resolved' : 'replied on'} ${SUP(t.number)}`);
-    return ticketOut(u!);
+    return ticketOut(u!, await matrixOf(db));
   });
 
   /* ---------- plans ---------- */

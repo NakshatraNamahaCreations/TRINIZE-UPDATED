@@ -1,5 +1,4 @@
-import { readFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename } from 'node:path';
 import { and, asc, desc, eq, lt } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Config } from '../config.js';
@@ -10,6 +9,7 @@ import {
 } from '../db/schema.js';
 import type { Ai } from './ai.js';
 import { CATEGORIES } from './issues.js';
+import { FILE_NAME, storageOf, isOwnFile } from './storage.js';
 import { categoryOf } from './triage.js';
 
 /* Inspections: the checklists every society starts with, what counts as complete, turning a rating and
@@ -108,10 +108,12 @@ Recommendation: Repair, Replace, Monitor (keep an eye on it) or Ignore (nothing 
 const MIME: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 /** a photo this API stored, as a data URL a model can read; null for anything else */
 async function dataUrl(config: Config, url: string): Promise<string | null> {
-  if (!url.startsWith(config.PUBLIC_URL + '/files/')) return null;
+  if (!isOwnFile(config, url)) return null;
   const name = basename(url), mime = MIME[name.split('.').pop() ?? ''];
   if (!mime) return null;
-  try { return `data:${mime};base64,${(await readFile(join(resolve(config.UPLOAD_DIR), name))).toString('base64')}`; } catch { return null; }
+  if (!FILE_NAME.test(name)) return null;
+  const bytes = await storageOf(config).read(name).catch(() => null);
+  return bytes ? `data:${mime};base64,${bytes.toString('base64')}` : null;
 }
 
 /**

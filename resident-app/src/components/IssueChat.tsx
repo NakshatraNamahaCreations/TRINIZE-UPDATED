@@ -9,11 +9,12 @@ import { C } from '@/theme';
 import { Icon } from './Icon';
 import { useUI } from './Overlay';
 import { Card, Input, Sect } from './ui';
+import { PickedVideoRow, pickVideo, VIDEO_MAX_MB, type PickedVideo } from './VideoClip';
 import { Meta, Txt } from './Txt';
 
 /**
  * The resident ↔ society office conversation inside one issue, and the one place to write to the office about it:
- * a message, or (while the issue is open) a photo with a line about it. Connected to the API only.
+ * a message, or (while the issue is open) a photo or video with a line about it. Connected to the API only.
  */
 export function IssueChat({ issueId, canPhoto = false }: { issueId: string; canPhoto?: boolean }) {
   const { t } = useT();
@@ -22,6 +23,7 @@ export function IssueChat({ issueId, canPhoto = false }: { issueId: string; canP
   const [list, setList] = useState<IssueMessage[]>([]);
   const [text, setText] = useState('');
   const [photo, setPhoto] = useState<string | undefined>();
+  const [video, setVideo] = useState<PickedVideo | undefined>();
 
   const load = useCallback(() => { fetchIssueMessages(issueId).then(setList).catch(() => {}); }, [issueId]);
   useEffect(() => {
@@ -40,15 +42,22 @@ export function IssueChat({ issueId, canPhoto = false }: { issueId: string; canP
       if (!res.canceled) setPhoto(res.assets[0].uri);
     } catch { toast(t('issue.photoDenied'), 'image'); }
   };
+  const pickClip = async () => {
+    const v = await pickVideo();
+    if (v === 'unavailable') toast(t('video.unavailable'), 'videocam');
+    else if (v === 'denied') toast(t('video.denied'), 'videocam');
+    else if (v === 'too_big') toast(t('video.tooBig', { mb: VIDEO_MAX_MB }), 'videocam');
+    else if (v) setVideo(v);
+  };
   const send = async () => {
     const v = text.trim();
-    if (!v && !photo) return;
-    // a photo goes onto the issue itself (with the line written about it), where the office and the vendor see it
-    if (photo) { actions.addIssueUpdate(issueId, v, photo); setText(''); setPhoto(undefined); return; }
+    if (!v && !photo && !video) return;
+    // a photo or video goes onto the issue itself (with the line written about it), where the office and the vendor see it
+    if (photo || video) { actions.addIssueUpdate(issueId, v, photo, video?.uri); setText(''); setPhoto(undefined); setVideo(undefined); return; }
     setText('');
     try { setList(await sendIssueMessage(issueId, v)); } catch (e) { setText(v); toast(e instanceof ApiError ? e.message : t('live.failed'), 'alert-circle'); }
   };
-  const ready = !!text.trim() || !!photo;
+  const ready = !!text.trim() || !!photo || !!video;
 
   return (
     <>
@@ -72,13 +81,19 @@ export function IssueChat({ issueId, canPhoto = false }: { issueId: string; canP
             </Pressable>
           </View>
         )}
+        {!!video && <View style={{ marginTop: 10 }}><PickedVideoRow v={video} onRemove={() => setVideo(undefined)} /></View>}
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginTop: 10 }}>
           {canPhoto && (
             <Pressable onPress={pick} accessibilityRole="button" accessibilityLabel={t('issue.addPhoto')} style={s.attach}>
               <Icon name="camera-outline" size={20} color={C.acc} />
             </Pressable>
           )}
-          <Input value={text} onChangeText={setText} placeholder={t(photo ? 'issue.photoNotePh' : 'issue.chatPh')} maxLength={1000} multiline style={{ flex: 1, maxHeight: 110 }} accessibilityLabel={t('issue.chatPh')} />
+          {canPhoto && (
+            <Pressable onPress={pickClip} accessibilityRole="button" accessibilityLabel={t('video.add')} style={s.attach}>
+              <Icon name="videocam-outline" size={20} color={C.acc} />
+            </Pressable>
+          )}
+          <Input value={text} onChangeText={setText} placeholder={t(video ? 'issue.videoNotePh' : photo ? 'issue.photoNotePh' : 'issue.chatPh')} maxLength={1000} multiline style={{ flex: 1, maxHeight: 110 }} accessibilityLabel={t('issue.chatPh')} />
           <Pressable onPress={send} disabled={!ready} accessibilityRole="button" accessibilityLabel={t('ai.send')} style={[s.send, !ready && { opacity: 0.45 }]}><Icon name="send" size={17} color="#fff" /></Pressable>
         </View>
       </Card>

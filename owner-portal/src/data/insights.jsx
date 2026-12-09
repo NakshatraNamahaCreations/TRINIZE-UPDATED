@@ -131,7 +131,8 @@ export function liveAnswer(text, p = { go() {}, chase() {}, updateSubscription()
     };
   }
 
-  if (q.includes('today') || q.includes('need me') || q.includes('priorit')) {
+  // "what needs me": however it is asked — today, this week, attention, focus, urgent
+  if (['today', 'this week', 'need me', 'needs me', 'need my', 'attention', 'priorit', 'focus', 'urgent', 'what should i', 'look at first'].some(w => q.includes(w)) && !named) {
     const cards = attention(p);
     return {
       who: 'ai', src: 'Computed from subscription, invoice and usage records', chips: ['Which renewal is most at risk?', 'Draft a payment reminder', 'How is health scored?'],

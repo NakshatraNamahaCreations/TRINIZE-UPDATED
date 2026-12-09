@@ -1,5 +1,4 @@
-import { access, unlink } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename } from 'node:path';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -9,6 +8,7 @@ import { audit } from '../lib/audit.js';
 import { residentOf, staffOf, userIdFrom } from '../lib/auth.js';
 import { notify, residentsOf } from '../lib/community.js';
 import { badRequest, conflict, notFound, parse } from '../lib/http.js';
+import { storageOf } from '../lib/storage.js';
 
 const Aid = z.object({ aid: z.uuid() });
 const AidId = Aid.extend({ id: z.uuid() });
@@ -33,7 +33,8 @@ export const galleryRoutes = ({ config, db }: Deps): FastifyPluginAsync => async
     if (!m) throw badRequest('not_an_upload', 'Upload the photo first, then add it to the album.');
     return '/files/' + m[1];
   };
-  const forget = (paths: string[]) => Promise.all(paths.map(p => unlink(join(resolve(config.UPLOAD_DIR), basename(p))).catch(() => { /* already gone */ })));
+  const store = storageOf(config);
+  const forget = (paths: string[]) => Promise.all(paths.map(p => store.remove(basename(p)).catch(() => { /* already gone */ })));
 
   type Album = typeof galleryAlbums.$inferSelect;
   const withPhotos = async (albums: Album[]) => {
@@ -59,7 +60,7 @@ export const galleryRoutes = ({ config, db }: Deps): FastifyPluginAsync => async
   };
   const addPhotos = async (album: Album, urls: string[]) => {
     const paths = [...new Set(urls.map(pathOf))];
-    for (const p of paths) await access(join(resolve(config.UPLOAD_DIR), basename(p))).catch(() => { throw badRequest('not_an_upload', 'One of the photos could not be found. Upload it again.'); });
+    for (const p of paths) if (!(await store.exists(basename(p)).catch(() => false))) throw badRequest('not_an_upload', 'One of the photos could not be found. Upload it again.');
     const have = await db.select({ path: galleryPhotos.path, position: galleryPhotos.position }).from(galleryPhotos).where(eq(galleryPhotos.albumId, album.id));
     const fresh = paths.filter(p => !have.some(h => h.path === p));
     if (have.length + fresh.length > MAX_PHOTOS) throw conflict('album_full', `An album holds up to ${MAX_PHOTOS} photos. This one has ${have.length}.`);
@@ -157,7 +158,8 @@ export const galleryRoutes = ({ config, db }: Deps): FastifyPluginAsync => async
     // residents get only photos that will load, and the count says how many there really are (test report B02)
     const listed = await withPhotos(albums);
     const paths = [...new Set(listed.flatMap(a => a.photos.map(p => p.path)))];
-    const ok = new Set((await Promise.all(paths.map(p => access(join(resolve(config.UPLOAD_DIR), basename(p))).then(() => p, () => null)))).filter(Boolean));
+    // checked on this server's disk only: in a bucket a lost file is rare, and asking S3 about every photo on every visit is slow
+    const ok = store.kind === 's3' ? new Set(paths) : new Set((await Promise.all(paths.map(p => store.exists(basename(p)).then(x => (x ? p : null))))).filter(Boolean));
     const out = [];
     for (const a of listed) {
       const photos = a.photos.filter(p => ok.has(p.path));

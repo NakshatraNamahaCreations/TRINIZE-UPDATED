@@ -40,7 +40,7 @@ function slaText(t) {
 
 const initialsOf = name => name.split(' ').filter(w => /^[A-Za-z]/.test(w)).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 
-function assocOut(a, i, invoices, tickets) {
+function assocOut(a, i, invoices, tickets, notices) {
   const trial = a.state === 'Trial';
   const [c, tc] = TINTS[i % TINTS.length];
   const mine = invoices.filter(x => x.a === a.id), tix = tickets.filter(x => x.a === a.id);
@@ -59,6 +59,7 @@ function assocOut(a, i, invoices, tickets) {
     admin: a.contact.name || '—', role: a.contact.role, ph: a.contact.phone, em: a.contact.email, reg: a.registration || '—', since: date(a.since), addr: a.address || '—',
     credits: null, blocks: [], committee: [], usage: a.usage, usageMonths: lastMonths(a.usage.length), tickets: a.openTickets, ticketsPrev: 0, logins: 0,
     note, tl, h: a.health, detail: false, onApp: a.onApp, overdue: a.overdue, renewsAt: a.renewsAt,
+    ownerId: a.ownerId ?? null, lat: a.lat ?? null, lng: a.lng ?? null, notices: (notices ?? []).filter(n => n.aid === a.id).map(n => ({ days: n.threshold, at: n.sentAt, to: n.sentTo })).sort((p, q) => q.days - p.days),
   };
 }
 
@@ -71,17 +72,17 @@ export function loadPortal() {
 async function fetchPortal() {
   // one request carries every screen's records (it used to take seven); property managers live in their own module
   const [boot, vpms] = await Promise.all([api('GET', '/v1/ops/bootstrap'), api('GET', '/v1/ops/vpms')]);
-  const { summary, associations: assoc, invoices: inv, tickets: tix, activity, modules, plans } = boot;
+  const { summary, associations: assoc, invoices: inv, tickets: tix, activity, modules, plans, renewalNotices, confirmations, me, escalation } = boot;
   const invoices = inv.filter(i => i.state !== 'Paid').map(i => ({ id: i.number, uid: i.id, a: i.associationId, amt: i.balance, total: i.amount, due: dueText(i.daysToDue), state: i.state, days: i.daysToDue, chases: i.chases }));
   const issues = tix.map(t => ({
     id: t.ref, uid: t.id, cat: t.category, t: t.title, by: t.raisedBy, src: t.source, a: t.associationId, pri: t.priority, pm: t.assignee ?? 'Unassigned',
-    raised: ago(t.createdAt), sla: slaText(t), slaState: t.slaState, st: t.status,
+    raised: ago(t.createdAt), sla: slaText(t), slaState: t.slaState, st: t.status, level: t.level ?? 1, nextStepIn: t.nextStepIn ?? null,
   }));
   const rank = { Starter: 1, Professional: 2, Enterprise: 3 };
   const series = summary.mrrSeries.map(m => ({ ...m, labels: monthLabels(m.month) }));
   return {
-    assoc: assoc.map((a, i) => assocOut(a, i, invoices, issues)),
-    invoices, issues, vpms, plans,
+    assoc: assoc.map((a, i) => assocOut(a, i, invoices, issues, renewalNotices)),
+    invoices, issues, vpms, plans, confirmations: confirmations ?? [], me, escalation,
     feed: activity.map(f => ({ who: f.who, what: f.what, when: ago(f.at) })),
     modules: modules.map(m => [m.name, m.about, m.category, 1 >= rank[m.from] ? 1 : 0, 2 >= rank[m.from] ? 1 : 0, 1, m.adoption]),
     mrr: series.map(m => m.mrr), months: series.map(m => m.labels[0]), monthsFull: series.map(m => m.labels[1]),
@@ -95,7 +96,7 @@ export async function assocDetail(id) {
   return {
     blocks: d.towers.map(t => [t.tower, t.units, null]),
     committee: d.committee.map(c => [c.name, c.role, c.phone]),
-    homes: d.homes ?? [],
+    homes: d.homes ?? [], documents: d.documents ?? [],
     onApp: d.onApp, detail: true,
   };
 }
@@ -132,4 +133,48 @@ export const removeVpm = id => api('DELETE', `/v1/ops/vpms/${id}`);
 export const aiUsage = days => api('GET', `/v1/ops/ai-usage?days=${days}`);
 /** a society's monthly AI cap in USD; null removes it */
 export const setAiBudget = (associationId, monthlyUsd) => api('PUT', `/v1/ops/ai-budgets/${associationId}`, { monthlyUsd });
-export const setPrimaryVpm = (id, associationId) => api('PUT', `/v1/ops/vpms/${id}/primary`, { associationId });
+
+/** the renewal runway's "notify now": the society's managers in the app, its account owner by email */
+export const renewalNotice = id => api('POST', `/v1/ops/associations/${id}/renewal-notice`);
+/** an assistant answer or the summary, by email — to the signed-in operator unless `to` is given */
+export const emailAnswer = b => api('POST', '/v1/ops/assistant/email', b);
+/** everyone's monthly AI token limit (null: none) */
+export const setPersonLimit = monthly => api('PUT', '/v1/ops/ai-person-limits', { monthly });
+/** one person's own limit: a number, null for none, or 'default' to follow everyone's */
+export const setPersonTokens = (userId, tokens) => api('PUT', `/v1/ops/ai-person-limits/${userId}`, { tokens });
+
+/* ---------- waiting for a society contact's email confirmation ---------- */
+export const confirmations = () => api('GET', '/v1/ops/confirmations');
+export const resendConfirmation = id => api('POST', `/v1/ops/confirmations/${id}/resend`);
+export const cancelConfirmation = id => api('POST', `/v1/ops/confirmations/${id}/cancel`);
+
+/* ---------- a society's documents ---------- */
+/** a PDF or photo to the server; answers { url, bytes, name } */
+export async function uploadFile(file) {
+  const fd = new FormData();
+  fd.append('file', file, file.name);
+  return api('POST', '/v1/ops/uploads', fd);
+}
+export const documentsOf = id => api('GET', `/v1/ops/associations/${id}/documents`);
+export const addDocument = (id, d) => api('POST', `/v1/ops/associations/${id}/documents`, d);
+export const removeDocument = docId => api('DELETE', `/v1/ops/documents/${docId}`);
+
+/* ---------- the escalation matrix ---------- */
+export const saveEscalation = m => api('PUT', '/v1/ops/escalation', m);
+export const escalateTicket = (uid, reason) => api('POST', `/v1/ops/tickets/${uid}/escalate`, { reason });
+
+/* ---------- team roles ---------- */
+export const setOperatorAccess = (id, b) => api('PUT', `/v1/ops/operators/${id}/access`, b);
+
+/* ---------- the sales pipeline ---------- */
+export const leads = () => api('GET', '/v1/ops/leads');
+export const lead = id => api('GET', `/v1/ops/leads/${id}`);
+export const addLead = b => api('POST', '/v1/ops/leads', b);
+export const updateLead = (id, b) => api('PUT', `/v1/ops/leads/${id}`, b);
+export const leadNote = (id, b) => api('POST', `/v1/ops/leads/${id}/notes`, b);
+export const advanceLead = (id, b) => api('POST', `/v1/ops/leads/${id}/advance`, b ?? {});
+export const leadBack = id => api('POST', `/v1/ops/leads/${id}/back`);
+export const leadPaid = id => api('POST', `/v1/ops/leads/${id}/paid`);
+export const leadLost = (id, reason) => api('POST', `/v1/ops/leads/${id}/lost`, { reason });
+export const leadReopen = id => api('POST', `/v1/ops/leads/${id}/reopen`);
+export const removeLead = id => api('DELETE', `/v1/ops/leads/${id}`);

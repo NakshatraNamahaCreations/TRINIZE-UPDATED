@@ -153,6 +153,15 @@ export const PLAN_INFO = {
   Enterprise: { tag: 'Everything, automated', about: 'Adds leasing and eSign, tenant screening, workflows, AI inspections and assistant, and the community app.', price: 0 },
 };
 
+/* connected only: requests waiting for a society contact's email confirmation, who is signed in, and the escalation matrix */
+export const CONFIRMS = [];
+export const ME = { id: null, sections: null, role: 'Super admin', allSections: [], roles: [] };
+export const ESCALATION = { levels: [], hours: {} };
+/** may the signed-in team member use this part of the portal? (the server holds them to it either way) */
+export const can = section => ME.sections === null || ME.sections.includes(section);
+/** the request a society is waiting on, if any */
+export const awaitingFor = aid => CONFIRMS.find(c => c.associationId === aid && c.status === 'Awaiting');
+
 const fill = (target, rows) => { target.length = 0; target.push(...rows); };
 /** connected mode: replace every record with what the server holds */
 export function hydrate(d) {
@@ -160,6 +169,9 @@ export function hydrate(d) {
   fill(MRR, d.mrr); fill(MONTHS, d.months); fill(MONTHS_FULL, d.monthsFull); fill(BILLED, d.billed); fill(VPMS, d.vpms);
   fill(PROPERTY_MANAGERS, [...new Set([...d.vpms.map(v => v.name), OPERATOR.name])]);
   for (const p of Object.keys(d.plans ?? {})) if (PLAN_INFO[p]) Object.assign(PLAN_INFO[p], d.plans[p]);
+  fill(CONFIRMS, d.confirmations ?? []);
+  if (d.me) Object.assign(ME, d.me);
+  if (d.escalation) Object.assign(ESCALATION, d.escalation);
 }
 export function setOperator(name, email) {
   Object.assign(OPERATOR, { name, first: name.split(' ')[0], ini: initials(name).toUpperCase(), email });

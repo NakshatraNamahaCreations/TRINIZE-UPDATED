@@ -53,7 +53,7 @@ export function safetyFloor(o: { priority: Priority; category: string; asset?: s
 
 export async function createIssue(db: DB, o: {
   associationId: string; reporterId: string; reporterName: string; unitId: string | null;
-  title: string; category: string; location: string; priority: Priority; via: 'chat' | 'form' | 'admin'; details?: string; photoUrl?: string;
+  title: string; category: string; location: string; priority: Priority; via: 'chat' | 'form' | 'admin'; details?: string; photoUrl?: string; videoUrl?: string;
   scope?: 'unit' | 'common'; asset?: string;
 }) {
   o = { ...o, priority: safetyFloor(o) };
@@ -71,8 +71,8 @@ export async function createIssue(db: DB, o: {
     }).returning();
     if (!row) throw new Error('insert failed');
     await tx.insert(issueEvents).values({ issueId: row.id, status: 'Submitted', note: o.via === 'chat' ? 'Reported via the assistant' : o.via === 'form' ? 'Reported with the form' : 'Logged by the society office', byUserId: o.reporterId });
-    if ((o.details && o.details.trim() !== o.title.trim()) || o.photoUrl) {
-      await tx.insert(issueUpdates).values({ issueId: row.id, userId: o.reporterId, text: o.details?.trim() ?? '', photoUrl: o.photoUrl ?? null });
+    if ((o.details && o.details.trim() !== o.title.trim()) || o.photoUrl || o.videoUrl) {
+      await tx.insert(issueUpdates).values({ issueId: row.id, userId: o.reporterId, text: o.details?.trim() ?? '', photoUrl: o.photoUrl ?? null, videoUrl: o.videoUrl ?? null });
     }
     await audit(tx, o.associationId, o.reporterId, 'System', `issue ${ref(next)} created by ${o.reporterName} (via ${o.via}) · category ${o.category}`);
     return row;
@@ -87,6 +87,8 @@ export async function loadIssue(db: DB | Tx, associationId: string, number: numb
     id: issues.id, number: issues.number, title: issues.title, category: issues.category, location: issues.location, priority: issues.priority,
     status: issues.status, via: issues.via, slaDueAt: issues.slaDueAt, rating: issues.rating, createdAt: issues.createdAt, reporterId: issues.reporterId,
     reporter: users.name, reporterPhone: users.phone, unit: units.code, vendor: vendors.name, vendorId: issues.vendorId,
+    // who is coming and how to reach them: the resident lets the vendor in (the Directory already lists approved vendors' numbers)
+    vendorContact: vendors.contact, vendorPhone: vendors.phone,
     scope: issues.scope, asset: issues.asset, vendorState: issues.vendorState, scheduledAt: issues.scheduledAt, dueAt: issues.dueAt,
     costEstimate: issues.costEstimate, costActual: issues.costActual, estimateFile: issues.estimateFile, approval: issues.approval, ownerApproval: issues.ownerApproval, accessNote: issues.accessNote, escalatedAt: issues.escalatedAt,
   }).from(issues)
@@ -95,7 +97,7 @@ export async function loadIssue(db: DB | Tx, associationId: string, number: numb
   if (!i) throw notFound('Issue');
   const timeline = await db.select({ status: issueEvents.status, note: issueEvents.note, at: issueEvents.createdAt }).from(issueEvents)
     .where(eq(issueEvents.issueId, i.id)).orderBy(asc(issueEvents.createdAt));
-  const updates = await db.select({ text: issueUpdates.text, photoUrl: issueUpdates.photoUrl, at: issueUpdates.createdAt }).from(issueUpdates)
+  const updates = await db.select({ text: issueUpdates.text, photoUrl: issueUpdates.photoUrl, videoUrl: issueUpdates.videoUrl, at: issueUpdates.createdAt }).from(issueUpdates)
     .where(eq(issueUpdates.issueId, i.id)).orderBy(asc(issueUpdates.createdAt));
   const notes = opts.internal
     ? await db.select({ text: issueNotes.text, at: issueNotes.createdAt, by: users.name }).from(issueNotes).leftJoin(users, eq(users.id, issueNotes.userId))
@@ -119,7 +121,8 @@ export async function loadIssue(db: DB | Tx, associationId: string, number: numb
 }
 
 /** Status changes from the admin console, with the rules in NEXT. */
-export async function moveIssue(db: DB, o: { associationId: string; number: number; to: IssueStatus; note?: string; vendorId?: string; byUserId: string; byName: string; dueAt?: Date; accessNote?: string }) {
+/** `reason`: why the vendor is being changed — required when the issue already had a different vendor; staff-only */
+export async function moveIssue(db: DB, o: { associationId: string; number: number; to: IssueStatus; note?: string; vendorId?: string; reason?: string; byUserId: string; byName: string; dueAt?: Date; accessNote?: string }) {
   return db.transaction(async tx => {
     const [i] = await tx.select().from(issues).where(and(eq(issues.associationId, o.associationId), eq(issues.number, o.number))).for('update');
     if (!i) throw notFound('Issue');
@@ -136,13 +139,24 @@ export async function moveIssue(db: DB, o: { associationId: string; number: numb
       if (!v) throw notFound('Vendor');
       vendorName = v.name;
     }
+    // another vendor taking over the job: say why — kept as a staff note and in the audit log, not shown to the resident
+    let changed: { from: string; reason: string } | null = null;
+    if (o.to === 'Assigned' && i.vendorId && o.vendorId !== i.vendorId) {
+      const reason = (o.reason ?? '').trim();
+      if (reason.length < 5) throw badRequest('reason_required', 'Say why the vendor is being changed.');
+      const [was] = await tx.select({ name: vendors.name }).from(vendors).where(eq(vendors.id, i.vendorId));
+      changed = { from: was?.name ?? 'the previous vendor', reason };
+    }
     await tx.update(issues).set({
       status: o.to, lastActivityAt: new Date(),
       ...(o.to === 'Assigned' ? { vendorId: o.vendorId, vendorState: 'Assigned' as const, ...(o.dueAt ? { dueAt: o.dueAt } : {}), ...(o.accessNote ? { accessNote: o.accessNote } : {}) } : {}),
     }).where(eq(issues.id, i.id));
 
     await tx.insert(issueEvents).values({ issueId: i.id, status: o.to, note: o.note ?? (vendorName ? vendorName : null), byUserId: o.byUserId });
-    await audit(tx, o.associationId, o.byUserId, o.byName, `${ref(i.number)} moved ${i.status} → ${o.to}${vendorName ? ' · ' + vendorName : ''}`);
+    await audit(tx, o.associationId, o.byUserId, o.byName, changed
+      ? `${ref(i.number)} vendor changed from ${changed.from} to ${vendorName} · ${changed.reason}`
+      : `${ref(i.number)} moved ${i.status} → ${o.to}${vendorName ? ' · ' + vendorName : ''}`);
+    if (changed) await tx.insert(issueNotes).values({ issueId: i.id, userId: o.byUserId, text: `Vendor changed from ${changed.from} to ${vendorName}: ${changed.reason}` });
     if (i.reporterId) {
       await notify(tx, [i.reporterId], {
         kind: 'issues', title: o.to === 'Resolved' ? `${ref(i.number)} resolved` : `Update on ${ref(i.number)}`,

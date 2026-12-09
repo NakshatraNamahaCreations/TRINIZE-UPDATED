@@ -1,16 +1,22 @@
-import { and, asc, desc, eq, notInArray, or, sql, type AnyColumn } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql, type AnyColumn } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
-import { blocks, gratitudes, posts, reactions, replies, reports, users } from '../db/schema.js';
+import { blocks, gratitudes, moderationItems, posts, reactions, replies, reports, unitMembers, units, users } from '../db/schema.js';
 import { audit } from '../lib/audit.js';
 import { residentOf, userIdFrom, type Resident } from '../lib/auth.js';
 import { assertCanPost, holdsBorderline, notify, queueForModeration, thresholdOf } from '../lib/community.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, parse } from '../lib/http.js';
 import { checkSafety } from '../lib/safety.js';
 import { clip } from '../lib/text.js';
+import { managersOf } from '../lib/vpm.js';
 
 const postRef = (n: number) => 'D-' + n;
+/** a note to everyone in a flat is kept as a group note labelled "Flat T2-0704": the server writes that label itself,
+ *  from the flat it checked, and the residents of that flat see it as theirs */
+const FLAT = 'Flat ';
+/** the moderation category of an ordinary new post waiting for the property manager's approval (nothing wrong with it) */
+export const APPROVAL = 'Needs approval';
 function parsePostRef(r: string) {
   const m = /^D-(\d{1,9})$/i.exec(r);
   if (!m) throw badRequest('invalid_ref', 'Post numbers look like D-231.');
@@ -79,8 +85,11 @@ export const communityRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =>
       throw Object.assign(conflict('needs_review', 'This may come across as hostile. Rephrase it, or post it for a moderator to review first.'), { words: safety.words });
     }
     const flagged = safety.level === 'warn';
-    // the society decides whether a warned post waits for a moderator or goes up at once; either way it is put in the queue
-    const held = flagged && await holdsBorderline(db, r.associationId);
+    // a society with a property manager has every new post approved by them before neighbours see it; elsewhere the
+    // society decides whether a warned post waits for a moderator or goes up at once (either way it is put in the queue)
+    const managers = await managersOf(db, r.associationId);
+    const approval = managers.length > 0;
+    const held = approval || (flagged && await holdsBorderline(db, r.associationId));
     const first = b.text.split('\n')[0] ?? b.text;
     const title = first.length > 52 ? first.slice(0, 49) + '…' : first;
     const row = await db.transaction(async tx => {
@@ -88,8 +97,12 @@ export const communityRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =>
       const [p] = await tx.insert(posts).values({ associationId: r.associationId, number: next, authorId: r.userId, title, body: b.text, state: held ? 'held' : 'published' }).returning();
       if (!p) throw new Error('insert failed');
       if (flagged) await queueForModeration(tx, { associationId: r.associationId, kind: 'Discussion post', authorId: r.userId, text: b.text, category: 'Aggressive', severity: 'Medium', reason: 'Author chose to post after a warning (' + safety.words.join(', ') + '). ' + (held ? 'Review in context.' : 'It is already visible — hide it if it should not be.'), context: 'New post in Discussions', targetType: 'post', targetId: p.id });
+      else if (approval) await queueForModeration(tx, { associationId: r.associationId, kind: 'Discussion post', authorId: r.userId, text: b.text, category: APPROVAL, severity: 'Low', reason: 'A new discussion post — residents see it once it is approved.', context: 'New post in Discussions', targetType: 'post', targetId: p.id });
       return p;
     });
+    if (approval) {
+      await notify(db, managers, { kind: 'messages', title: 'A post is waiting for approval', body: `${r.name} (${r.unitCode}): “${clip(b.text, 100)}”`, href: `/manage/${r.associationId}/posts` });
+    }
     const [post] = await listPosts(r, eq(posts.id, row.id));
     return reply.status(201).send(post);
   });
@@ -119,7 +132,14 @@ export const communityRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =>
     const r = await me(req);
     const p = await findPost(r, parse(z.object({ ref: z.string() }), req.params).ref);
     if (p.authorId !== r.userId) throw forbidden('You can only delete your own posts.');
-    await db.delete(posts).where(eq(posts.id, p.id));
+    await db.transaction(async tx => {
+      await tx.delete(posts).where(eq(posts.id, p.id));
+      // a post taken down while it waited leaves nothing to approve: an ordinary one leaves no trace, a flagged one is
+      // kept for the office's record, closed as removed
+      const waiting = and(eq(moderationItems.targetType, 'post'), eq(moderationItems.targetId, p.id), eq(moderationItems.state, 'open'));
+      await tx.delete(moderationItems).where(and(waiting, eq(moderationItems.category, APPROVAL)));
+      await tx.update(moderationItems).set({ state: 'done', action: 'Hidden', resolvedAt: new Date() }).where(waiting);
+    });
     return reply.status(204).send();
   });
 
@@ -231,18 +251,39 @@ export const communityRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =>
   /** The wall: notes to the whole community, plus the ones you sent or received (those stay private). */
   app.get('/gratitudes', async req => {
     const r = await me(req);
+    // notes to a flat this resident lives in are theirs too
+    const flats = (await db.select({ code: units.code }).from(unitMembers).innerJoin(units, eq(units.id, unitMembers.unitId))
+      .where(and(eq(unitMembers.userId, r.userId), eq(unitMembers.status, 'active'), eq(units.associationId, r.associationId)))).map(u => FLAT + u.code);
     const rows = await db.select({ id: gratitudes.id, fromId: gratitudes.fromId, by: users.name, to: gratitudes.toLabel, toUserId: gratitudes.toUserId, category: gratitudes.category, text: gratitudes.text, createdAt: gratitudes.createdAt })
       .from(gratitudes).leftJoin(users, eq(users.id, gratitudes.fromId))
       .where(and(eq(gratitudes.associationId, r.associationId), eq(gratitudes.state, 'sent'),
-        or(sql`${gratitudes.toUserId} is null and ${gratitudes.toLabel} = 'The whole community'`, eq(gratitudes.fromId, r.userId), eq(gratitudes.toUserId, r.userId))))
+        or(sql`${gratitudes.toUserId} is null and ${gratitudes.toLabel} = 'The whole community'`, eq(gratitudes.fromId, r.userId), eq(gratitudes.toUserId, r.userId),
+          flats.length ? and(isNull(gratitudes.toUserId), inArray(gratitudes.toLabel, flats)) : undefined)))
       .orderBy(desc(gratitudes.createdAt)).limit(100);
-    return rows.map(g => ({ ...g, by: g.by ?? 'Former resident', mine: g.fromId === r.userId, toMe: g.toUserId === r.userId }));
+    return rows.map(g => ({ ...g, by: g.by ?? 'Former resident', mine: g.fromId === r.userId, toMe: g.toUserId === r.userId || (!g.toUserId && flats.includes(g.to)) }));
   });
 
   app.post('/gratitudes', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
     const r = await me(req);
-    const b = parse(z.object({ text: z.string().trim().min(1).max(200), category: z.string().trim().min(1).max(40), toUserId: z.uuid().optional(), toLabel: z.string().trim().min(1).max(60) }), req.body);
+    const b = parse(z.object({ text: z.string().trim().min(1).max(200), category: z.string().trim().min(1).max(40), toUserId: z.uuid().optional(), toLabel: z.string().trim().min(1).max(60),
+      toUnit: z.string().trim().min(1).max(20).optional() }), req.body);
     await assertCanPost(db, r.userId, r.associationId);
+    // everyone living in a flat: the flat must be in this society, not the sender's own, and have someone in it
+    let flatMembers: string[] = [];
+    if (b.toUnit) {
+      if (b.toUserId) throw badRequest('two_recipients', 'Send to a person or a flat, not both.');
+      const code = b.toUnit.toUpperCase();
+      const [u] = await db.select({ id: units.id, code: units.code }).from(units).where(and(eq(units.associationId, r.associationId), sql`upper(${units.code}) = ${code}`));
+      if (!u) throw badRequest('no_such_flat', `There’s no flat ${code} in your society.`);
+      const members = await db.select({ userId: unitMembers.userId }).from(unitMembers).where(and(eq(unitMembers.unitId, u.id), eq(unitMembers.status, 'active')));
+      if (members.some(m => m.userId === r.userId)) throw badRequest('own_flat', 'That’s your own flat — thank a neighbour or the whole community instead.');
+      if (!members.length) throw badRequest('empty_flat', `No one in ${u.code} is on the app yet.`);
+      flatMembers = members.map(m => m.userId);
+      b.toLabel = FLAT + u.code;
+    } else if (b.toLabel.startsWith(FLAT) && !b.toUserId) {
+      // the "Flat …" label is the server's own: a client can't write one without naming the flat
+      throw badRequest('flat_needs_unit', 'Choose the flat to thank.');
+    }
     const safety = await moderate(b.text, r.associationId);
     const held = safety.level === 'block' || (safety.level === 'warn' && await holdsBorderline(db, r.associationId));
     const [g] = await db.insert(gratitudes).values({ associationId: r.associationId, fromId: r.userId, toUserId: b.toUserId ?? null, toLabel: b.toLabel, category: b.category, text: b.text, state: held ? 'held' : 'sent' }).returning();
@@ -251,6 +292,7 @@ export const communityRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =>
       await queueForModeration(db, { associationId: r.associationId, kind: 'Gratitude note', authorId: r.userId, text: b.text, category: safety.level === 'block' ? 'Abusive' : 'Aggressive', severity: safety.level === 'block' ? 'High' : 'Medium', reason: 'Gratitude text failed the safety check — held before delivery.', context: 'Gratitude to ' + b.toLabel, targetType: 'gratitude', targetId: g.id });
     } else {
       if (b.toUserId) await notify(db, [b.toUserId], { kind: 'gratitude', title: 'Gratitude received', body: `${r.name} thanked you: “${clip(b.text, 100)}”`, href: '/impact?focus=gratitudes' });
+      if (flatMembers.length) await notify(db, flatMembers, { kind: 'gratitude', title: 'Gratitude received', body: `${r.name} thanked your flat: “${clip(b.text, 100)}”`, href: '/impact?focus=gratitudes' });
       // the note's text is private to the recipient, so the audit records only that one was sent
       await audit(db, r.associationId, r.userId, 'System', `gratitude sent · ${r.name} → ${b.toLabel} · ${b.category}`);
     }

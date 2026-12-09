@@ -1,7 +1,7 @@
 import { ExternalLink, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useLocation } from 'react-router';
 import { NAV } from '../data/nav';
-import { ASSOC, COMMUNITY_SIM_URL, health, INVOICES, OPERATOR } from '../data/portal';
+import { ASSOC, can, COMMUNITY_SIM_URL, health, INVOICES, ME, OPERATOR } from '../data/portal';
 import { LIVE } from '../lib/api';
 import { usePortal } from '../store/context';
 
@@ -24,7 +24,9 @@ export function Sidebar({ collapsed, onToggle, open, onClose }) {
   } : null;
   const cnt = i => (counts ? counts[i.k] : i.cnt);
   // connected, this is the working console: the pages that explain the concept stay with the demo
-  const items = LIVE ? NAV : NAV.filter(i => !i.live);
+  // and a team member sees only the pages their role holds; a heading with nothing under it goes too
+  const mine = (LIVE ? NAV : NAV.filter(i => !i.live)).filter(i => !i.sec || can(i.sec));
+  const items = mine.filter((i, n) => !i.grp || (mine[n + 1] && !mine[n + 1].grp));
   return (
     <>
       <div className={'veil side-veil' + (open ? ' show' : '')} onClick={onClose} />
@@ -46,7 +48,7 @@ export function Sidebar({ collapsed, onToggle, open, onClose }) {
         </nav>
         <div className="me" title={collapsed ? OPERATOR.name : undefined}>
           <div className="av">{OPERATOR.ini}</div>
-          <div className="me-txt"><b>{OPERATOR.name}</b><span>{OPERATOR.role}</span></div>
+          <div className="me-txt"><b>{OPERATOR.name}</b><span>{LIVE ? ME.role + ' · Trinize' : OPERATOR.role}</span></div>
         </div>
         {!LIVE && (
           <div className="foot">

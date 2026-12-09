@@ -12,10 +12,15 @@ beforeAll(async () => {
   vpm = (await t.signIn(DEMO.vpmPhone)).accessToken;
   resident = (await t.signIn(DEMO.residentPhone)).accessToken;
   neighbour = (await t.signIn('9900112233')).accessToken; // Rohit Sharma, another flat
+  // where the society is, for checking in and out of a visit (set by its admin)
+  expect((await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: admin, body: SITE })).status).toBe(200);
 });
 afterAll(() => t.close());
 
 const A = () => `/v1/admin/${t.associationId}/site-visits`;
+const SITE = { lat: 12.9716, lng: 77.5946 };
+/** a phone about 45 m from the society, with a good fix */
+const HERE = { lat: 12.9720, lng: 77.5946, accuracy: 12 };
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
 const tomorrow = () => addDays(todayIst(), 1);
 const weekdayOf = (d: string) => new Date(d + 'T00:00:00Z').getUTCDay();
@@ -214,46 +219,54 @@ describe('the property manager’s dashboard helpers', () => {
   });
 });
 
-describe('the primary property manager, when a society has several', () => {
-  it('shows residents the one the operator picks, and falls back when that one leaves', async () => {
+describe('one society, one property manager', () => {
+  it('moves a society to the manager it is given to, and never leaves a manager with none', async () => {
     const op = (await t.staffIn(DEMO.operatorEmail, DEMO.operatorPassword)).accessToken;
     const shown = async () => (await t.call('GET', '/v1/manager', { token: resident })).body.manager?.name;
+    type V = { id: string; name: string; societies: { id: string; shared: number }[] };
+    const vpms = async () => (await t.call('GET', '/v1/ops/vpms', { token: op })).body as V[];
     expect(await shown()).toBe('Imran Qureshi');
     // Imran has been using the app in these tests, so residents see him online
     await t.call('GET', '/v1/vpm/me', { token: vpm });
     expect((await t.call('GET', '/v1/manager', { token: resident })).body.manager.online).toBe(true);
+    const imran = (await vpms()).find(v => v.name === 'Imran Qureshi')!;
+    const his = imran.societies.map(s => s.id);
+    expect(his).toContain(t.associationId);
 
-    // a second manager for the same society: residents still see the longest-standing one
-    const made = await t.call('POST', '/v1/ops/vpms', { token: op, body: { name: 'Lalitha Gowda', phone: '9844400004', associationIds: [t.associationId] } });
+    // a new manager for a society nobody runs
+    const made = await t.call('POST', '/v1/ops/vpms', { token: op, body: { name: 'Lalitha Gowda', phone: '9844400004', associationIds: [t.lakeView] } });
     expect(made.status).toBe(201);
-    expect(made.body.societies[0]).toMatchObject({ id: t.associationId, primary: false, shared: 2 });
-    expect(await shown()).toBe('Imran Qureshi');
+    const lalitha = made.body.id as string;
 
-    // the operator makes her primary
-    const list = (await t.call('PUT', `/v1/ops/vpms/${made.body.id}/primary`, { token: op, body: { associationId: t.associationId } })).body;
-    const here = (name: string) => list.find((v: { name: string }) => v.name === name).societies.find((s: { id: string }) => s.id === t.associationId);
-    expect(here('Lalitha Gowda').primary).toBe(true);
-    expect(here('Imran Qureshi').primary).toBe(false);
+    // given Imran's society too: it moves to her, and residents there see her
+    const moved = await t.call('PUT', `/v1/ops/vpms/${lalitha}/societies`, { token: op, body: { associationIds: [t.lakeView, t.associationId] } });
+    expect(moved.status).toBe(200);
+    const after = await vpms();
+    expect(after.find(v => v.id === imran.id)?.societies.map(s => s.id) ?? []).not.toContain(t.associationId);
+    expect(after.flatMap(v => v.societies).every(s => s.shared === 1)).toBe(true);
     expect(await shown()).toBe('Lalitha Gowda');
-    // the society's open requests count once — with her, the primary; for Imran they are "shared", not his own
-    const who = (name: string) => list.find((v: { name: string }) => v.name === name) as { openIssues: number; openShared: number };
-    expect(who('Lalitha Gowda').openIssues).toBeGreaterThan(0);
-    expect(who('Lalitha Gowda').openShared).toBe(0);
-    expect(who('Imran Qureshi').openShared).toBe(who('Lalitha Gowda').openIssues);
-    // she has never opened the app: nothing is said about being online
-    expect((await t.call('GET', '/v1/manager', { token: resident })).body.manager.online).toBe(false);
+    expect((await t.call('GET', '/v1/manager', { token: resident })).body.manager.online).toBe(false); // she has never opened the app
 
-    // only for a society she manages
-    expect((await t.call('PUT', `/v1/ops/vpms/${made.body.id}/primary`, { token: op, body: { associationId: t.lakeView } })).status).toBe(404);
-    // and only the operator may choose
-    expect((await t.call('PUT', `/v1/ops/vpms/${made.body.id}/primary`, { token: admin, body: { associationId: t.associationId } })).status).toBe(403);
+    // taking every society Imran has left would leave him with none: refused, nothing changes
+    const rest = his.filter(id => id !== t.associationId);
+    if (rest.length) {
+      const all = await t.call('PUT', `/v1/ops/vpms/${lalitha}/societies`, { token: op, body: { associationIds: [t.lakeView, t.associationId, ...rest] } });
+      expect(all.status).toBe(409);
+      expect(all.body.error.code).toBe('last_society');
+      expect((await vpms()).find(v => v.id === imran.id)?.societies.length).toBe(rest.length);
+    }
+    // the same for her: Lake View is all she would keep, so giving Imran both of hers is refused
+    const both = await t.call('PUT', `/v1/ops/vpms/${imran.id}/societies`, { token: op, body: { associationIds: [...his, t.lakeView] } });
+    expect(both.status).toBe(409);
+    expect(both.body.error.code).toBe('last_society');
 
-    // moved to another society: residents see Imran again, and the choice doesn't come back if she returns
-    await t.call('PUT', `/v1/ops/vpms/${made.body.id}/societies`, { token: op, body: { associationIds: [t.lakeView] } });
+    // and back to Imran: she keeps Lake View
+    expect((await t.call('PUT', `/v1/ops/vpms/${imran.id}/societies`, { token: op, body: { associationIds: his } })).status).toBe(200);
     expect(await shown()).toBe('Imran Qureshi');
-    await t.call('PUT', `/v1/ops/vpms/${made.body.id}/societies`, { token: op, body: { associationIds: [t.associationId] } });
-    expect(await shown()).toBe('Imran Qureshi');
-    await t.call('DELETE', `/v1/ops/vpms/${made.body.id}`, { token: op });
+    expect((await vpms()).find(v => v.id === lalitha)?.societies.map(s => s.id)).toEqual([t.lakeView]);
+    // only the operator may move them
+    expect((await t.call('PUT', `/v1/ops/vpms/${lalitha}/societies`, { token: admin, body: { associationIds: [t.associationId] } })).status).toBe(403);
+    await t.call('DELETE', `/v1/ops/vpms/${lalitha}`, { token: op });
   });
 });
 
@@ -262,10 +275,10 @@ describe('the visit cycle: check in, the agenda, check out with a report', () =>
     const today = todayIst();
     // only on the day itself
     expect((await t.call('POST', `${A()}/days/${addDays(today, 2)}/check-in`, { token: vpm })).body.error.code).toBe('not_today');
-    const inn = await t.call('POST', `${A()}/days/${today}/check-in`, { token: vpm });
+    const inn = await t.call('POST', `${A()}/days/${today}/check-in`, { token: vpm, body: HERE });
     expect(inn.status).toBe(200);
     expect(inn.body.checkedInAt).toBeTruthy();
-    expect((await t.call('POST', `${A()}/days/${today}/check-in`, { token: vpm })).body.error.code).toBe('already_checked_in');
+    expect((await t.call('POST', `${A()}/days/${today}/check-in`, { token: vpm, body: HERE })).body.error.code).toBe('already_checked_in');
     // on site now: residents can see it
     const now = (await t.call('GET', '/v1/manager', { token: resident })).body.visits.find((v: { date: string }) => v.date === today);
     expect(now?.onSite).toBe(true);
@@ -287,12 +300,16 @@ describe('the visit cycle: check in, the agenda, check out with a report', () =>
     expect((await t.call('POST', `${A()}/items`, { token: vpm, body: linked })).status).toBe(201);
     expect((await t.call('POST', `${A()}/items`, { token: vpm, body: linked })).body.error.code).toBe('already_on_visit');
     // leaving needs a report
-    expect((await t.call('POST', `${A()}/days/${today}/check-out`, { token: vpm, body: { report: 'ok' } })).status).toBe(400);
-    const out = await t.call('POST', `${A()}/days/${today}/check-out`, { token: vpm, body: { report: 'Checked the pump room: pressure valve replaced, water pressure normal again.' } });
+    expect((await t.call('POST', `${A()}/days/${today}/check-out`, { token: vpm, body: { report: 'ok', ...HERE } })).status).toBe(400);
+    const out = await t.call('POST', `${A()}/days/${today}/check-out`, { token: vpm, body: { report: 'Checked the pump room: pressure valve replaced, water pressure normal again.', ...HERE } });
     expect(out.status).toBe(200);
     expect(out.body.status).toBe('Done');
     const after = (await t.call('GET', '/v1/manager', { token: resident })).body.visits.find((v: { date: string }) => v.date === today);
     expect(after).toMatchObject({ status: 'Done', onSite: false, report: 'Checked the pump room: pressure valve replaced, water pressure normal again.' });
+    // left unticked on the finished visit, the request isn't stuck there: it can go on another visit
+    const later = new Date(Date.parse(today + 'T00:00:00Z') + 3 * 86_400_000).toISOString().slice(0, 10);
+    expect((await t.call('POST', `${A()}/items`, { token: vpm, body: { ...linked, date: later } })).status).toBe(201);
+    expect((await t.call('POST', `${A()}/items`, { token: vpm, body: { ...linked, date: later } })).body.error.code).toBe('already_on_visit');
     // a finished visit with its report is final
     expect((await t.call('PUT', `${A()}/days/${today}`, { token: vpm, body: { status: 'Planned' } })).body.error.code).toBe('visit_finished');
     // the manager's week
@@ -314,5 +331,57 @@ describe('the visit cycle: check in, the agenda, check out with a report', () =>
     const out = await t.call('POST', `${A()}/days/${past}/check-out`, { token: vpm, body: { report: 'Forgot to check out; the work on the day is in the agenda.' } });
     expect(out.status).toBe(200);
     expect((await t.call('GET', A(), { token: vpm })).body.days.some((d: { date: string }) => d.date === past)).toBe(false);
+  });
+});
+
+describe('checking in and out only at the society (within 200 m)', () => {
+  it('lets only the society office set where the society is, and keeps the coordinates from residents', async () => {
+    // the manager is checked against the point, so they can't move it
+    const byVpm = await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: vpm, body: { lat: 1, lng: 1 } });
+    expect(byVpm.status).toBe(403);
+    expect((await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: admin, body: { lat: 0, lng: 0 } })).status).toBe(400);
+    const board = (await t.call('GET', A(), { token: vpm })).body;
+    expect(board.site).toEqual({ ...SITE, radius: 200 });
+    const res = JSON.stringify((await t.call('GET', '/v1/manager', { token: resident })).body);
+    expect(res).not.toContain('checkInPlace');
+    expect(res).not.toContain('77.5946');
+  });
+
+  it('refuses a check-in away from the society, without a location, or with a poor fix, and records where it happened', async () => {
+    const day = addDays(todayIst(), 0);
+    // a fresh day: clear any visit today from the earlier tests
+    await t.db.execute(sql`delete from site_visits where association_id = ${t.associationId} and date = ${day}`);
+    const call = (body?: object) => t.call('POST', `${A()}/days/${day}/check-in`, { token: vpm, body });
+    expect((await call()).status).toBe(400);
+    const far = await call({ lat: 12.9816, lng: 77.5946, accuracy: 10 }); // ~1.1 km north
+    expect(far.status).toBe(409);
+    expect(far.body.error.code).toBe('too_far');
+    expect(far.body.error.message).toContain('1.1 km');
+    expect((await call({ ...HERE, accuracy: 400 })).body.error.code).toBe('weak_location');
+    const ok = await call(HERE);
+    expect(ok.status).toBe(200);
+    expect(ok.body.checkInPlace).toMatchObject({ lat: HERE.lat, lng: HERE.lng, accuracy: 12 });
+    expect(ok.body.checkInPlace.distance).toBeGreaterThan(30);
+    expect(ok.body.checkInPlace.distance).toBeLessThan(60);
+    // leaving is confirmed there too
+    const report = 'Checked the lift lobby and the terrace door; all fine.';
+    const away = await t.call('POST', `${A()}/days/${day}/check-out`, { token: vpm, body: { report, lat: 12.99, lng: 77.5946 } });
+    expect(away.body.error.code).toBe('too_far');
+    const out = await t.call('POST', `${A()}/days/${day}/check-out`, { token: vpm, body: { report, ...HERE } });
+    expect(out.status).toBe(200);
+    expect(out.body.checkOutPlace).toMatchObject({ lat: HERE.lat, accuracy: 12 });
+    const seen = (await t.call('GET', `${A()}?from=${day}&days=1`, { token: admin })).body.days.find((d: { date: string }) => d.date === day);
+    expect(seen.checkInPlace.distance).toBe(ok.body.checkInPlace.distance);
+    expect(seen.checkOutPlace).not.toBeNull();
+  });
+
+  it('can’t be confirmed until the society office sets where the society is', async () => {
+    expect((await t.call('DELETE', `/v1/admin/${t.associationId}/site-location`, { token: admin })).status).toBe(204);
+    const day = todayIst();
+    await t.db.execute(sql`delete from site_visits where association_id = ${t.associationId} and date = ${day}`);
+    const r = await t.call('POST', `${A()}/days/${day}/check-in`, { token: vpm, body: HERE });
+    expect(r.body.error.code).toBe('no_site_location');
+    expect((await t.call('GET', A(), { token: vpm })).body.site).toBeNull();
+    await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: admin, body: SITE });
   });
 });

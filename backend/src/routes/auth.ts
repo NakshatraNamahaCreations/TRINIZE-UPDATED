@@ -38,7 +38,9 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
   };
   /** roles that may not use a console without two-step sign-in (QA S-02: committees change yearly; passwords get shared) */
   const mustTwoStep = new Set(config.STAFF_2FA_ROLES.split(',').map(r => r.trim()).filter(Boolean));
-  const needsTwoStep = (roles: Roles) => roles.some(r => mustTwoStep.has(r.role));
+  /** STAFF_2FA=off turns two-step off for every account: the password alone signs in */
+  const twoStepOn = config.STAFF_2FA !== 'off';
+  const needsTwoStep = (roles: Roles) => twoStepOn && roles.some(r => mustTwoStep.has(r.role));
   const TWO_STEP_NOW = 'Two-step sign-in is now required for your role. Sign in again to set it up — it takes a minute.';
   const consoleSession = async (reply: FastifyReply, scope: Scope, user: { id: string; name: string; email: string | null }, roles: Roles) => {
     const s = await startStaffSession(db, config.JWT_SECRET, user.id, scope);
@@ -173,7 +175,7 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
     const roles = await rolesOf(user.id);
     if (!roles.length) throw unauthorized('Email or password is incorrect.');
     if (scope && !fits(scope, roles)) throw new HttpError(403, 'wrong_console', NOT_FIT[scope]);
-    if (user.totpEnabled) {
+    if (twoStepOn && user.totpEnabled) {
       // password was right; a short-lived ticket lets them finish with the authenticator code
       const mfaToken = await new SignJWT({ mfa: true, ...(scope ? { scp: scope } : {}) }).setProtectedHeader({ alg: 'HS256' }).setSubject(user.id).setIssuer('trinize-mfa').setExpirationTime('5m').sign(key);
       return { mfaRequired: true, mfaToken };

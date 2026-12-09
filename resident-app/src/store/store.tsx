@@ -7,7 +7,7 @@ import { ApiError, LIVE } from '@/lib/api';
 import { registerStaleRefresh, registerStoreRefresh } from '@/lib/refresh';
 import { confirm } from '@/lib/confirm';
 import { addMemberLive, blockPerson, createPost, createReply, deleteAccountLive, deletePost, deleteReply, fetchCommunity, fetchPost, rateAnswerLive, readAllNotifsLive, readNotifLive, removeMemberLive, reportItem, saveSettings, sendGratitudeLive, SERVER_NOTIF_BASE, setReaction, suggestLive, unblockPerson } from '@/lib/live2';
-import { ackLive, addIssueUpdateLive, askAssistant, clearAssistantHistory, confirmIssueLive, createCommonIssueLive, createIssueLive, fetchAnnouncements, fetchEvents, fetchIssues, fetchPolls, logAssistantTurns, reopenIssueLive, type HistoryTurn, rsvpLive, unrsvpLive, voteLive } from '@/lib/live';
+import { ackLive, addIssueUpdateLive, askAssistant, uploadPhoto, uploadVideo, clearAssistantHistory, confirmIssueLive, createCommonIssueLive, createIssueLive, fetchAnnouncements, fetchEvents, fetchIssues, fetchPolls, logAssistantTurns, reopenIssueLive, type HistoryTurn, rsvpLive, unrsvpLive, voteLive } from '@/lib/live';
 import { cancelEventReminder, scheduleEventReminder } from '@/lib/notify';
 import { deleteStore, loadStore, saveStore } from '@/lib/persist';
 import { useAuth } from './auth';
@@ -126,29 +126,53 @@ function useActions(update: (fn: (d: Draft<State>) => void) => void, ref: { curr
     },
 
     /** the "Use a form instead" path — same ticket as the chat creates, without the conversation */
-    async createIssueFromForm(f: { title: string; desc: string; cat: string; loc: string; pri: Priority; photo?: string; asset?: string }): Promise<string | null> {
+    /**
+     * One request per category chosen (each trade gets its own job, vendor and response time). The ones after the first
+     * say they were reported together with it, and the first gets a note naming the rest. Returns the refs created —
+     * empty when nothing could be (the reason is on screen and the form keeps what was typed).
+     */
+    async createIssueFromForm(f: { title: string; desc: string; cats: string[]; loc: string; pri: Priority; photo?: string; video?: string; asset?: string }): Promise<string[]> {
+      const made: { id: string; cat: string }[] = [];
       if (LIVE) {
         try {
-          // with an asset it is a common-area request (lift, STP…), not one about the resident's own flat
-          const issue = f.asset ? await createCommonIssueLive({ ...f, asset: f.asset }) : await createIssueLive({ ...f, via: 'form' });
-          update(d => {
-            d.issues.unshift(issue);
-            notify(d, { icon: 'ticket-outline', c: '#F1ECFE', tc: '#7C55F7', t: issue.id + ' created', s: issue.title, goTo: 'issues', href: '/issues/' + issue.id });
-            d.tried.issue = true;
-          });
-          confetti();
-          toast(t('toast.issueCreated', { id: issue.id }), 'ticket');
-          return issue.id;
+          const photoUrl = f.photo ? await uploadPhoto(f.photo) : undefined;
+          // uploaded once; every request filed together points at the same clip
+          const videoUrl = f.video ? await uploadVideo(f.video) : undefined;
+          for (const cat of f.cats) {
+            const first = made[0];
+            const desc = first ? [f.desc, `Reported together with ${first.id} (${first.cat}).`].filter(Boolean).join('\n\n') : f.desc;
+            const o = { ...f, cat, desc, photo: undefined, video: undefined, photoUrl, videoUrl };
+            // with an asset it is a common-area request (lift, STP…), not one about the resident's own flat
+            const issue = f.asset ? await createCommonIssueLive({ ...o, asset: f.asset }) : await createIssueLive({ ...o, via: 'form' });
+            made.push({ id: issue.id, cat });
+            update(d => {
+              d.issues.unshift(issue);
+              notify(d, { icon: 'ticket-outline', c: '#F1ECFE', tc: '#7C55F7', t: issue.id + ' created', s: issue.title, goTo: 'issues', href: '/issues/' + issue.id });
+              d.tried.issue = true;
+            });
+          }
         } catch (e) {
+          // the ones already filed stay filed; say what went wrong with the rest
           fail(e);
-          return null;
+        }
+        if (made.length > 1) {
+          const rest = made.slice(1).map(m => `${m.id} (${m.cat})`).join(', ');
+          addIssueUpdateLive(made[0]!.id, `Also reported as ${rest}.`).then(issue => update(d => { const i = d.issues.findIndex(x => x.id === issue.id); if (i >= 0) d.issues[i] = issue; })).catch(() => {});
+        }
+      } else {
+        for (const cat of f.cats) {
+          const id = 'ISS-' + (ref.current.issueSeq + made.length); // what createIssue will assign — the updater runs later
+          const first = made[0];
+          const desc = first ? [f.desc, `Reported together with ${first.id} (${first.cat}).`].filter(Boolean).join('\n\n') : f.desc;
+          update(d => { createIssue(d, { ...f, cat, desc, via: 'app' }); d.tried.issue = true; });
+          made.push({ id, cat });
         }
       }
-      const id = 'ISS-' + ref.current.issueSeq; // what createIssue will assign — the updater runs later
-      update(d => { createIssue(d, { ...f, via: 'app' }); d.tried.issue = true; });
-      confetti();
-      toast(t('toast.issueCreated', { id }), 'ticket');
-      return id;
+      if (made.length) {
+        confetti();
+        toast(made.length === 1 ? t('toast.issueCreated', { id: made[0]!.id }) : t('toast.issuesCreated', { ids: made.map(m => m.id).join(', ') }), 'ticket');
+      }
+      return made.map(m => m.id);
     },
 
     /* ---- announcements ---- */
@@ -523,9 +547,11 @@ function useActions(update: (fn: (d: Draft<State>) => void) => void, ref: { curr
       });
       toast(t('issue.reopened'), 'refresh');
     },
-    addIssueUpdate(id: string, text: string, photo?: string) {
+    addIssueUpdate(id: string, text: string, photo?: string, video?: string) {
       if (LIVE) {
-        addIssueUpdateLive(id, text, photo).then(issue => {
+        // a clip can take a while on mobile data: say so now, and again when it is in
+        if (video) toast(t('video.uploading'), 'videocam');
+        addIssueUpdateLive(id, text, photo, video).then(issue => {
           update(d => { d.issues = d.issues.map(x => (x.id === id ? issue : x)); });
           toast(t('issue.updateSent'), 'send');
         }).catch(fail);
@@ -534,8 +560,8 @@ function useActions(update: (fn: (d: Draft<State>) => void) => void, ref: { curr
       update(d => {
         const i = d.issues.find(x => x.id === id);
         if (!i) return;
-        (i.updates ??= []).push({ text, when: 'Just now', photo });
-        audit(d, ME.name + ' (' + ME.unit + ')', 'update on ' + i.id + (photo ? ' · photo attached' : ''));
+        (i.updates ??= []).push({ text, when: 'Just now', photo, video });
+        audit(d, ME.name + ' (' + ME.unit + ')', 'update on ' + i.id + (photo ? ' · photo attached' : '') + (video ? ' · video attached' : ''));
       });
       toast(t('issue.updateSent'), 'send');
     },

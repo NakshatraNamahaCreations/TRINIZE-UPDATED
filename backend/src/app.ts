@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { createReadStream, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
@@ -15,8 +15,10 @@ import { noAi, type Ai } from './lib/ai.js';
 import { messengerFrom, type Messenger } from './lib/messenger.js';
 import { expoPusher, setPusher, type Pusher } from './lib/push.js';
 import { accessGuard } from './lib/access.js';
+import { opsGuard } from './lib/opsaccess.js';
 import { blockedError, isBlocked, userIdFrom } from './lib/auth.js';
 import { planGuard } from './lib/plans.js';
+import { FILE_NAME, S3Storage, storageOf, typeOf } from './lib/storage.js';
 import type { SmsProvider } from './lib/sms.js';
 import { accountRoutes } from './routes/account.js';
 import { adminRoutes } from './routes/admin.js';
@@ -30,10 +32,13 @@ import { copilotRoutes } from './routes/copilot.js';
 import { directoryRoutes } from './routes/directory.js';
 import { financeRoutes } from './routes/finance.js';
 import { gateRoutes } from './routes/gate.js';
+import { parkingRoutes } from './routes/parking.js';
 import { inspectionRoutes } from './routes/inspections.js';
 import { issueRoutes } from './routes/issues.js';
 import { maintenanceRoutes } from './routes/maintenance.js';
 import { opsRoutes } from './routes/ops.js';
+import { confirmRoutes } from './routes/confirm.js';
+import { leadRoutes } from './routes/leads.js';
 import { ownerRoutes } from './routes/owner.js';
 import { platformRoutes } from './routes/platform.js';
 import { galleryRoutes } from './routes/gallery.js';
@@ -96,7 +101,22 @@ export async function buildApp(given: Omit<Deps, 'ai' | 'messenger' | 'quota'> &
 
   const uploadDir = resolve(deps.config.UPLOAD_DIR);
   mkdirSync(uploadDir, { recursive: true });
-  await app.register(fstatic, { root: uploadDir, prefix: '/files/', decorateReply: false });
+  const store = storageOf(deps.config);
+  if (store instanceof S3Storage) {
+    // a private bucket: the file's address stays the same everywhere it is kept (database, apps, emails), and
+    // each visit is sent on to a link that stops working after S3_LINK_SECONDS
+    app.get('/files/:name', async (req, reply) => {
+      const { name } = req.params as { name: string };
+      if (!FILE_NAME.test(name)) return reply.status(404).send({ error: { code: 'not_found', message: 'No such file.' } });
+      // written before the switch and not yet copied to the bucket: still served from here
+      const here = resolve(uploadDir, name);
+      if (await store.local.exists(name)) return reply.header('cache-control', 'private, max-age=300').type(typeOf(name)).send(createReadStream(here));
+      // the redirect is remembered for far less time than the link it points to lives
+      return reply.header('cache-control', 'private, max-age=300').redirect(await store.link(name), 302);
+    });
+  } else {
+    await app.register(fstatic, { root: uploadDir, prefix: '/files/', decorateReply: false });
+  }
 
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof AiLimitError) {
@@ -128,6 +148,8 @@ export async function buildApp(given: Omit<Deps, 'ai' | 'messenger' | 'quota'> &
   app.addHook('onRequest', planGuard(deps.db));
   // and each person on its team to the sections they were given
   app.addHook('onRequest', accessGuard(deps.db, deps.config.JWT_SECRET));
+  // and each Trinize team member to the portal sections their role holds
+  app.addHook('onRequest', opsGuard(deps.db, deps.config.JWT_SECRET));
 
   /*
    * A resident the office has blocked is out of the whole app at once — every screen, not only the ones that
@@ -154,10 +176,13 @@ export async function buildApp(given: Omit<Deps, 'ai' | 'messenger' | 'quota'> &
   await app.register(admin2Routes(deps), { prefix: '/v1/admin' });
   await app.register(assistantRoutes(deps), { prefix: '/v1' });
   await app.register(opsRoutes(deps), { prefix: '/v1/ops' });
+  await app.register(leadRoutes(deps), { prefix: '/v1/ops' });
+  await app.register(confirmRoutes(deps), { prefix: '/v1' });
   await app.register(vpmRoutes(deps), { prefix: '/v1' });
   await app.register(siteVisitRoutes(deps), { prefix: '/v1' });
   await app.register(aiUsageRoutes(deps), { prefix: '/v1' });
   await app.register(gateRoutes(deps), { prefix: '/v1' });
+  await app.register(parkingRoutes(deps), { prefix: '/v1' });
   await app.register(checkinRoutes(deps)); // the visitor's own page and its API: /visit/:token, /v1/checkin/*
   await app.register(commsRoutes(deps), { prefix: '/v1' });
   await app.register(financeRoutes(deps), { prefix: '/v1' });

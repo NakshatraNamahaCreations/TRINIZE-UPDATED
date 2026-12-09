@@ -18,8 +18,11 @@ describe('the office blocks a resident, or deletes one for good', () => {
     const { userId } = (await row('Rohit Sharma'))!;
     expect((await t.call('GET', '/v1/me', { token: rohit.accessToken })).status).toBe(200);
 
-    expect((await A('PUT', `/users/${userId}/standing`, { status: 'Blocked' })).body).toEqual({ status: 'Blocked' });
+    // a block needs a reason, which goes to the audit log
+    expect((await A('PUT', `/users/${userId}/standing`, { status: 'Blocked' })).status).toBe(400);
+    expect((await A('PUT', `/users/${userId}/standing`, { status: 'Blocked', reason: 'Abusive messages to the guards' })).body).toEqual({ status: 'Blocked' });
     expect((await row('Rohit Sharma'))!.status).toBe('Blocked');
+    expect(((await A('GET', '/audit')).body as { action: string }[]).some(a => a.action === 'blocked Rohit Sharma from the app · reason: “Abusive messages to the guards”')).toBe(true);
     // the token they already hold stops working everywhere, with a reason the app can show…
     for (const path of ['/v1/me', '/v1/visits', '/v1/issues', '/v1/assistant/history']) {
       const r = await t.call('GET', path, { token: rohit.accessToken });
@@ -40,7 +43,7 @@ describe('the office blocks a resident, or deletes one for good', () => {
 
     // signing in again does not get them back in: the code is right, the answer is still no
     const arjun = (await row('Arjun Mehta'))!.userId;
-    await A('PUT', `/users/${arjun}/standing`, { status: 'Blocked' });
+    await A('PUT', `/users/${arjun}/standing`, { status: 'Blocked', reason: 'Testing a block' });
     await t.call('POST', '/v1/auth/otp/request', { body: { phone: '9900778899' } });
     const tried = await t.call('POST', '/v1/auth/otp/verify', { body: { phone: '9900778899', code: t.sms.last('9900778899') } });
     expect([tried.status, tried.body.error.code]).toEqual([403, 'account_blocked']);
@@ -57,10 +60,10 @@ describe('the office blocks a resident, or deletes one for good', () => {
   it('only the office can block, and not itself', async () => {
     const ananya = (await t.signIn()).accessToken;
     const { userId } = (await row('Rohit Sharma'))!;
-    expect((await A('PUT', `/users/${userId}/standing`, { status: 'Blocked' }, ananya)).status).toBe(403);
+    expect((await A('PUT', `/users/${userId}/standing`, { status: 'Blocked', reason: 'Not mine to do' }, ananya)).status).toBe(403);
     expect((await A('DELETE', `/users/${userId}`, undefined, ananya)).status).toBe(403);
     const me = (await row('Sanjana Rao'))!.userId;
-    expect((await A('PUT', `/users/${me}/standing`, { status: 'Blocked' })).body.error.code).toBe('own_account');
+    expect((await A('PUT', `/users/${me}/standing`, { status: 'Blocked', reason: 'Testing myself' })).body.error.code).toBe('own_account');
     expect((await A('DELETE', `/users/${me}`)).body.error.code).toBe('own_account');
   });
 

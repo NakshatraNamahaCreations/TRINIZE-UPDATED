@@ -46,7 +46,9 @@ export default function VpmToday() {
   const waitingList = convos.filter(waitingReply).sort((a, b) => Date.parse(a.lastMessageAt) - Date.parse(b.lastMessageAt));
   const unsent = visits.filter(v => !!v.checkedOutAt && v.reportPublishedAt === null);
   const asks = societies.map(so => ({ so, n: hub.boards[so.id]?.requests.length ?? 0 })).filter(x => x.n > 0);
-  const nothing = !!me && !me.attention.length && !waitingList.length && !unsent.length && !asks.length;
+  // residents' new discussion posts, waiting for the manager's approval before neighbours see them
+  const posts = societies.filter(so => (so.posts ?? 0) > 0);
+  const nothing = !!me && !me.attention.length && !waitingList.length && !unsent.length && !asks.length && !posts.length;
 
   // what is overdue or due today comes first, then what is coming up
   const open = sortTasks(tasks.filter(n => !n.done), todayIst());
@@ -152,6 +154,10 @@ export default function VpmToday() {
             onPress={() => router.push({ pathname: '/manage/[aid]/messages/[id]', params: { aid: c.aid, id: c.id } })} />
         ))}
         {waitingList.length > 3 && <Attn icon="chatbubbles-outline" tone="acc" title={t('pmx.today.moreWaiting', { n: waitingList.length - 3 })} onPress={() => goTab('/manage/messages')} />}
+        {posts.map(so => (
+          <Attn key={'p' + so.id} icon="chatbox-ellipses-outline" tone="warn" title={t('pmx.today.posts', { n: so.posts ?? 0, name: so.short })} sub={t('pmx.today.postsB')}
+            onPress={() => router.push({ pathname: '/manage/[aid]/posts', params: { aid: so.id, name: so.short } })} />
+        ))}
         {asks.map(({ so, n }) => (
           <Attn key={'a' + so.id} icon="hand-left-outline" tone="warn" title={t('pmx.today.asks', { n, name: so.short })} sub={t('pmx.today.asksB')}
             onPress={() => router.push({ pathname: '/manage/[aid]/visits', params: { aid: so.id, name: so.short } })} />

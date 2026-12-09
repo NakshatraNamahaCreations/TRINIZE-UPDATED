@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { SyncNotice, useLoaded } from '@/components/SyncNotice';
 import { Card, EmptyState, Header, IconTile, Meta, Screen, Segmented, stagger, Txt } from '@/components/ui';
 import { useT } from '@/i18n';
+import { ago } from '@/lib/live';
 import type { NotifTarget } from '@/store/data';
 import { unreadCount, useStore } from '@/store/store';
 import { C } from '@/theme';
@@ -34,7 +35,7 @@ export default function Notifications() {
           <View style={{ flex: 1 }}>
             <Txt w={700} style={{ fontSize: 12.5 }}>{n.t}</Txt>
             <Txt style={{ fontSize: 12, color: C.ink2, marginTop: 2 }}>{n.s}</Txt>
-            <Meta style={{ marginTop: 3 }}>{n.when}</Meta>
+            <Meta style={{ marginTop: 3 }}>{n.at ? ago(n.at) : n.when}</Meta>
           </View>
           {n.unread && <View style={s.dot} />}
         </Card>

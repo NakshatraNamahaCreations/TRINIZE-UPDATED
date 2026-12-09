@@ -1,4 +1,5 @@
-import { Plus, Sparkles } from 'lucide-react';
+import { Mail, Plus, Sparkles } from 'lucide-react';
+import { EmailAnswer } from '../components/EmailAnswer';
 import { BilledChart, HealthChart, MrrChart } from '../components/charts/Charts';
 import { Ink, Kpi, Pill, Spark } from '../components/ui';
 import { attention, summary } from '../data/insights';
@@ -40,6 +41,7 @@ const PanelHead = ({ title, sub, more, onMore }) => (
   </div>
 );
 const link = { color: 'var(--acc-ink)', fontWeight: 700, textAlign: 'left' };
+const PARA_BREAK = String.fromCharCode(10, 10);
 
 export function CommandCentre() {
   const { go, done, feed, issues, openCop, openModal, toast } = usePortal();
@@ -60,6 +62,7 @@ export function CommandCentre() {
   const growth = firstMrr && mrr ? Math.round((mrr / firstMrr - 1) * 100) : 0;
   const renewing = ASSOC.filter(a => a.state !== 'Suspended' && a.days <= 90).sort((a, b) => a.days - b.days).slice(0, 6);
   const openIssues = issues.filter(i => i.st !== 'Resolved').slice(0, 6);
+  const paras = LIVE ? summary() : [];
 
   return (
     <>
@@ -81,6 +84,21 @@ export function CommandCentre() {
         <Kpi label="Accounts at risk" value={atRisk} sub={`of ${ASSOC.length} · health below 52`} onClick={() => go('renewals')} hot={atRisk > 0} />
         <Kpi label="Plots under contract" value={num(plots)} sub={`${num(owners)} homes with a resident on the app`} onClick={() => go('associations')} />
         <Kpi label="Owner onboarding" value={(plots ? Math.round(owners / plots * 100) : 0) + '%'} sub={`${num(Math.max(0, plots - owners))} plots still to claim`} onClick={() => go('associations')} />
+      </div>
+
+      <div className="ai-summary" role="region" aria-label="AI summary">
+        <div className="ai-summary-h">
+          <span className="ai-badge"><Sparkles size={13} /> AI summary</span>
+          <span className="ai-summary-sub">Written from the figures on this page · updates as they change</span>
+        </div>
+        {LIVE && paras.map((para, i) => <p key={i}>{para}</p>)}
+        {!LIVE && <p>
+          You are running <Ink>{fmtI(mrr)}</Ink> of monthly recurring revenue across {active.length} active associations and {num(plots)} plots — up {growth}% over the year. <Ink>Prestige Lakeside Habitat is 70% of annual revenue and renews in 15 days.</Ink> Two trials close within a fortnight and neither is ready.
+        </p>}
+        <div className="ai-summary-act">
+          <button className="btn sm" onClick={openCop}><Sparkles size={14} /> Ask about these figures</button>
+          {LIVE && <button className="btn sm ghost" onClick={() => openModal(<EmailAnswer subject={'Command centre summary · ' + TODAY} text={paras.join(PARA_BREAK)} />)}><Mail size={14} /> Email this summary</button>}
+        </div>
       </div>
 
       <div className="grid2">
@@ -188,7 +206,7 @@ export function CommandCentre() {
         </div>
       </div>
 
-      <div className="grid2e">
+      <div>
         <div className="panel">
           <PanelHead title="Open support issues" more="See all" onMore={() => go('issues')} />
           {openIssues.length ? (
@@ -208,16 +226,6 @@ export function CommandCentre() {
               </table>
             </div>
           ) : <div className="empty" style={{ padding: '22px 0' }}>No support issue is open.</div>}
-        </div>
-        <div className="panel">
-          <PanelHead title="Summary" sub="Written from the figures on this page" />
-          {LIVE && summary().map((para, i) => <p key={i} style={{ color: 'var(--ink2)', fontSize: 13, maxWidth: '90ch', marginTop: i ? 8 : 0 }}>{para}</p>)}
-          {!LIVE && <p style={{ color: 'var(--ink2)', fontSize: 13, maxWidth: '90ch' }}>
-            You are running <Ink>{fmtI(mrr)}</Ink> of monthly recurring revenue across {active.length} active associations and {num(plots)} plots — up {growth}% over the year. <Ink>Prestige Lakeside Habitat is 70% of annual revenue and renews in 15 days.</Ink> Two trials close within a fortnight and neither is ready.
-          </p>}
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-            <button className="btn ghost sm" onClick={openCop}><Sparkles size={14} /> Ask a question about these figures</button>
-          </div>
         </div>
       </div>
     </>

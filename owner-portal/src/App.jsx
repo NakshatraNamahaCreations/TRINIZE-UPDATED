@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { NotFound } from './pages/NotFound';
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
+import { NoAccess, NotFound } from './pages/NotFound';
+import { ArrowLeft } from 'lucide-react';
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { CommandPalette } from './components/CommandPalette';
 import { Copilot } from './components/Copilot';
 import { ChartTip, Modal, Toast } from './components/Overlays';
@@ -18,6 +19,7 @@ import { Renewals } from './pages/Renewals';
 import { Subscriptions } from './pages/Subscriptions';
 import { Team } from './pages/Team';
 import { AiUsage } from './pages/AiUsage';
+import { Pipeline } from './pages/Pipeline';
 import { AuthProvider } from './store/AuthProvider';
 import { LIVE } from './lib/api';
 import { useAuth, usePortal } from './store/context';
@@ -57,12 +59,24 @@ function Loading() {
   );
 }
 
+/** Back, on every page but the Command centre: the page you came from, or — opened from a link or a new tab — the page above this one. */
+function BackButton() {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  if (pathname === '/') return null;
+  const parent = pathname.startsWith('/associations/') ? '/associations' : '/';
+  const back = () => ((window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate(parent));
+  return <button className="back-btn" onClick={back} aria-label="Go back"><ArrowLeft size={15} /> Back</button>;
+}
+
 function Shell() {
   const { pathname } = useLocation();
-  const { ready } = usePortal();
+  const { ready, hideTip } = usePortal();
   const [collapsed, setCollapsed] = useState(readRail);
   const [drawer, setDrawer] = useState(false);
-  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  // a chart tooltip is hidden when the pointer leaves its mark; a click that opens another page removes the mark
+  // without that, so the tooltip is cleared on every page change instead of staying on screen
+  useEffect(() => { window.scrollTo(0, 0); hideTip(); }, [pathname, hideTip]);
 
   const toggleRail = useCallback(() => setCollapsed(c => {
     try { localStorage.setItem(RAIL_KEY, c ? '0' : '1'); } catch { /* storage blocked */ }
@@ -78,7 +92,7 @@ function Shell() {
       <div className="main">
         <Topbar onMenu={() => setDrawer(true)} />
         {/* keyed on the route so the fade-up replays on every page change, as in the concept */}
-        <main className="content" key={pathname}><Outlet /></main>
+        <main className="content" key={pathname}><BackButton /><Outlet /></main>
       </div>
       <Copilot />
       <CommandPalette />
@@ -106,8 +120,9 @@ export default function App() {
                 <Route path="issues" element={<Issues />} />
                 <Route path="managers" element={<Managers />} />
                 <Route path="modules" element={<Modules />} />
-                {LIVE && <Route path="team" element={<Team />} />}
-                {LIVE && <Route path="ai-usage" element={<AiUsage />} />}
+                {LIVE && <Route path="team" element={<NoAccess section="team"><Team /></NoAccess>} />}
+                {LIVE && <Route path="ai-usage" element={<NoAccess section="aiusage"><AiUsage /></NoAccess>} />}
+                {LIVE && <Route path="pipeline" element={<NoAccess section="pipeline"><Pipeline /></NoAccess>} />}
                 <Route path="*" element={<NotFound />} />
               </Route>
             </Route>

@@ -195,10 +195,10 @@ export function audit(d: Draft<State>, who: string, what: string) {
 }
 
 export function notify(d: Draft<State>, n: Omit<Notif, 'id' | 'unread' | 'when'>) {
-  d.notifs.unshift({ ...n, id: d.notifSeq++, unread: true, when: 'Just now' });
+  d.notifs.unshift({ ...n, id: d.notifSeq++, unread: true, when: 'Just now', at: new Date().toISOString() });
 }
 
-export function createIssue(d: Draft<State>, o: { title: string; cat: string; loc: string; pri: Priority; via: 'chat' | 'app'; desc?: string; photo?: string }): string {
+export function createIssue(d: Draft<State>, o: { title: string; cat: string; loc: string; pri: Priority; via: 'chat' | 'app'; desc?: string; photo?: string; video?: string }): string {
   const id = 'ISS-' + d.issueSeq++;
   // the description (when it says more than the title) and the photo travel with the ticket
   const desc = o.desc && o.desc.trim() !== o.title.trim() ? o.desc.trim() : '';
@@ -206,7 +206,7 @@ export function createIssue(d: Draft<State>, o: { title: string; cat: string; lo
     id, title: o.title, cat: o.cat, loc: o.loc, pri: o.pri, by: ME.name, unit: ME.unit, mine: true,
     when: 'Just now', status: 'Submitted', vendor: '—', sla: 'Response due in 24h', slaState: 'ok',
     tl: [{ s: 'Submitted', w: 'Just now', n: o.via === 'chat' ? 'Reported via chatbot' : 'Reported with the form' }], internal: [],
-    updates: desc || o.photo ? [{ text: desc, when: 'Just now', photo: o.photo }] : undefined,
+    updates: desc || o.photo || o.video ? [{ text: desc, when: 'Just now', photo: o.photo, video: o.video }] : undefined,
   });
   notify(d, { icon: 'ticket-outline', c: '#F1ECFE', tc: '#7C55F7', t: id + ' created', s: o.title, goTo: 'issues', href: '/issues/' + id });
   audit(d, 'System', 'issue ' + id + ' created by resident (via ' + (o.via === 'chat' ? 'AI assistant' : 'app') + ') · category ' + o.cat);

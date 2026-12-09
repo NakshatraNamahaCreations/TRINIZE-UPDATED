@@ -6,6 +6,8 @@ import { sendDue } from './lib/comms.js';
 import { sweep } from './lib/maintenance.js';
 import { messengerFrom } from './lib/messenger.js';
 import { alertOverstays, remindParcels } from './lib/overstay.js';
+import { remindRenewals } from './lib/renewals.js';
+import { runEscalations } from './lib/escalation.js';
 import { smsFrom } from './lib/sms.js';
 
 const config = loadConfig();
@@ -32,6 +34,18 @@ overstays.unref();
 // parcels left at the gate: the flat is reminded after four hours, then daily (QA S-06)
 const parcels = setInterval(() => { remindParcels(handle.db).catch(e => app.log.error(e, 'parcel reminders failed')); }, 10 * 60_000);
 parcels.unref();
+// renewals 60, 30 and 7 days out: the society's managers in the app, the account owner by email, the operator portal's feed.
+// Until migration 0035 has run there is nowhere to note what was sent, so nothing is — said once a day in the log.
+let renewalsQuiet = 0;
+const runRenewals = () => remindRenewals(handle.db, messenger).catch(e => { if (Date.now() > renewalsQuiet) { renewalsQuiet = Date.now() + 86_400_000; app.log.error(e, 'renewal reminders failed (has migration 0035 run?)'); } });
+const renewals = setInterval(runRenewals, 3600_000);
+renewals.unref();
+setTimeout(runRenewals, 60_000).unref();
+// the escalation matrix: unresolved support tickets move up a level when their time at one runs out
+let escalationsQuiet = 0;
+const runEscalationJob = () => runEscalations(handle.db, messenger).catch(e => { if (Date.now() > escalationsQuiet) { escalationsQuiet = Date.now() + 86_400_000; app.log.error(e, 'escalations failed (has migration 0036 run?)'); } });
+setInterval(runEscalationJob, 5 * 60_000).unref();
+setTimeout(runEscalationJob, 90_000).unref();
 
 
 const stop = async () => { await app.close(); await handle.close(); process.exit(0); };

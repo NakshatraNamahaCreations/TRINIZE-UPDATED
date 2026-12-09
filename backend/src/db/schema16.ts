@@ -25,7 +25,7 @@ export const aiUsage = pgTable('ai_usage', {
   outputTokens: integer('output_tokens').notNull().default(0),
   /** served from ai_answer_cache: no model call, no tokens */
   fromCache: boolean('from_cache').notNull().default(false),
-}, t => [index().on(t.createdAt), index().on(t.associationId, t.createdAt)]);
+}, t => [index().on(t.createdAt), index().on(t.associationId, t.createdAt), index().on(t.userId, t.createdAt)]);
 
 export const aiAnswerCache = pgTable('ai_answer_cache', {
   /** sha-256 of the society, the hour, the question and the exact shared documents the model was given */

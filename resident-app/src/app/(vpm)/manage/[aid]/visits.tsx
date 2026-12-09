@@ -10,7 +10,7 @@ import { ApiError } from '@/lib/api';
 import { addDays, clock, dayMonth, hours, weekdayOf } from '@/lib/manager';
 import { useFocusEffect } from '@/lib/refresh';
 import { TimePicker } from '@/components/TimePicker';
-import { addSiteItem, checkIn, checkOut, removeSiteItem, savePlan, setDay, siteBoard, updateSiteItem, type SiteBoard, type SiteDay, type SiteItem } from '@/lib/vpm';
+import { addSiteItem, removeSiteItem, savePlan, setDay, siteBoard, updateSiteItem, type SiteBoard, type SiteDay, type SiteItem } from '@/lib/vpm';
 import { C } from '@/theme';
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -46,7 +46,6 @@ export default function VpmVisits() {
   const [where, setWhere] = useState('');
   const [kind, setKind] = useState<Kind>('Inspection');
   // leaving the visit: what was done, for residents and the office
-  const [report, setReport] = useState('');
 
   const fail = useCallback((e: unknown) => toast(e instanceof ApiError ? e.message : t('live.failed'), 'alert-circle'), [toast, t]);
   const load = useCallback(async () => {
@@ -191,15 +190,14 @@ export default function VpmVisits() {
                 <>
                   {/* the visit cycle: check in on the day → work through the agenda above → finish with a report */}
                   {d.status === 'Planned' && d.date === today && !d.checkedInAt && (
-                    <Btn full icon="location" label={t('mgr.v.checkIn')} disabled={busy} onPress={() => void run(() => checkIn(aid, d.date), t('mgr.v.checkedIn'))} style={{ marginTop: 12 }} />
+                    <Btn full icon="location" label={t('mgr.v.checkIn')} disabled={busy} onPress={() => router.push({ pathname: '/manage/[aid]/visit/[date]', params: { aid, date: d.date } })} style={{ marginTop: 12 }} />
                   )}
                   {!!d.checkedInAt && !d.checkedOutAt && (
                     <View style={s.onSite}>
                       <Txt w={800} style={{ fontSize: 13.5, color: C.good }}>{t('mgr.v.onSiteSince', { time: clockOf(d.checkedInAt) })}</Txt>
                       <Meta style={{ marginTop: 2 }}>{t('mgr.v.onSiteHint')}</Meta>
-                      <Label>{t('mgr.v.report')}</Label>
-                      <Input value={report} onChangeText={setReport} placeholder={t('mgr.v.reportPh')} multiline maxLength={3000} style={{ minHeight: 90, textAlignVertical: 'top' }} />
-                      <Btn full icon="flag" label={t('mgr.v.finish')} disabled={busy || report.trim().length < 10} onPress={() => void run(async () => { const r = await checkOut(aid, d.date, report.trim()); setReport(''); if (r.returned) toast(t('mgr.v.returned', { n: r.returned }), 'information-circle'); }, t('mgr.v.finished'))} style={{ marginTop: 10 }} />
+                      {/* check-out happens on the visit screen, where the phone's location is checked */}
+                      <Btn full icon="flag" label={t('mgr.v.finish')} disabled={busy} onPress={() => router.push({ pathname: '/manage/[aid]/visit/[date]', params: { aid, date: d.date } })} style={{ marginTop: 10 }} />
                     </View>
                   )}
                   {!!d.checkedOutAt && (

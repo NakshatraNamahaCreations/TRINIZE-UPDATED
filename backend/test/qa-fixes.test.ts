@@ -6,7 +6,7 @@ import { DEMO } from '../src/db/seed.js';
 import { memoryPusher } from '../src/lib/push.js';
 import { remindParcels } from '../src/lib/overstay.js';
 import { visitAlerts } from '../src/db/schema.js';
-import { testApp } from './helpers.js';
+import { testApp, withoutManager } from './helpers.js';
 
 /* The 19 Nov QA review's findings, each checked through the API the apps use. */
 
@@ -163,6 +163,10 @@ describe('S-06 · a parcel left at the gate is not forgotten', () => {
 });
 
 describe('S-04 · the committee sees the whole discussion feed', () => {
+  // an ordinary post goes straight up in a society with no property manager — put the manager back afterwards
+  let restore = async () => {};
+  beforeAll(async () => { restore = await withoutManager(t); });
+  afterAll(async () => { await restore(); });
   it('lists ordinary posts, hides one with a reason (logged, author told), and puts it back', async () => {
     // the author follows discussions (off by default) — that is how moderation decisions reach them too
     expect((await t.call('PUT', '/v1/settings', { token: neighbour, body: { notif: { discussions: true } } })).status).toBeLessThan(300);

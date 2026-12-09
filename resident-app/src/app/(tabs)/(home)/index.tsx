@@ -3,6 +3,7 @@ import { useIsFocused, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Easing, Image, Keyboard, Pressable, ScrollView, StyleSheet, View, type ScrollViewInstance, type StyleProp, type ViewStyle } from 'react-native';
 import { AnnouncementCard } from '@/components/AnnouncementCard';
+import { FixCheck } from '@/components/FixCheck';
 import { GateHome } from '@/components/GateHome';
 import { ManagerHome } from '@/components/ManagerHome';
 import { useEnter, usePressScale } from '@/components/Motion';
@@ -84,35 +85,6 @@ function MomentCover({ uris, active, delay }: { uris: string[]; active: boolean;
       <Animated.View style={{ flexDirection: 'row', width: (w || 148) * strip.length, height: '100%', transform: [{ translateX: x }] }}>
         {strip.map((u, k) => <Image key={k} source={{ uri: u }} style={{ width: w || 148, height: '100%' }} resizeMode="cover" onError={k === 0 ? () => setBroken(true) : undefined} />)}
       </Animated.View>
-    </View>
-  );
-}
-
-/** "Grow Together" hero art — a young sprout on a soft mound, its leaves swaying gently. */
-function Sprout() {
-  const [sway] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    const step = (to: number) => Animated.timing(sway, { toValue: to, duration: 1600, easing: Easing.inOut(Easing.sin), useNativeDriver: true });
-    // plays a few times, then rests: a screen that animates for ever never goes idle — it drains the battery, and Android's
-    // test tools can't read it (test report B28)
-    const loop = Animated.sequence([Animated.loop(Animated.sequence([step(1), step(-1)]), { iterations: 3 }), Animated.timing(sway, { toValue: 0, duration: 800, easing: Easing.out(Easing.sin), useNativeDriver: true })]);
-    loop.start();
-    return () => loop.stop();
-  }, [sway]);
-  const rotate = sway.interpolate({ inputRange: [-1, 1], outputRange: ['-5deg', '5deg'] });
-  return (
-    <View style={s.art} pointerEvents="none">
-      <View style={s.artGlow} />
-      <View style={[s.artDot, { top: 8, left: 14 }]} />
-      <View style={[s.artDot, { top: 20, right: 6, width: 5, height: 5 }]} />
-      <Icon name="sparkles" size={12} color="rgba(255,255,255,.75)" style={{ position: 'absolute', top: 2, right: 18 }} />
-      <Animated.View style={[s.artPlant, { transform: [{ rotate }] }]}>
-        <Icon name="leaf" size={30} color="#B9F3DD" style={{ transform: [{ scaleX: -1 }, { rotate: '-25deg' }], marginRight: -8 }} />
-        <Icon name="leaf" size={38} color="#E4FBF2" style={{ transform: [{ rotate: '-20deg' }], marginLeft: -8, marginTop: -14 }} />
-      </Animated.View>
-      <View style={s.artStem} />
-      <View style={s.artMound} />
-      <View style={s.artMoundFront} />
     </View>
   );
 }
@@ -199,21 +171,8 @@ export default function Home() {
       )}
       {/* someone at the gate comes before everything else */}
       <GateHome />
-      <FadeIn>
-        <Pressable onPress={() => router.navigate('/assistant')} accessibilityRole="button" accessibilityLabel={t('home.ask')} style={({ pressed }) => [s.hero, pressed && { opacity: 0.94, transform: [{ scale: 0.99 }] }]}>
-          <LinearGradient colors={GRAD.grow} locations={[0, 0.5, 1]} start={{ x: 0, y: 0.2 }} end={{ x: 1, y: 1 }} style={s.heroIn}>
-            <View style={{ flex: 1, paddingRight: 8 }}>
-              <Txt w={800} style={{ fontSize: 20, color: '#fff' }}>{t('home.grow.title')}</Txt>
-              <Txt w={500} style={{ fontSize: 13.5, color: 'rgba(255,255,255,.92)', marginTop: 4 }}>{t('home.grow.sub')}</Txt>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 10 }}>
-                <Txt w={600} style={{ fontSize: 13, color: '#fff' }}>{t('home.grow.motto')}</Txt>
-                <Icon name="heart" size={13} color="#FF6B6B" />
-              </View>
-            </View>
-            <Sprout />
-          </LinearGradient>
-        </Pressable>
-      </FadeIn>
+      {/* an issue the office marked fixed asks the resident to confirm it; otherwise, a way to report one */}
+      <FixCheck />
 
       {/* the property manager and their next visit on site */}
       <ManagerHome />
@@ -256,7 +215,7 @@ export default function Home() {
       <Sect title={t('home.announcements')} action={t('common.viewAll')} onAction={() => router.push('/announcements')} />
       {rest.slice(0, 2).map((a, i) => <AnnouncementCard key={a.id} a={a} showAck delay={stagger(i)} />)}
 
-      <Pressable onPress={() => router.push('/profile/guidelines')} accessibilityRole="button" accessibilityLabel={t('home.guidelines')} style={({ pressed }) => [s.guide, pressed && { opacity: 0.92 }]}>
+      <Pressable onPress={() => router.push({ pathname: '/profile/guidelines', params: { from: '/' } })} accessibilityRole="button" accessibilityLabel={t('home.guidelines')} style={({ pressed }) => [s.guide, pressed && { opacity: 0.92 }]}>
         <LinearGradient colors={['#F4EFFF', '#FFFFFF']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.guideIn}>
           <Icon name="shield-checkmark" size={96} color="#7C55F7" style={s.guideMark} />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -321,15 +280,6 @@ export default function Home() {
 }
 
 const s = StyleSheet.create({
-  hero: { marginTop: 12, marginHorizontal: 14, borderRadius: 18, overflow: 'hidden' },
-  heroIn: { flexDirection: 'row', alignItems: 'center', paddingVertical: 18, paddingLeft: 18, paddingRight: 12, minHeight: 112 },
-  art: { width: 96, height: 84, alignItems: 'center', justifyContent: 'flex-end' },
-  artGlow: { position: 'absolute', width: 78, height: 78, borderRadius: 39, top: 0, backgroundColor: 'rgba(255,255,255,.10)' },
-  artDot: { position: 'absolute', width: 7, height: 7, borderRadius: 4, backgroundColor: 'rgba(255,255,255,.45)' },
-  artPlant: { position: 'absolute', bottom: 34, flexDirection: 'row', alignItems: 'flex-end', transformOrigin: 'bottom' },
-  artStem: { position: 'absolute', bottom: 18, width: 4, height: 22, borderRadius: 2, backgroundColor: '#9BE8C9' },
-  artMound: { width: 74, height: 26, borderTopLeftRadius: 37, borderTopRightRadius: 37, backgroundColor: 'rgba(16,140,110,.55)' },
-  artMoundFront: { position: 'absolute', bottom: 0, left: 6, width: 50, height: 16, borderTopLeftRadius: 25, borderTopRightRadius: 25, backgroundColor: '#2FC79C' },
   impact: { flexDirection: 'row', gap: 8, marginTop: 6, marginHorizontal: 14 },
   im: { flex: 1, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 6, alignItems: 'center' },
   quicks: { flexDirection: 'row', gap: 8, paddingTop: 10, paddingHorizontal: 14 },

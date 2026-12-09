@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEMO } from '../src/db/seed.js';
-import { testApp } from './helpers.js';
+import { testApp, withoutManager } from './helpers.js';
 
 let t: Awaited<ReturnType<typeof testApp>>;
 let ananya = '', rohit = '', neha = '', admin = '';
@@ -12,6 +12,8 @@ beforeAll(async () => {
   rohit = (await t.signIn('9900112233')).accessToken;
   neha = (await t.signIn('9900445566')).accessToken;
   admin = (await t.staffIn()).accessToken;
+  // these cover a society with no property manager; approval by the manager is in post-approval.test.ts
+  await withoutManager(t);
 });
 afterAll(async () => { await t?.close(); });
 
@@ -128,6 +130,22 @@ describe('gratitude', () => {
     expect((await t.call('GET', '/v1/gratitudes', { token: arjun })).body).toHaveLength(1);
     expect((await t.call('GET', '/v1/notifications', { token: rohit })).body.some((n: { title: string }) => n.title === 'Gratitude received')).toBe(true);
   });
+
+  it('thanks everyone living in a flat, privately, and only a real flat', async () => {
+    const sent = await t.call('POST', '/v1/gratitudes', { token: rohit, body: { text: 'Thanks for watering our plants!', category: 'Kindness', toLabel: 'ignored', toUnit: 't1-1503' } });
+    expect(sent.status).toBe(201);
+    // Arjun lives in T1-1503: the note is his, and he is told about it
+    const arjun = (await t.signIn('9900778899')).accessToken;
+    const forArjun = (await t.call('GET', '/v1/gratitudes', { token: arjun })).body as { to: string; toMe: boolean }[];
+    expect(forArjun.find(g => g.to === 'Flat T1-1503')?.toMe).toBe(true);
+    expect((await t.call('GET', '/v1/notifications', { token: arjun })).body.some((n: { body: string }) => n.body.includes('thanked your flat'))).toBe(true);
+    // Ananya doesn't live there and doesn't see it
+    expect((await t.call('GET', '/v1/gratitudes', { token: ananya })).body.some((g: { to: string }) => g.to === 'Flat T1-1503')).toBe(false);
+    // not her own flat, not a flat that doesn't exist, and not a "Flat …" label without the flat
+    expect((await t.call('POST', '/v1/gratitudes', { token: ananya, body: { text: 'Thanks!', category: 'General', toLabel: 'x', toUnit: 'T4-1108' } })).body.error.code).toBe('own_flat');
+    expect((await t.call('POST', '/v1/gratitudes', { token: ananya, body: { text: 'Thanks!', category: 'General', toLabel: 'x', toUnit: 'T9-9999' } })).body.error.code).toBe('no_such_flat');
+    expect((await t.call('POST', '/v1/gratitudes', { token: ananya, body: { text: 'Thanks!', category: 'General', toLabel: 'Flat T1-1503' } })).status).toBe(400);
+  });
 });
 
 describe('household, ideas and notifications', () => {
@@ -178,7 +196,7 @@ describe('household, ideas and notifications', () => {
 });
 
 describe('your data', () => {
-  it('exports everything, then deletes the account and ends its sessions', async () => {
+  it('exports everything; deleting the account waits for the society admin, then ends its sessions', async () => {
     const arjunSession = await t.signIn('9900778899');
     const arjun = arjunSession.accessToken;
     await t.call('POST', '/v1/posts', { token: arjun, body: { text: 'Festival decoration volunteers needed' } });
@@ -188,7 +206,39 @@ describe('your data', () => {
     expect(data.posts).toHaveLength(1);
     expect(data.issues).toHaveLength(1);
 
-    expect((await t.call('DELETE', '/v1/me', { token: arjun })).status).toBe(204);
+    // asking doesn't delete anything: the society admin decides
+    type Req = { id: string; name: string; reason: string; state: string; decision: string | null };
+    const asked = await t.call('POST', '/v1/me/deletion-request', { token: arjun, body: { reason: 'Moving out' } });
+    expect(asked.status).toBe(201);
+    expect(asked.body.state).toBe('pending');
+    expect((await t.call('POST', '/v1/me/deletion-request', { token: arjun, body: {} })).status).toBe(200); // once is enough
+    expect((await t.call('GET', '/v1/me', { token: arjun })).status).toBe(200);
+    // it is the admin's to decide, apart from the moderation queue
+    const list = async () => (await t.call('GET', `${A()}/deletion-requests`, { token: admin })).body as Req[];
+    expect(await list()).toMatchObject([{ name: 'Arjun Mehta', reason: 'Moving out', state: 'open', decision: null }]);
+    expect(((await t.call('GET', `${A()}/moderation`, { token: admin })).body as { kind: string }[]).some(m => m.kind === 'Account deletion')).toBe(false);
+    expect((await t.call('GET', `${A()}/deletion-requests`, { token: ananya })).status).toBe(403);
+
+    // declined, with a reason the resident sees
+    await t.call('POST', `${A()}/deletion-requests/${(await list())[0]!.id}`, { token: admin, body: { approve: false, message: 'Please clear the pending dues first.' } });
+    expect((await t.call('GET', '/v1/me/deletion-request', { token: arjun })).body).toMatchObject({ state: 'declined', message: 'Please clear the pending dues first.' });
+    expect(((await t.call('GET', '/v1/notifications', { token: arjun })).body as { title: string }[]).some(n => n.title === 'Your account wasn’t deleted')).toBe(true);
+
+    // asked again and withdrawn
+    await t.call('POST', '/v1/me/deletion-request', { token: arjun, body: {} });
+    expect((await t.call('DELETE', '/v1/me/deletion-request', { token: arjun })).status).toBe(204);
+    expect((await list()).filter(r => r.state === 'open')).toHaveLength(0);
+
+    // the older app's Delete my account now sends the request (and says so) instead of erasing at once
+    const old = await t.call('DELETE', '/v1/me', { token: arjun });
+    expect(old.status).toBe(409);
+    expect(old.body.error.code).toBe('needs_approval');
+    expect((await t.call('GET', '/v1/me', { token: arjun })).status).toBe(200);
+
+    // approved: the account is erased
+    const open = (await list()).find(r => r.state === 'open')!;
+    expect((await t.call('POST', `${A()}/deletion-requests/${open.id}`, { token: admin, body: { approve: true } })).body.state).toBe('approved');
+    expect((await t.call('POST', `${A()}/deletion-requests/${open.id}`, { token: admin, body: { approve: true } })).body.error.code).toBe('already_decided');
     expect((await t.call('GET', '/v1/me', { token: arjun })).status).toBe(403);
     expect((await t.call('POST', '/v1/auth/refresh', { body: { refreshToken: arjunSession.refreshToken } })).status).toBe(401);
     expect((await t.call('POST', '/v1/auth/otp/request', { body: { phone: '9900778899' } })).body.error.code).toBe('not_registered');

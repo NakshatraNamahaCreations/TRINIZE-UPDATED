@@ -1,20 +1,22 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
 import { associations, opsActivity, refreshTokens, staffRoles, subscriptions, supportTickets, ticketReplies, users } from '../db/schema.js';
+import { hold } from '../lib/confirm.js';
+import { slaDue } from '../lib/escalation.js';
+import { forgetOpsAccess, OPS_SECTION_KEYS, roleName } from '../lib/opsaccess.js';
 import { sessionIdOf, staffOf, userIdFrom } from '../lib/auth.js';
 import { endAllSignIns } from '../lib/sessions.js';
 import { hashPassword, verifyPassword } from '../lib/crypto.js';
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js';
 import { MODULES } from '../lib/ops.js';
-import { accessOf, FEATURES, forgetPlans, modulesWith, planConfig, PLANS, savePlanConfig, type Feature } from '../lib/plans.js';
+import { accessOf, FEATURES, modulesWith, planConfig, PLANS, savePlanConfig, type Feature } from '../lib/plans.js';
 
 const Id = z.object({ id: z.uuid() });
 const Aid = z.object({ aid: z.uuid() });
 const Password = z.string().min(8, 'A password needs at least 8 characters').max(100);
 const PlanName = z.enum(['Starter', 'Professional', 'Enterprise']);
-const SLA_HOURS = { High: 8, Medium: 24, Low: 72 } as const;
 const CATEGORIES = ['Billing', 'Bug', 'Data', 'Access', 'Feature', 'Other'] as const;
 
 /**
@@ -26,7 +28,7 @@ const CATEGORIES = ['Billing', 'Bug', 'Data', 'Access', 'Feature', 'Other'] as c
 /** support tickets (society ↔ Trinize) read SUP-, apart from residents' ISS- requests (QA S-12); they are looked up by id, so nothing old breaks */
 const SUP = (n: number) => 'SUP-' + n;
 
-export const platformRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app => {
+export const platformRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync => async app => {
   const uid = (req: FastifyRequest) => userIdFrom(req, config.JWT_SECRET);
   const operator = async (req: FastifyRequest) => staffOf(db, await uid(req), null, ['operator']);
   const log = (who: string, what: string) => db.insert(opsActivity).values({ who, what });
@@ -77,9 +79,8 @@ export const platformRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
   });
 
   /**
-   * Remove a society and everything recorded under it. There is no undo, so the caller must send the
-   * society's exact name. People's logins are kept (a resident may belong to another society); the
-   * console logins that only ever served this society are closed.
+   * Remove a society and everything recorded under it. There is no undo, so the caller must send the society's
+   * exact name — and nothing is removed until the society's contact confirms by email (lib/confirm.ts).
    */
   app.delete('/ops/associations/:id', async (req, reply) => {
     const op = await operator(req);
@@ -88,28 +89,23 @@ export const platformRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
     const [a] = await db.select().from(associations).where(eq(associations.id, id));
     if (!a) throw notFound('Association');
     if (confirm.trim() !== a.name) throw badRequest('confirm_name', `Type the society’s name exactly — “${a.name}” — to remove it.`);
-    await db.transaction(async tx => {
-      const staff = (await tx.select({ userId: staffRoles.userId }).from(staffRoles).where(eq(staffRoles.associationId, id))).map(s => s.userId);
-      await tx.delete(associations).where(eq(associations.id, id));
-      // someone whose only job was this society's console has nothing left to sign in to
-      if (staff.length) {
-        const still = new Set((await tx.select({ userId: staffRoles.userId }).from(staffRoles).where(inArray(staffRoles.userId, staff))).map(s => s.userId));
-        const gone = staff.filter(u => !still.has(u));
-        if (gone.length) await tx.update(refreshTokens).set({ revokedAt: new Date() }).where(and(inArray(refreshTokens.userId, gone), isNull(refreshTokens.revokedAt)));
-      }
-      await tx.insert(opsActivity).values({ who: op.name, what: `removed ${a.name} and all of its records` });
-    });
-    forgetPlans(db, id);
-    return reply.status(204).send();
+    const [sub] = await db.select({ email: subscriptions.adminEmail, name: subscriptions.adminName }).from(subscriptions).where(eq(subscriptions.associationId, id));
+    const waiting = await hold(db, messenger, config, { action: 'remove', associationId: id, society: a.name, payload: {},
+      summary: [`${a.name} is removed from Trinize`, 'Its plots, residents’ memberships, bills and payments, complaints, visitors, notices, invoices and support issues are deleted', 'Its office staff lose their console login'],
+      email: sub?.email ?? '', contactName: sub?.name ?? '', by: op });
+    return reply.status(202).send({ awaiting: waiting });
   });
 
   /* ================= super admins ================= */
-  const operators = () => db.select({ id: users.id, name: users.name, email: users.email, title: staffRoles.title, twoStep: users.totpEnabled, since: users.createdAt })
-    .from(staffRoles).innerJoin(users, eq(users.id, staffRoles.userId)).where(and(eq(staffRoles.role, 'operator'), isNull(users.deletedAt))).orderBy(asc(users.name));
+  const operators = async () => (await db.select({ id: users.id, name: users.name, email: users.email, title: staffRoles.title, twoStep: users.totpEnabled, since: users.createdAt, sections: staffRoles.permissions, duties: staffRoles.duties })
+    .from(staffRoles).innerJoin(users, eq(users.id, staffRoles.userId)).where(and(eq(staffRoles.role, 'operator'), isNull(users.deletedAt))).orderBy(asc(users.name)))
+    .map(o => ({ ...o, duties: o.duties ?? '', role: roleName(o.sections) }));
+  const Sections = z.array(z.enum(OPS_SECTION_KEYS)).min(1, 'Give them at least one part of the portal').max(OPS_SECTION_KEYS.length).nullable();
   app.get('/ops/operators', async req => { const me = await operator(req); return (await operators()).map(o => ({ ...o, me: o.id === me.userId })); });
   app.post('/ops/operators', async (req, reply) => {
     const op = await operator(req);
-    const b = parse(z.object({ name: z.string().trim().min(2).max(80), email: z.email(), password: Password, title: z.string().trim().max(60).default('Platform operator') }), req.body);
+    const b = parse(z.object({ name: z.string().trim().min(2).max(80), email: z.email(), password: Password, title: z.string().trim().max(60).default('Platform operator'),
+      /** the portal sections their role holds; null (the default): everything */ sections: Sections.default(null), duties: z.string().trim().max(500).default('') }), req.body);
     const email = b.email.toLowerCase();
     const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
     // someone removed earlier can be added back: their old login is reused with the new password.
@@ -120,10 +116,29 @@ export const platformRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
     const [u] = taken
       ? await db.update(users).set({ name: b.name, passwordHash, totpEnabled: false, totpSecret: null, deletedAt: null }).where(eq(users.id, taken.id)).returning()
       : await db.insert(users).values({ name: b.name, email, passwordHash }).returning();
-    await db.insert(staffRoles).values({ userId: u!.id, associationId: null, role: 'operator', title: b.title });
-    await log(op.name, `added ${b.name} as a super admin`);
+    await db.insert(staffRoles).values({ userId: u!.id, associationId: null, role: 'operator', title: b.title, permissions: b.sections ? [...new Set(b.sections)] : null, duties: b.duties || null });
+    forgetOpsAccess(db);
+    await log(op.name, `added ${b.name} to the team · ${roleName(b.sections)}`);
     return reply.status(201).send((await operators()).find(o => o.id === u!.id));
   });
+  /** a team member's role: which parts of the portal they may use, and their responsibilities in words */
+  app.put('/ops/operators/:id/access', async req => {
+    const op = await operator(req);
+    const { id } = parse(Id, req.params);
+    const b = parse(z.object({ sections: Sections, duties: z.string().trim().max(500), title: z.string().trim().min(2).max(60) }).partial(), req.body);
+    const all = await operators(), target = all.find(o => o.id === id);
+    if (!target) throw notFound('That team member');
+    if (b.sections !== undefined && id === op.userId) throw conflict('not_yourself', 'You can’t change your own role. Ask another super admin.');
+    if (b.sections && target.sections === null && all.filter(o => o.sections === null).length <= 1) throw conflict('last_super_admin', 'This is the only super admin. Make someone else a super admin before limiting this role.');
+    await db.update(staffRoles).set({
+      ...(b.sections !== undefined ? { permissions: b.sections ? [...new Set(b.sections)] : null } : {}), ...(b.duties !== undefined ? { duties: b.duties || null } : {}), ...(b.title ? { title: b.title } : {}),
+    }).where(and(eq(staffRoles.userId, id), eq(staffRoles.role, 'operator')));
+    forgetOpsAccess(db);
+    const now = (await operators()).find(o => o.id === id)!;
+    await log(op.name, `changed ${target.name}’s role${b.sections !== undefined ? ` · ${target.role} → ${now.role}` : ''}${b.duties !== undefined ? ' · responsibilities' : ''}`);
+    return now;
+  });
+
   /** set a new password for another super admin who has lost theirs; they are signed out everywhere */
   app.put('/ops/operators/:id/password', async req => {
     const op = await operator(req);
@@ -144,7 +159,9 @@ export const platformRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
     if (!target) throw notFound('That super admin');
     if (id === op.userId) throw conflict('not_yourself', 'You can’t remove your own access. Ask another super admin.');
     if (all.length <= 1) throw conflict('last_one', 'This is the only super admin. Add another before removing this one.');
+    if (target.sections === null && all.filter(o => o.sections === null).length <= 1) throw conflict('last_super_admin', 'This is the only super admin with full access. Make someone else a super admin first.');
     await db.delete(staffRoles).where(and(eq(staffRoles.userId, id), eq(staffRoles.role, 'operator')));
+    forgetOpsAccess(db);
     await db.update(refreshTokens).set({ revokedAt: new Date() }).where(and(eq(refreshTokens.userId, id), isNull(refreshTokens.revokedAt)));
     await log(op.name, `removed ${target.name} as a super admin`);
     return reply.status(204).send();
@@ -176,7 +193,7 @@ export const platformRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
       names: Object.fromEntries((Object.keys(FEATURES) as Feature[]).map(k => [k, FEATURES[k].name])), plans: PLANS.map(p => ({ name: p, ...c.plans[p] })) };
   });
 
-  const ticketOut = (t: typeof supportTickets.$inferSelect) => ({ id: t.id, ref: SUP(t.number), category: t.category, title: t.title, raisedBy: t.raisedBy, priority: t.priority, status: t.status, assignee: t.assignee, createdAt: t.createdAt, resolvedAt: t.resolvedAt,
+  const ticketOut = (t: typeof supportTickets.$inferSelect) => ({ id: t.id, ref: SUP(t.number), category: t.category, title: t.title, raisedBy: t.raisedBy, priority: t.priority, status: t.status, assignee: t.assignee, createdAt: t.createdAt, resolvedAt: t.resolvedAt, level: t.level,
     slaState: t.status === 'Resolved' ? 'met' : t.slaDueAt.getTime() < Date.now() ? 'over' : 'ok' });
   const mine = async (aid: string, id: string) => {
     const [t] = await db.select().from(supportTickets).where(and(eq(supportTickets.id, id), eq(supportTickets.associationId, aid)));
@@ -196,7 +213,7 @@ export const platformRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
     const b = parse(z.object({ category: z.enum(CATEGORIES), title: z.string().trim().min(5, 'Say in a few words what is wrong').max(140), details: z.string().trim().min(10, 'Describe the problem so we can act on it').max(4000), priority: z.enum(['Low', 'Medium', 'High']).default('Medium') }), req.body);
     const t = await db.transaction(async tx => {
       const [{ next }] = (await tx.select({ next: sql<number>`coalesce(max(${supportTickets.number}), 2000) + 1` }).from(supportTickets)) as [{ next: number }];
-      const [row] = await tx.insert(supportTickets).values({ number: next, associationId: aid, category: b.category, title: b.title, raisedBy: s.name, source: `Society office · ${s.title ?? s.role}`, priority: b.priority, slaDueAt: new Date(Date.now() + SLA_HOURS[b.priority] * 3600e3) }).returning();
+      const [row] = await tx.insert(supportTickets).values({ number: next, associationId: aid, category: b.category, title: b.title, raisedBy: s.name, source: `Society office · ${s.title ?? s.role}`, priority: b.priority, slaDueAt: await slaDue(tx, b.priority) }).returning();
       await tx.insert(ticketReplies).values({ ticketId: row!.id, byUserId: s.userId, byName: s.name, text: b.details });
       const [soc] = await tx.select({ name: associations.name }).from(associations).where(eq(associations.id, aid));
       await tx.insert(opsActivity).values({ who: s.name, what: `raised ${SUP(next)} · ${b.title} · ${soc?.name ?? ''}` });
@@ -214,7 +231,8 @@ export const platformRoutes = ({ config, db }: Deps): FastifyPluginAsync => asyn
     const t = await mine(aid, parse(Aid.extend({ id: z.uuid() }), req.params).id);
     const { text } = parse(z.object({ text: z.string().trim().min(1).max(4000) }), req.body);
     await db.insert(ticketReplies).values({ ticketId: t.id, byUserId: s.userId, byName: s.name, text });
-    const [now] = t.status === 'Resolved' ? await db.update(supportTickets).set({ status: 'In progress', resolvedAt: null }).where(eq(supportTickets.id, t.id)).returning() : [t];
+    // reopened: the escalation matrix starts again from L1, with a fresh response time
+    const [now] = t.status === 'Resolved' ? await db.update(supportTickets).set({ status: 'In progress', resolvedAt: null, level: 1, levelSince: new Date(), slaDueAt: await slaDue(db, t.priority) }).where(eq(supportTickets.id, t.id)).returning() : [t];
     await log(s.name, `${t.status === 'Resolved' ? 'reopened' : 'replied on'} ${SUP(t.number)}`);
     return thread(now!);
   });

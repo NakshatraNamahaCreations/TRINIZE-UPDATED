@@ -5,13 +5,14 @@ import { TableCard, type PageQuery } from '../components/TableCard';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useToast } from '../components/toast-context';
 import { Empty, PageHead, Pill, Stat, IconBtn } from '../components/ui';
+import { ParkingPanel } from '../components/ParkingPanel';
 import { ApiError, LIVE } from '../lib/api';
 import {
   ackIncident, addGuard, addSticker, addWatch, decide, guards as fetchGuards, incidents as fetchIncidents, moveGuard, resolveIncident, removeGuard, removeSticker, removeWatch, STATUS_LABEL, STATUS_TONE, stickers as fetchStickers, summary, time, VIA, visitsPage, watchlist,
   type Filter, type Guard, type Incident, type Sticker, type Summary, type Visit, type Watch,
 } from '../lib/gate';
 
-type Tab = 'register' | 'guards' | 'watch' | 'qr' | 'sos';
+type Tab = 'register' | 'parking' | 'guards' | 'watch' | 'qr' | 'sos';
 
 /** the QR as an image the page can show and print; level M survives a scuffed sticker */
 function qrImage(url: string) {
@@ -163,7 +164,7 @@ export function Gate() {
         </div>
       )}
       <div className="toolbar" style={{ gap: 6 }}>
-        {([['register', 'Register'], ['guards', `Guards (${team.length})`], ['watch', `Block & watch list (${watch.length})`], ['qr', `Visitor QR (${codes.length})`], ['sos', `Emergency alerts${openAlerts ? ` (${openAlerts})` : ''}`]] as [Tab, string][]).map(([k, l]) => (
+        {([['register', 'Register'], ['parking', 'Car parking'], ['guards', `Guards (${team.length})`], ['watch', `Block & watch list (${watch.length})`], ['qr', `Visitor QR (${codes.length})`], ['sos', `Emergency alerts${openAlerts ? ` (${openAlerts})` : ''}`]] as [Tab, string][]).map(([k, l]) => (
           <button key={k} className={'a-btn' + (tab === k ? '' : ' ghost')} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -215,6 +216,8 @@ export function Gate() {
             </div>)}</TableCard>
         </>
       )}
+
+      {tab === 'parking' && <ParkingPanel />}
 
       {tab === 'guards' && (
         <>

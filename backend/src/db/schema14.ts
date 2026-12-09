@@ -1,4 +1,4 @@
-import { boolean, index, integer, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { boolean, doublePrecision, index, integer, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { associations, issues, users } from './schema.js';
 
 /*
@@ -39,6 +39,15 @@ export const siteVisits = pgTable('site_visits', {
   /** the manager arrived and left (the visit cycle); the hours between count towards their weekly time on site */
   checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
   checkedOutAt: timestamp('checked_out_at', { withTimezone: true }),
+  /** where the phone was at check-in and check-out: position, GPS accuracy (m) and distance from the society (m) */
+  checkInLat: doublePrecision('check_in_lat'),
+  checkInLng: doublePrecision('check_in_lng'),
+  checkInAccuracy: integer('check_in_accuracy'),
+  checkInDistance: integer('check_in_distance'),
+  checkOutLat: doublePrecision('check_out_lat'),
+  checkOutLng: doublePrecision('check_out_lng'),
+  checkOutAccuracy: integer('check_out_accuracy'),
+  checkOutDistance: integer('check_out_distance'),
   /** what was done on the visit, written when the manager leaves; residents and the office see it */
   report: text('report').notNull().default(''),
   /** when the report went to residents; null while it is a draft (checked out without sending it) */

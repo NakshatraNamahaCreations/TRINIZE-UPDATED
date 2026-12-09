@@ -1,6 +1,7 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import type { DB } from '../db/client.js';
-import { primaryVpms as chosenVpms, staffRoles, users } from '../db/schema.js';
+import { associations, primaryVpms as chosenVpms, staffRoles, users } from '../db/schema.js';
+import { conflict } from './http.js';
 
 type Reader = Pick<DB, 'select'>;
 
@@ -25,4 +26,34 @@ export async function primaryVpms(db: Reader, associationIds?: string[]): Promis
     out.set(aid, pick && here.includes(pick) ? pick : here[0]!);
   }
   return out;
+}
+
+/** every property manager assigned to a society — who approves its residents' new discussion posts */
+export async function managersOf(db: Reader, associationId: string): Promise<string[]> {
+  const rows = await db.select({ userId: users.id }).from(staffRoles).innerJoin(users, eq(users.id, staffRoles.userId))
+    .where(and(eq(staffRoles.role, 'vpm'), eq(staffRoles.associationId, associationId), isNull(users.deletedAt)));
+  return [...new Set(rows.map(r => r.userId))];
+}
+
+type Tx = Pick<DB, 'select' | 'delete'>;
+/**
+ * One society, one property manager. Giving `want` to `userId` moves each of those societies from whoever looked
+ * after it before; their access there ends. Refused when a manager would be left with no society at all, since a
+ * manager exists only through the societies they run: give them another first, or remove them.
+ */
+export async function takeSocieties(tx: Tx, userId: string, want: string[]): Promise<{ society: string; from: string }[]> {
+  if (!want.length) return [];
+  const others = await tx.select({ userId: staffRoles.userId, aid: staffRoles.associationId, name: users.name, society: associations.name })
+    .from(staffRoles).innerJoin(users, eq(users.id, staffRoles.userId)).innerJoin(associations, eq(associations.id, staffRoles.associationId))
+    .where(and(eq(staffRoles.role, 'vpm'), ne(staffRoles.userId, userId), isNull(users.deletedAt)));
+  const moving = others.filter(o => o.aid && want.includes(o.aid));
+  for (const who of new Set(moving.map(m => m.userId))) {
+    if (others.some(o => o.userId === who && o.aid && !want.includes(o.aid))) continue;
+    const theirs = moving.filter(m => m.userId === who), name = theirs[0]!.name;
+    throw conflict('last_society', `${theirs.map(t => t.society).join(' and ')} ${theirs.length === 1 ? 'is the only society' : 'are the only societies'} ${name} looks after. Give ${name} another society first, or remove ${name}.`);
+  }
+  await tx.delete(staffRoles).where(and(eq(staffRoles.role, 'vpm'), ne(staffRoles.userId, userId), inArray(staffRoles.associationId, want)));
+  // residents now see the one manager left there
+  try { await tx.delete(chosenVpms).where(and(inArray(chosenVpms.associationId, want), ne(chosenVpms.userId, userId))); } catch { /* not migrated yet */ }
+  return moving.map(m => ({ society: m.society, from: m.name }));
 }

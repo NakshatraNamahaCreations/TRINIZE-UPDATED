@@ -68,8 +68,17 @@
           "microphonePermission": false
         }
       ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Trinize checks that the property manager is at the society when they check in and out of a visit.",
+          "isAndroidBackgroundLocationEnabled": false,
+          "isIosBackgroundLocationEnabled": false
+        }
+      ],
       "expo-localization",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-video"
     ],
     "scheme": "trinize-resident",
     "extra": {

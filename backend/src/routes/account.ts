@@ -3,13 +3,13 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
 import {
-  activeDays, announcementAcks, blocks, devices, events, eventSuggestions, gratitudes, issues, notifications, pollOptions, polls, posts, reactions, refreshTokens,
-  pushTokens, replies, rsvps, unitMembers, users, userSettings, votes,
+  activeDays, announcementAcks, blocks, devices, events, eventSuggestions, gratitudes, issues, moderationItems, notifications, pollOptions, polls, posts, reactions, refreshTokens,
+  pushTokens, replies, rsvps, staffRoles, unitMembers, users, userSettings, votes,
 } from '../db/schema.js';
 import { audit } from '../lib/audit.js';
-import { eraseAccount } from '../lib/erase.js';
+import { DELETION } from '../lib/erase.js';
 import { residentOf, userIdFrom } from '../lib/auth.js';
-import { DEFAULT_NOTIF, DEFAULT_PRIVACY } from '../lib/community.js';
+import { DEFAULT_NOTIF, DEFAULT_PRIVACY, notify, queueForModeration } from '../lib/community.js';
 import { conflict, forbidden, notFound, parse } from '../lib/http.js';
 import { PhoneAny } from '../lib/phone.js';
 
@@ -160,16 +160,50 @@ export const accountRoutes = ({ config, db }: Deps): FastifyPluginAsync => async
     };
   });
 
-  /**
-   * Delete the account (store rules; DPDP right to erasure). Personal details and private content go;
-   * issues stay with the society as anonymous records, since the office still has to fix them.
-   */
-  app.delete('/me', async (req, reply) => {
+  /* ---------- deleting the account: asked for here, approved by the society admin ----------
+     (store rules and the DPDP right to erasure: the resident can always ask from the app; the society admin approves it,
+     and only then is the account erased — personal details and private content go, issues stay as anonymous records) */
+  const deletionOf = async (userId: string, associationId: string) => (await db.select().from(moderationItems)
+    .where(and(eq(moderationItems.associationId, associationId), eq(moderationItems.authorId, userId), eq(moderationItems.kind, DELETION)))
+    .orderBy(desc(moderationItems.createdAt)).limit(1))[0];
+  const deletionView = (m: Awaited<ReturnType<typeof deletionOf>>) => !m ? { state: 'none' as const }
+    : m.state === 'open' ? { state: 'pending' as const, requestedAt: m.createdAt }
+    // a declined request is shown with the office's answer until the resident asks again
+    : { state: 'declined' as const, requestedAt: m.createdAt, decidedAt: m.resolvedAt, message: m.reason.startsWith('Declined: ') ? m.reason.slice(10) : null };
+  /** ask the society admin to delete my account; asking again while one waits changes nothing */
+  const askToDelete = async (req: FastifyRequest, reason: string) => {
     const r = await me(req);
-    await db.transaction(async tx => {
-      await eraseAccount(tx, r.userId);
-      await audit(tx, r.associationId, null, 'System', `account deleted at the resident’s request · ${r.unitCode}`);
-    });
+    const had = await deletionOf(r.userId, r.associationId);
+    if (had?.state === 'open') return { r, made: false };
+    await queueForModeration(db, { associationId: r.associationId, kind: DELETION, authorId: r.userId, text: reason || 'No reason given.', category: DELETION, severity: 'Low',
+      reason: 'The resident asked for their account to be deleted.', context: r.unitCode });
+    await audit(db, r.associationId, r.userId, r.name, `asked for their account to be deleted · ${r.unitCode}`);
+    const admins = await db.selectDistinct({ id: staffRoles.userId }).from(staffRoles).where(and(eq(staffRoles.associationId, r.associationId), eq(staffRoles.role, 'admin')));
+    await notify(db, admins.map(a => a.id), { kind: 'messages', title: 'Account deletion request', body: `${r.name} (${r.unitCode}) asked for their account to be deleted. Approve or decline it under Residents.`, href: '/residents' });
+    return { r, made: true };
+  };
+  app.get('/me/deletion-request', async req => {
+    const r = await me(req);
+    return deletionView(await deletionOf(r.userId, r.associationId));
+  });
+  app.post('/me/deletion-request', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const { reason } = parse(z.object({ reason: z.string().trim().max(300).default('') }), req.body ?? {});
+    const { r, made } = await askToDelete(req, reason);
+    return reply.status(made ? 201 : 200).send(deletionView(await deletionOf(r.userId, r.associationId)));
+  });
+  /** changed my mind: withdraw a request the admin hasn't decided yet */
+  app.delete('/me/deletion-request', async (req, reply) => {
+    const r = await me(req);
+    const gone = await db.delete(moderationItems).where(and(eq(moderationItems.associationId, r.associationId), eq(moderationItems.authorId, r.userId), eq(moderationItems.kind, DELETION), eq(moderationItems.state, 'open'))).returning({ id: moderationItems.id });
+    if (gone.length) await audit(db, r.associationId, r.userId, r.name, `withdrew their account deletion request · ${r.unitCode}`);
     return reply.status(204).send();
+  });
+  /**
+   * The older app's "Delete my account" (it erased the account at once). Now it sends the request instead and says so;
+   * answered as a refusal, so that app keeps the resident signed in rather than acting as if the account were gone.
+   */
+  app.delete('/me', async req => {
+    await askToDelete(req, '');
+    throw conflict('needs_approval', 'Your request to delete the account has been sent to the society office. It is deleted once they approve it.');
   });
 };

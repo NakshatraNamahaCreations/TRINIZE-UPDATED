@@ -210,6 +210,16 @@ export default function GuardPost() {
           )}
         </View>
 
+        {/* residents' cars: one big button, so the guard finds it without reading much */}
+        <Pressable onPress={() => router.push('/post/parking')} accessibilityRole="button" accessibilityLabel={t('park.title')} style={({ pressed }) => [s.park, pressed && { opacity: 0.85 }]}>
+          <View style={s.parkIcon}><Icon name="car" size={28} color="#fff" /></View>
+          <View style={{ flex: 1 }}>
+            <Txt w={800} style={{ fontSize: 17, color: C.ink }}>{t('park.title')}</Txt>
+            <Meta style={{ fontSize: 13 }}>{t('park.entry')}</Meta>
+          </View>
+          <Icon name="chevron-forward" size={22} color={C.acc} />
+        </Pressable>
+
         <View style={{ marginHorizontal: 14, marginTop: 12 }}>
           <Segmented value={tab} onChange={k => { setList(null); setTab(k); }} items={[
             ['waiting', t('guard.tab.waiting') + (me?.waiting ? ` ${me.waiting}` : '')], ['inside', t('guard.tab.inside') + (me?.inside ? ` ${me.inside}` : '')],
@@ -249,5 +259,7 @@ const s = StyleSheet.create({
   flag: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.badBg, borderRadius: 8, paddingVertical: 7, paddingHorizontal: 9, marginTop: 10 },
   call: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: C.bad, borderRadius: 14, paddingVertical: 5, paddingHorizontal: 10 },
   fab: { position: 'absolute', left: 16, right: 16 },
+  park: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 14, marginTop: 12, padding: 12, backgroundColor: '#fff', borderRadius: 16, borderWidth: 2, borderColor: C.accBorder },
+  parkIcon: { width: 52, height: 52, borderRadius: 14, backgroundColor: C.acc, alignItems: 'center', justifyContent: 'center' },
   alarm: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.bad, borderRadius: 14, padding: 14, marginHorizontal: 14, marginBottom: 10 },
 });

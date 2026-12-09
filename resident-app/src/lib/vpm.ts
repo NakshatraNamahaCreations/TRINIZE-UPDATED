@@ -12,6 +12,8 @@ export type Society = {
   needs?: number;
   /** residents' unread messages, and requests for the on-site visit waiting for an answer */
   unread?: number; visitRequests?: number;
+  /** residents' new discussion posts waiting for the manager's approval (an older server leaves it out) */
+  posts?: number;
 };
 /** a request that needs the manager first, from any of their societies */
 export type Attention = { aid: string; society: string; ref: string; title: string; category: string; priority: 'Low' | 'Medium' | 'High' | 'Emergency'; status: Status; slaDueAt: string; overdue: boolean; createdAt?: string; unit?: string | null };
@@ -28,7 +30,7 @@ export type Ticket = {
   /** the vendor's id, for the vendors page; an older server leaves it out and the name is matched instead */
   vendorId?: string | null;
   timeline: { status: Status; note: string | null; at: string }[];
-  updates: { text: string; photoUrl: string | null; at: string }[];
+  updates: { text: string; photoUrl: string | null; videoUrl?: string | null; at: string }[];
   internalNotes: { text: string; at: string; by: string | null }[];
 };
 export type Vendor = { id: string; name: string; category: string; phone: string; active: boolean };
@@ -53,7 +55,8 @@ export const setPriority = (aid: string, ref: string, priority: Ticket['priority
 export const ticket = (aid: string, ref: string) => api<Ticket>('GET', `${A(aid)}/issues/${ref}`);
 /** the society's active vendors, with their open jobs and residents' average stars (for choosing who goes) */
 export const vendors = async (aid: string) => (await api<VendorRow[]>('GET', `${A(aid)}/vendor-list`)).filter(v => v.active);
-export const move = (aid: string, ref: string, to: Status, o: { note?: string; vendorId?: string; accessNote?: string } = {}) =>
+/** `reason`: why the vendor is changing — needed when the job already has another vendor (staff-only) */
+export const move = (aid: string, ref: string, to: Status, o: { note?: string; vendorId?: string; reason?: string; accessNote?: string } = {}) =>
   api<Ticket>('POST', `${A(aid)}/issues/${ref}/status`, { to, ...o });
 export const vendorProgress = (aid: string, ref: string, state: Exclude<VendorState, 'Assigned'>, o: { note?: string; scheduledAt?: string } = {}) =>
   api<Ticket>('POST', `${A(aid)}/issues/${ref}/vendor-progress`, { state, ...o });
@@ -95,9 +98,16 @@ export type SiteDay = {
   checkedInAt?: string | null; checkedOutAt?: string | null; report?: string;
   /** when the report went to residents; null while it is a draft. Left out by a server from before drafts (then it went with check-out). */
   reportPublishedAt?: string | null;
+  /** where the phone was at check-in / check-out — the distance from the society in metres */
+  checkInPlace?: SitePlace | null; checkOutPlace?: SitePlace | null;
 };
+export type SitePlace = { lat: number; lng: number; accuracy: number | null; distance: number | null };
+/** the society's location, set in the console: check-in and check-out work only within `radius` metres of it */
+export type SiteSpot = { lat: number; lng: number; radius: number };
+/** a reading from the phone's GPS, sent with check-in and check-out */
+export type Fix = { lat: number; lng: number; accuracy?: number };
 export type SitePlan = { weekday: number; start: string; end: string };
-export type SiteBoard = { plan: SitePlan | null; today: string; days: SiteDay[]; requests: SiteItem[] };
+export type SiteBoard = { plan: SitePlan | null; today: string; days: SiteDay[]; requests: SiteItem[]; site?: SiteSpot | null };
 
 const SV = (aid: string) => `${A(aid)}/site-visits`;
 /** the visit days from `from` (today when left out) for `days` days, plus any visit still open from before */
@@ -107,9 +117,11 @@ export const setDay = (aid: string, date: string, o: { status?: 'Planned' | 'Don
 export const addSiteItem = (aid: string, o: { date: string; time?: string; title: string; location?: string; kind: Exclude<SiteKind, 'Request'>; issueRef?: string; note?: string }) => api<SiteItem>('POST', `${SV(aid)}/items`, o);
 export const updateSiteItem = (aid: string, id: string, o: { status?: 'Scheduled' | 'Done' | 'Follow-up' | 'Declined'; date?: string; time?: string | null; reply?: string }) => api<SiteItem>('PUT', `${SV(aid)}/items/${id}`, o);
 export const removeSiteItem = (aid: string, id: string) => api('DELETE', `${SV(aid)}/items/${id}`);
-/** arrive on site (only on the day), and leave with a report residents see */
-export const checkIn = (aid: string, date: string) => api('POST', `${SV(aid)}/days/${date}/check-in`);
-export const checkOut = (aid: string, date: string, report: string, publish = true) => api<{ returned: number; reportPublishedAt?: string | null }>('POST', `${SV(aid)}/days/${date}/check-out`, { report, publish });
+/** arrive on site (only on the day, within 200 m of the society), and leave with a report residents see */
+export const checkIn = (aid: string, date: string, fix: Fix) => api('POST', `${SV(aid)}/days/${date}/check-in`, fix);
+/** the fix is required on the visit day (within 200 m); a visit closed on a later day sends it when it has one */
+export const checkOut = (aid: string, date: string, report: string, publish = true, fix?: Fix | null) =>
+  api<{ returned: number; reportPublishedAt?: string | null }>('POST', `${SV(aid)}/days/${date}/check-out`, { report, publish, ...(fix ?? {}) });
 /** a finished visit's report: save the draft, or send it to residents (and the notice board) */
 export const saveReport = (aid: string, date: string, report: string, publish: boolean) =>
   api<{ report: string; reportPublishedAt: string | null }>('POST', `${SV(aid)}/days/${date}/report`, { report, publish });
@@ -147,9 +159,9 @@ export const draftReply = (aid: string, details: string) => api<{ title: string;
 export const draftNotice = (aid: string, details: string, kind: 'Maintenance notice' | 'Meeting invitation' = 'Maintenance notice') =>
   api<{ title: string; body: string }>('POST', `${A(aid)}/assistant/draft`, { kind, details });
 
-export const addVendor = (aid: string, v: { name: string; category: string; phone: string }) => api<Vendor>('POST', `${A(aid)}/vendor-list`, v);
+export const addVendor = (aid: string, v: { name: string; category: string; phone: string; contact?: string; gstin?: string }) => api<Vendor>('POST', `${A(aid)}/vendor-list`, v);
 /** every vendor the society has on its books, with the jobs still open and residents' average stars */
-export type VendorRow = Vendor & { openJobs: number; rating: number | null };
+export type VendorRow = Vendor & { openJobs: number; rating: number | null; contact?: string; gstin?: string };
 export const vendorList = (aid: string) => api<VendorRow[]>('GET', `${A(aid)}/vendor-list`);
 
 /** a few letters → the society's flats (with who lives there), vendors and requests that match */
@@ -247,3 +259,15 @@ export function groupAlerts(list: Alert[]): GroupedAlert[] {
 
 export const readAlert = (id: string) => api('POST', `/v1/notifications/${id}/read`);
 export const readAllAlerts = () => api('POST', '/v1/notifications/read-all');
+
+/* ---------- residents' new discussion posts, waiting for the manager's approval ---------- */
+export type PendingPost = {
+  id: string; ref: string; kind: string; text: string; category: string; severity: 'Low' | 'Medium' | 'High'; reason: string;
+  createdAt: string; by: string; unit: string | null;
+};
+/** posts residents can't see yet: an ordinary new post ('Needs approval'), or one the safety check flagged and its author posted anyway */
+export const pendingPosts = async (aid: string) =>
+  (await api<PendingPost[]>('GET', `${A(aid)}/moderation?state=open`)).filter(m => m.kind === 'Discussion post');
+/** approve (residents see it) or turn it down (it stays off the feed); the author is told either way, with `message` if given */
+export const decidePost = (aid: string, id: string, approve: boolean, message?: string) =>
+  api<{ ref: string; state: 'done' }>('POST', `${A(aid)}/moderation/${id}/action`, { action: approve ? 'Allowed' : 'Hidden', ...(message ? { message } : {}) });

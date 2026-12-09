@@ -139,6 +139,42 @@ describe('the monthly spending cap', () => {
   });
 });
 
+describe('each person’s monthly token limit', () => {
+  it('holds one person to their limit while others carry on, shows who used what, and never stops the abuse check', async () => {
+    const people = (await t.call('GET', '/v1/ops/ai-usage', { token: op })).body.byPerson as { id: string; name: string; thisMonth: number; limit: number | null }[];
+    const r = people.find(p => p.name.startsWith('Rohit'))!;
+    expect(r.thisMonth).toBeGreaterThan(0);
+    expect(r.limit).toBeNull();
+
+    expect((await t.call('PUT', `/v1/ops/ai-person-limits/${r.id}`, { token: admin, body: { tokens: 10 } })).status).toBe(403);
+    expect((await t.call('PUT', `/v1/ops/ai-person-limits/${r.id}`, { token: op, body: { tokens: 10 } })).body).toMatchObject({ limit: 10, ownLimit: true });
+    const calls = seen.length, checks = moderated;
+    const held = await t.call('POST', '/v1/assistant/chat', { token: rohit, body: { text: 'Is the clubhouse open on Sundays?' } });
+    expect(held.status).toBe(200);
+    expect(held.body.text.length).toBeGreaterThan(0);
+    expect(seen.length).toBe(calls); // Rohit: no model call
+    expect(moderated).toBe(checks + 1);
+    await ask(ananya, 'Is the clubhouse open on Mondays?');
+    expect(seen.length).toBe(calls + 1); // Ananya is not held back
+
+    const after = (await t.call('GET', '/v1/ops/ai-usage', { token: op })).body;
+    expect(after.byPerson.find((p: { id: string }) => p.id === r.id)).toMatchObject({ limit: 10, ownLimit: true, limited: true });
+    // society admins see their society's figures, not who used what
+    expect((await t.call('GET', `/v1/admin/${t.associationId}/ai-usage`, { token: admin })).body.byPerson).toBeUndefined();
+
+    // everyone's limit, and Rohit back on it
+    expect((await t.call('PUT', '/v1/ops/ai-person-limits', { token: op, body: { monthly: 5000 } })).status).toBe(200);
+    await t.call('PUT', `/v1/ops/ai-person-limits/${r.id}`, { token: op, body: { tokens: 'default' } });
+    const again = (await t.call('GET', '/v1/ops/ai-usage', { token: op })).body;
+    expect(again.personLimit).toBe(5000);
+    expect(again.byPerson.find((p: { id: string }) => p.id === r.id)).toMatchObject({ limit: 5000, ownLimit: false });
+
+    await t.call('PUT', '/v1/ops/ai-person-limits', { token: op, body: { monthly: null } });
+    await t.call('POST', '/v1/assistant/chat', { token: rohit, body: { text: 'Is the clubhouse open on Saturdays?' } });
+    expect(seen.length).toBe(calls + 2);
+  });
+});
+
 describe('the OpenAI client reports what each call used', () => {
   it('passes the provider’s token counts to the sink — a refused reply too', async () => {
     const got: Usage[] = [];

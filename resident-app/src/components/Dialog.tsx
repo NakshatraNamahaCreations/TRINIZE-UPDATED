@@ -3,6 +3,7 @@ import { Animated, Easing, Modal, Pressable, StyleSheet, View } from 'react-nati
 import { bindDialog, setDialogUp, type DialogAsk } from '@/lib/confirm';
 import { C } from '@/theme';
 import { Icon } from './Icon';
+import { ModalToast } from './Overlay';
 import { Txt } from './Txt';
 
 /**
@@ -51,6 +52,7 @@ export function Dialog() {
           </View>
         </Animated.View>
       </Animated.View>
+      <ModalToast />
     </Modal>
   );
 }

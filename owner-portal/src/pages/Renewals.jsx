@@ -1,11 +1,29 @@
+import { BellRing, LoaderCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Ink, Kpi, PageHead, Pill } from '../components/ui';
+import { operators, renewalNotice } from '../lib/live';
 import { concentration, weekPlan } from '../data/insights';
 import { ASSOC, bandColor, bandTone, fmtL, health } from '../data/portal';
 import { LIVE } from '../lib/api';
 import { usePortal } from '../store/context';
 
+const shortDate = iso => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+
 export function Renewals() {
-  const { go } = usePortal();
+  const { go, toast, reload } = usePortal();
+  const [team, setTeam] = useState([]);
+  const [busy, setBusy] = useState(null);
+  useEffect(() => { if (LIVE) operators().then(setTeam).catch(() => {}); }, []);
+  /** tell the society's managers (app) and its account owner (email) now, whatever the date */
+  const notify = async a => {
+    setBusy(a.id);
+    try {
+      const r = await renewalNotice(a.id);
+      toast('Reminder sent · ' + a.n, r.told === 'nobody' ? 'No property manager or account owner is set for this society, so nobody was told.' : 'Told ' + r.told.replace(' · ', ' and ') + '.', 'outbox_tray');
+      await reload();
+    } catch (e) { toast('Couldn’t send the reminder', e?.message ?? 'Something went wrong.', 'warning'); }
+    setBusy(null);
+  };
   const rows = ASSOC.filter(a => a.state !== 'Suspended').map(a => ({ a, h: health(a) })).sort((p, q) => p.a.days - q.a.days);
   const atRisk = rows.filter(r => r.h.score < 52);
   const next90 = rows.filter(r => r.a.days <= 90);
@@ -27,7 +45,7 @@ export function Renewals() {
 
       <div className="panel">
         <h3>Renewal runway</h3>
-        <div className="p-sub">Ordered by days remaining · the bar shows how much of the notice period is already gone</div>
+        <div className="p-sub">Ordered by days remaining · the bar shows how much of the notice period is already gone{LIVE ? ' · managers are told in their app and the account owner by email at 60, 30 and 7 days' : ''}</div>
         <div className="run">
           {rows.map(({ a, h }) => {
             const overdue = a.days < 0;
@@ -43,8 +61,17 @@ export function Renewals() {
                   <b>{a.n} <Pill tone={bandTone(h.band)}>{h.band} {h.score}</Pill></b>
                   <span>{a.trial ? 'Trial ends ' : 'Renews '}{a.renew} · {fmtL(a.annual)}/yr · {a.plan} — {h.why}</span>
                   <div className="runbar"><i style={{ width: pctGone + '%', background: bandColor(h.band) }} /></div>
+                  {LIVE && (
+                    <span className="run-note">
+                      Account owner: {team.find(o => o.id === a.ownerId)?.name ?? (a.ownerId ? 'a former team member' : 'nobody yet')}
+                      {a.notices?.length ? <> · reminders sent: {a.notices.map(n => <b key={n.days}>{n.days ? n.days + '-day' : 'by hand'} ({shortDate(n.at)})</b>).reduce((p, c) => [p, ', ', c])}</> : ' · no reminder sent yet'}
+                    </span>
+                  )}
                 </div>
-                <button className="btn sm ghost" onClick={() => go('a360', a.id)}>Open</button>
+                <div className="run-act">
+                  {LIVE && <button className="btn sm soft" disabled={busy === a.id} onClick={() => notify(a)} title="Tell the society’s property managers in the app and the account owner by email">{busy === a.id ? <LoaderCircle size={13} className="spin" /> : <BellRing size={13} />} Notify manager</button>}
+                  <button className="btn sm ghost" onClick={() => go('a360', a.id)}>Open</button>
+                </div>
               </div>
             );
           })}

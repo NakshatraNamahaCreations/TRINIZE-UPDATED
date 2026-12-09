@@ -4,6 +4,7 @@ import { Image, KeyboardAvoidingView, Linking, Pressable, StyleSheet, View } fro
 import { IssueUpdates, ReopenModal, UpdateComposer } from '@/components/IssueFollowUp';
 import { useUI } from '@/components/Overlay';
 import { Btn, Card, EmptyState, Header, Icon, Meta, Pill, Row, Screen, Sect, Txt } from '@/components/ui';
+import { showPhone } from '@/lib/phone';
 import { useMinute } from '@/lib/useMinute';
 import { refreshIfStale } from '@/lib/refresh';
 import { useT } from '@/i18n';
@@ -93,8 +94,23 @@ export default function IssueDetail() {
         </Row>
         <Txt w={700} style={{ fontSize: 14, marginTop: 6 }}>{i.title}</Txt>
         <Meta style={{ marginTop: 4 }}>{i.loc} · {t('issues.raised', { when: i.at ? ago(i.at) : i.when })} · {i.sla}</Meta>
-        {i.vendor !== '—' && <Meta style={{ marginTop: 2 }}>{tr('issue.assignedTo', { vendor: <Txt w={700} style={{ fontSize: 12 }}>{i.vendor}</Txt> })}</Meta>}
       </Card>
+      {i.vendor !== '—' && (
+        // who is doing the work, and a way to reach them — the resident usually has to let them in
+        <Card style={s.vendor}>
+          <View style={s.vendorIcon}><Icon name="construct-outline" size={20} color={C.acc} /></View>
+          <View style={{ flex: 1 }}>
+            <Meta style={{ fontSize: 12 }}>{t('issue.vendorT')}</Meta>
+            <Txt w={800} style={{ fontSize: 14.5 }}>{i.vendor}</Txt>
+            {!!i.vendorContact && <Meta>{i.vendorContact}</Meta>}
+            {!!i.vendorPhone && <Txt w={600} style={{ fontSize: 13, color: C.ink2, marginTop: 1 }}>{showPhone(i.vendorPhone)}</Txt>}
+          </View>
+          {!!i.vendorPhone && (
+            <Btn variant="soft" icon="call" label={t('issue.vendorCall')} style={{ minHeight: 40, paddingHorizontal: 14 }}
+              onPress={() => { const d = i.vendorPhone!.replace(/[^\d+]/g, ''); void Linking.openURL('tel:' + (/^\d{10}$/.test(d) ? '+91' + d : d)); }} />
+          )}
+        </Card>
+      )}
       <EstimateCard issueRef={i.id} />
 
       <Sect title={t('issue.timeline')} />
@@ -154,6 +170,8 @@ export default function IssueDetail() {
 }
 
 const s = StyleSheet.create({
+  vendor: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  vendorIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: C.accBg, alignItems: 'center', justifyContent: 'center' },
   tl: { marginTop: 4, marginLeft: 6, paddingLeft: 18, borderLeftWidth: 2, borderLeftColor: C.line },
   step: { paddingBottom: 14, paddingLeft: 4 },
   node: { position: 'absolute', left: -25, top: 3, width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: '#fff' },

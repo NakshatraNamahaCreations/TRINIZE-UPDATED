@@ -5,10 +5,10 @@ import { useNavigate } from 'react-router';
 import { AddFlats } from '../components/AddFlats';
 import { TableCard } from '../components/TableCard';
 import { useToast } from '../components/toast-context';
-import { Avatar, Drawer, Empty, Facts, IconTile, PageHead, Pill, Stat, IconBtn } from '../components/ui';
+import { Avatar, Drawer, Empty, Facts, IconTile, PageHead, PanelHead, Pill, Stat, IconBtn } from '../components/ui';
 import { ApiError, LIVE } from '../lib/api';
 import { statusTone, userTone } from '../lib/format';
-import { addResidentLive, deleteResidentLive, flatsLive, membersLive, removeFlatLive, removeResidentLive, saveTowerOrderLive, towerOrderLive, verifyMemberLive, type Flat, type Member } from '../lib/live';
+import { addResidentLive, decideDeletionLive, deleteResidentLive, deletionRequestsLive, flatsLive, membersLive, removeFlatLive, removeResidentLive, saveTowerOrderLive, towerOrderLive, verifyMemberLive, type DeletionRequest, type Flat, type Member } from '../lib/live';
 import { useStore } from '../store/context';
 import { useSociety } from '../lib/access';
 import { isOpen, type User } from '../store/data';
@@ -40,6 +40,8 @@ export function UsersUnits({ view }: { view: View }) {
   const shown = view === 'flats' ? 'flats' : tab === 'pending' ? 'pending' : 'residents';
   const [liveFlats, setLiveFlats] = useState<Flat[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
+  /** residents' own requests to delete their account, waiting for the admin */
+  const [deletions, setDeletions] = useState<DeletionRequest[]>([]);
   const [tower, setTower] = useState('');
   /** the order the office put its towers in, and whether it is being rearranged just now */
   const [order, setOrder] = useState<string[]>([]);
@@ -53,6 +55,8 @@ export function UsersUnits({ view }: { view: View }) {
     flatsLive().then(setLiveFlats).catch(fail);
     towerOrderLive().then(setOrder).catch(() => {});
     membersLive().then(setMembers).catch(fail);
+    // only the society admin sees these; anyone else is refused and simply sees none
+    deletionRequestsLive().then(setDeletions).catch(() => setDeletions([]));
   }, [fail]);
   useEffect(load, [load]);
 
@@ -126,7 +130,13 @@ export function UsersUnits({ view }: { view: View }) {
   };
 
   const block = async (p: Person) => {
-    if ((await confirmBox(`Block ${p.name}? They are signed out and cannot use the app at all until you unblock them. Their flat, bills and records stay as they are.`))) actions.blockUser(p.name);
+    // a block shuts them out of the app altogether: the office says why, and it goes to the audit log
+    const reason = await promptBox(`Block ${p.name}?`, '', {
+      body: 'They are signed out and cannot use the app at all until you unblock them. Their flat, bills and records stay as they are.',
+      type: 'textarea', placeholder: 'e.g. Repeated abusive messages to the guards', hint: 'Why are you blocking them? Kept in the audit log.', required: true, danger: true, confirm: 'Block',
+    });
+    if (reason === null || reason.trim().length < 3) { if (reason !== null) toast('Give a reason of a few words to block a resident.', undefined, 'warn'); return; }
+    actions.blockUser(p.name, reason.trim());
   };
   /** no undo, so the admin types the resident's name before anything is erased */
   const deleteForever = async (p: Person) => {
@@ -138,6 +148,26 @@ export function UsersUnits({ view }: { view: View }) {
     if (typed === null) return;
     deleteResidentLive(p.userId).then(() => { toast(`${p.name} deleted permanently`, 'Account erased · audit entry written'); setPersonKey(null); load(); actions.refresh(); }).catch(fail);
   };
+
+  /* a resident's own request to delete their account: approving erases it (no undo, so the name is typed, as for Delete
+     permanently); declining keeps it and tells them why */
+  const approveDeletion = async (r: DeletionRequest) => {
+    const name = r.name ?? 'this resident';
+    const typed = await promptBox(`Approve deleting ${name}’s account?`, '', {
+      body: `They asked for this from the app${r.reason && r.reason !== 'No reason given.' ? ` (“${r.reason}”)` : ''}. Their account, sign-in, posts, comments and chat history are erased and they are removed from ${r.unit}. Issues they raised are kept without their name. This cannot be undone.`,
+      hint: `Type “${name}” to confirm.`, placeholder: name, match: name, danger: true, confirm: 'Approve and delete',
+    });
+    if (typed === null) return;
+    decideDeletionLive(r.id, true).then(() => { toast(`${name}’s account deleted`, 'Request approved · audit entry written'); setPersonKey(null); load(); actions.refresh(); }).catch(fail);
+  };
+  const declineDeletion = async (r: DeletionRequest) => {
+    const message = await promptBox(`Decline ${r.name ?? 'this resident'}’s request?`, '', {
+      body: 'Their account stays as it is. They are told in the app — say why, if you can.', type: 'textarea', placeholder: 'e.g. Please clear the pending maintenance dues first', confirm: 'Decline',
+    });
+    if (message === null) return;
+    decideDeletionLive(r.id, false, message.trim() || undefined).then(() => { toast('Request declined', 'The resident has been told'); load(); }).catch(fail);
+  };
+  const waitingDeletions = deletions.filter(r => r.state === 'open');
 
   const roleN = (r: 'Owner' | 'Tenant' | 'Family') => active.filter(p => p.role === r).length;
   const listed = tab === 'all' || tab === 'pending' ? active : active.filter(p => p.role === tab);
@@ -176,6 +206,23 @@ export function UsersUnits({ view }: { view: View }) {
             <Stat icon={Prohibit} label="Warned, restricted or blocked" value={count('Warned') + count('Restricted') + count('Suspended') + count('Blocked')} tone={count('Warned') + count('Restricted') + count('Suspended') + count('Blocked') ? 'bad' : undefined} />
           </div>
         </>
+      )}
+
+      {view === 'residents' && waitingDeletions.length > 0 && (
+        <div className="panel">
+          <PanelHead icon={Trash} tone="bad" title={`Account deletion requests · ${waitingDeletions.length}`} sub="Residents who asked, from the app, for their account to be deleted. Nothing is erased until you approve." />
+          {waitingDeletions.map(r => (
+            <div key={r.id} className="setrow">
+              <Avatar name={r.name ?? '?'} size={34} />
+              <div className="st">
+                <b>{r.name ?? 'Former resident'} <span className="num" style={{ fontWeight: 600 }}>{r.unit}</span></b>
+                <span>Asked {day(r.createdAt)}{r.reason && r.reason !== 'No reason given.' ? ` · “${r.reason}”` : ' · no reason given'}</span>
+              </div>
+              <button className="a-btn ghost" onClick={() => void declineDeletion(r)}>Decline</button>
+              <button className="a-btn" style={{ background: 'var(--bad)', borderColor: 'var(--bad)' }} onClick={() => void approveDeletion(r)}><Trash size={14} />Approve and delete</button>
+            </div>
+          ))}
+        </div>
       )}
 
       {view === 'residents' && (

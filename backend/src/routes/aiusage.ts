@@ -1,9 +1,9 @@
-import { and, eq, gte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
-import { aiAnswerCache, aiBudgets, aiUsage, associations, opsActivity } from '../db/schema.js';
-import { capOf, forgetBudget, monthSpend } from '../lib/budget.js';
+import { aiAnswerCache, aiBudgets, aiUsage, associations, opsActivity, users } from '../db/schema.js';
+import { capOf, forgetBudget, limitFor, monthSpend, monthStart, personLimits, savePersonLimits } from '../lib/budget.js';
 import { staffOf, userIdFrom } from '../lib/auth.js';
 import { notFound, parse } from '../lib/http.js';
 import { costOf, parsePrices, type Prices } from '../lib/usage.js';
@@ -74,9 +74,55 @@ export const aiUsageRoutes = ({ config, db }: Deps): FastifyPluginAsync => async
     };
   };
 
+  /** the people who used the AI most in the period (the abuse check not counted), with this month's tokens and their limit */
+  const byPerson = async (days: number) => {
+    const since = new Date(Date.now() - days * 86_400_000);
+    const counted = and(isNotNull(aiUsage.userId), eq(aiUsage.fromCache, false), ne(aiUsage.feature, 'moderate'));
+    const rows = await db.select({
+      id: sql<string>`${aiUsage.userId}`, name: users.name, calls: sql<number>`count(*)::int`,
+      input: sql<number>`coalesce(sum(${aiUsage.inputTokens}), 0)::int`, output: sql<number>`coalesce(sum(${aiUsage.outputTokens}), 0)::int`,
+      societies: sql<string[]>`array_remove(array_agg(distinct ${associations.name}), null)`,
+    }).from(aiUsage).innerJoin(users, eq(users.id, aiUsage.userId)).leftJoin(associations, eq(associations.id, aiUsage.associationId))
+      .where(and(counted, gte(aiUsage.createdAt, since))).groupBy(aiUsage.userId, users.name)
+      .orderBy(desc(sql`sum(${aiUsage.inputTokens} + ${aiUsage.outputTokens})`)).limit(200);
+    const ids = rows.map(r => r.id);
+    const month = ids.length ? await db.select({ id: sql<string>`${aiUsage.userId}`, n: sql<number>`coalesce(sum(${aiUsage.inputTokens} + ${aiUsage.outputTokens}), 0)::int` })
+      .from(aiUsage).where(and(counted, gte(aiUsage.createdAt, monthStart()), inArray(aiUsage.userId, ids))).groupBy(aiUsage.userId) : [];
+    const limits = await personLimits(db);
+    return rows.map(r => {
+      const thisMonth = month.find(m => m.id === r.id)?.n ?? 0, limit = limitFor(limits, r.id);
+      return { ...r, thisMonth, limit, ownLimit: r.id in limits.people, limited: limit !== null && thisMonth >= limit };
+    });
+  };
+
   app.get('/ops/ai-usage', async req => {
     await staffOf(db, await uid(req), null, ['operator']);
-    return report(parse(Days, req.query).days);
+    const days = parse(Days, req.query).days;
+    const [r, people, limits] = await Promise.all([report(days), byPerson(days), personLimits(db)]);
+    return { ...r, byPerson: people, personLimit: limits.monthly };
+  });
+  /** everyone's monthly token limit (null: none) */
+  app.put('/ops/ai-person-limits', async req => {
+    const op = await staffOf(db, await uid(req), null, ['operator']);
+    const { monthly } = parse(z.object({ monthly: z.number().int().min(1000).max(100_000_000).nullable() }), req.body);
+    const l = await personLimits(db);
+    await savePersonLimits(db, { ...l, monthly }, op.name);
+    await db.insert(opsActivity).values({ who: op.name, what: monthly === null ? 'removed the monthly AI token limit per person' : `set the monthly AI token limit per person to ${monthly.toLocaleString('en-IN')}` });
+    return { monthly };
+  });
+  /** one person's own limit: a number, null for no limit, or 'default' to follow everyone's */
+  app.put('/ops/ai-person-limits/:userId', async req => {
+    const op = await staffOf(db, await uid(req), null, ['operator']);
+    const { userId } = parse(z.object({ userId: z.uuid() }), req.params);
+    const { tokens } = parse(z.object({ tokens: z.union([z.number().int().min(0).max(100_000_000), z.null(), z.literal('default')]) }), req.body);
+    const [who] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
+    if (!who) throw notFound('That person');
+    const l = await personLimits(db);
+    const people = { ...l.people };
+    if (tokens === 'default') delete people[userId]; else people[userId] = tokens;
+    await savePersonLimits(db, { ...l, people }, op.name);
+    await db.insert(opsActivity).values({ who: op.name, what: tokens === 'default' ? `put ${who.name} back on the usual AI token limit` : tokens === null ? `removed ${who.name}'s AI token limit` : `set ${who.name}'s AI token limit to ${tokens.toLocaleString('en-IN')} a month` });
+    return { userId, limit: limitFor({ ...l, people }, userId), ownLimit: userId in people };
   });
   /** set a society's monthly AI cap in USD, or clear it with null */
   app.put('/ops/ai-budgets/:aid', async req => {

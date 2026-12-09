@@ -35,6 +35,7 @@ const PLAIN: Record<NotifKind, string> = {
   visitors: 'An update from the gate',
   messages: 'You have a new message',
   payments: 'An update about your dues',
+  parking: 'Your car at the parking gate',
 };
 
 const quietNow = (now = new Date()) => {

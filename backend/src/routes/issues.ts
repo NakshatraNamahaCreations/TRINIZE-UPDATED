@@ -10,10 +10,12 @@ import { CATEGORIES, createIssue, loadIssue, parseRef, ref } from '../lib/issues
 import { announceNew } from './maintenance.js';
 import { notify } from '../lib/community.js';
 import { staffOfSociety } from '../lib/maintenance.js';
+import { isOwnFile, isOwnVideo } from '../lib/storage.js';
 
 const Ref = z.object({ ref: z.string() });
-/** photos must be files this API stored — never arbitrary URLs */
-const OwnPhoto = (base: string) => z.string().refine(u => u.startsWith(base + '/files/'), 'photoUrl must come from /v1/uploads');
+/** photos and videos must be files this API stored — never arbitrary URLs */
+const OwnPhoto = (config: Deps['config']) => z.string().refine(u => isOwnFile(config, u), 'photoUrl must come from /v1/uploads');
+const OwnVideo = (config: Deps['config']) => z.string().refine(u => isOwnVideo(config, u), 'videoUrl must come from /v1/uploads/video');
 
 export const issueRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app => {
   const me = async (req: FastifyRequest) => residentOf(db, await userIdFrom(req, config.JWT_SECRET));
@@ -35,7 +37,8 @@ export const issueRoutes = ({ config, db }: Deps): FastifyPluginAsync => async a
       location: z.string().trim().min(2).max(80),
       priority: z.enum(['Low', 'Medium', 'High', 'Emergency']),
       via: z.enum(['chat', 'form']),
-      photoUrl: OwnPhoto(config.PUBLIC_URL).optional(),
+      photoUrl: OwnPhoto(config).optional(),
+      videoUrl: OwnVideo(config).optional(),
     }), req.body);
     const row = await createIssue(db, { ...b, associationId: r.associationId, reporterId: r.userId, reporterName: r.name, unitId: r.unitId });
     await announceNew(db, r.associationId, row.number, row.title, row.priority);
@@ -58,13 +61,13 @@ export const issueRoutes = ({ config, db }: Deps): FastifyPluginAsync => async a
     return { r, i };
   };
 
-  /** A comment and/or photo on the ticket. */
+  /** A comment, photo and/or video on the ticket. */
   app.post('/:ref/updates', async (req, reply) => {
     const { r, i } = await mineOrThrow(req);
-    const b = parse(z.object({ text: z.string().trim().max(1000).default(''), photoUrl: OwnPhoto(config.PUBLIC_URL).optional() })
-      .refine(x => x.text || x.photoUrl, 'Write a comment or attach a photo'), req.body);
+    const b = parse(z.object({ text: z.string().trim().max(1000).default(''), photoUrl: OwnPhoto(config).optional(), videoUrl: OwnVideo(config).optional() })
+      .refine(x => x.text || x.photoUrl || x.videoUrl, 'Write a comment or attach a photo or video'), req.body);
     if (i.status === 'Closed') throw conflict('issue_closed', 'This issue is closed.');
-    await db.insert(issueUpdates).values({ issueId: i.id, userId: r.userId, text: b.text, photoUrl: b.photoUrl ?? null });
+    await db.insert(issueUpdates).values({ issueId: i.id, userId: r.userId, text: b.text, photoUrl: b.photoUrl ?? null, videoUrl: b.videoUrl ?? null });
     return reply.status(201).send(await loadIssue(db, r.associationId, i.number, { viewerId: r.userId }));
   });
 

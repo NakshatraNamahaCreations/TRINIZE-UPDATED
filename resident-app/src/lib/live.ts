@@ -25,8 +25,8 @@ const localIso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
 /* ---------- issues ---------- */
 type ApiIssue = {
   ref: string; title: string; category: string; location: string; priority: Priority; status: IssueStatus; slaDueAt: string; createdAt: string;
-  reporter: string | null; unit: string | null; vendor: string | null; mine?: boolean; slaState: 'ok' | 'over' | 'met';
-  timeline: { status: IssueStatus; note: string | null; at: string }[]; updates: { text: string; photoUrl: string | null; at: string }[];
+  reporter: string | null; unit: string | null; vendor: string | null; vendorContact?: string | null; vendorPhone?: string | null; mine?: boolean; slaState: 'ok' | 'over' | 'met';
+  timeline: { status: IssueStatus; note: string | null; at: string }[]; updates: { text: string; photoUrl: string | null; videoUrl?: string | null; at: string }[];
   /** whether the office or vendor wrote notes on it (the notes themselves never reach a resident) */
   hasInternalNotes?: boolean;
 };
@@ -35,13 +35,13 @@ function toIssue(i: ApiIssue): Issue {
   const due = new Date(i.slaDueAt);
   return {
     id: i.ref, title: i.title, cat: i.category, loc: i.location, pri: i.priority, by: i.reporter ?? '—', unit: i.unit ?? '—', mine: i.mine ?? true,
-    when: ago(i.createdAt), at: i.createdAt, status: i.status, vendor: i.vendor ?? '—',
+    when: ago(i.createdAt), at: i.createdAt, status: i.status, vendor: i.vendor ?? '—', vendorContact: i.vendorContact || undefined, vendorPhone: i.vendorPhone || undefined,
     sla: i.slaState === 'met' ? 'Resolved' : i.slaState === 'over' ? 'Past the response time' : `Response due ${dm(due)}, ${time(due)}`,
     slaState: i.slaState,
     tl: (i.timeline ?? []).map(e => ({ s: e.status, w: stamp(e.at), n: e.note ?? undefined })),
     internal: [],
     notesExist: !!i.hasInternalNotes,
-    updates: (i.updates ?? []).map(u => ({ text: u.text, when: ago(u.at), photo: u.photoUrl ?? undefined })),
+    updates: (i.updates ?? []).map(u => ({ text: u.text, when: ago(u.at), photo: u.photoUrl ?? undefined, video: u.videoUrl ?? undefined })),
   };
 }
 
@@ -58,34 +58,69 @@ export async function uploadPhoto(uri: string): Promise<string> {
   // (residents, property managers and guards all upload photos)
   await api('GET', '/v1/notifications');
   const accessToken = currentAccess();
-  const res = await fetch(API_URL + '/v1/uploads', { method: 'POST', headers: { authorization: 'Bearer ' + accessToken }, body: form }).catch(() => null);
-  const j = res ? await res.json().catch(() => null) : null;
-  if (!res?.ok) throw new ApiError(res?.status ?? 0, j?.error?.code ?? 'upload_failed', j?.error?.message ?? 'The photo couldn’t be uploaded. Try again.');
-  return j.url as string;
+  const res = await postForm(API_URL + '/v1/uploads', accessToken, form);
+  const j = res.body as { url?: string; error?: { code?: string; message?: string } } | null;
+  if (res.status < 200 || res.status >= 300 || !j?.url) throw new ApiError(res.status, j?.error?.code ?? 'upload_failed', j?.error?.message ?? 'The photo couldn’t be uploaded. Try again.');
+  return j.url;
+}
+/**
+ * A picked video, for an issue (MP4 or MOV, up to 100 MB). A big clip on a slow connection takes minutes, so it gets
+ * far longer than a photo before giving up.
+ */
+export async function uploadVideo(uri: string): Promise<string> {
+  if (uri.startsWith(API_URL + '/files/')) return uri; // already uploaded
+  const mov = /\.mov$/i.test(uri);
+  const name = mov ? 'video.mov' : 'video.mp4', type = mov ? 'video/quicktime' : 'video/mp4';
+  const form = new FormData();
+  if (Platform.OS === 'web') form.append('file', await (await fetch(uri)).blob(), name);
+  else form.append('file', { uri, name, type } as unknown as Blob);
+  await api('GET', '/v1/notifications'); // refresh an expired token before a long upload, not after it
+  const res = await postForm(API_URL + '/v1/uploads/video', currentAccess(), form, 15 * 60_000);
+  const j = res.body as { url?: string; error?: { code?: string; message?: string } } | null;
+  if (res.status < 200 || res.status >= 300 || !j?.url) throw new ApiError(res.status, j?.error?.code ?? 'upload_failed', j?.error?.message ?? 'The video couldn’t be uploaded. Check the connection and try again.');
+  return j.url;
+}
+/**
+ * A multipart POST through React Native's own XMLHttpRequest. The global fetch is Expo's, which can't send a part
+ * given as { uri, name, type } — "Unsupported FormDataPart implementation" — so every photo upload failed with it.
+ */
+function postForm(url: string, token: string | null, form: FormData, timeout = 60_000): Promise<{ status: number; body: unknown }> {
+  return new Promise(resolve => {
+    const x = new XMLHttpRequest();
+    x.open('POST', url);
+    if (token) x.setRequestHeader('authorization', 'Bearer ' + token);
+    x.timeout = timeout;
+    x.onload = () => { let body: unknown = null; try { body = JSON.parse(x.responseText); } catch { /* not JSON */ } resolve({ status: x.status, body }); };
+    x.onerror = () => resolve({ status: 0, body: null });
+    x.ontimeout = () => resolve({ status: 0, body: null });
+    x.send(form);
+  });
 }
 /** a repair estimate waiting for (or decided by) the resident: an interior repair on their own flat */
 export type IssueEstimate = { amount: number | null; file: string | null; state: 'pending' | 'approved' | 'rejected' };
 export const fetchIssueEstimate = async (ref: string) => (await api<{ estimate?: IssueEstimate }>('GET', `/v1/issues/${ref}`)).estimate ?? null;
 export const decideIssueEstimate = async (ref: string, decision: 'approved' | 'rejected') =>
   (await api<{ estimate?: IssueEstimate }>('POST', `/v1/issues/${ref}/estimate-approval`, { decision })).estimate ?? null;
-export async function createIssueLive(o: { title: string; desc?: string; cat: string; loc: string; pri: Priority; via: 'chat' | 'form'; photo?: string }): Promise<Issue> {
-  const photoUrl = o.photo ? await uploadPhoto(o.photo) : undefined;
+/** `photoUrl`: a photo already uploaded (several requests filed together share one upload) */
+export async function createIssueLive(o: { title: string; desc?: string; cat: string; loc: string; pri: Priority; via: 'chat' | 'form'; photo?: string; photoUrl?: string; videoUrl?: string }): Promise<Issue> {
+  const photoUrl = o.photoUrl ?? (o.photo ? await uploadPhoto(o.photo) : undefined);
   return toIssue(await api<ApiIssue>('POST', '/v1/issues', {
-    title: o.title.trim().slice(0, 120), details: o.desc?.trim() || undefined, category: o.cat, location: o.loc, priority: o.pri, via: o.via, photoUrl,
+    title: o.title.trim().slice(0, 120), details: o.desc?.trim() || undefined, category: o.cat, location: o.loc, priority: o.pri, via: o.via, photoUrl, videoUrl: o.videoUrl,
   }));
 }
-export async function addIssueUpdateLive(ref: string, text: string, photo?: string): Promise<Issue> {
+export async function addIssueUpdateLive(ref: string, text: string, photo?: string, video?: string): Promise<Issue> {
   const photoUrl = photo ? await uploadPhoto(photo) : undefined;
-  return toIssue(await api<ApiIssue>('POST', `/v1/issues/${ref}/updates`, { text, photoUrl }));
+  const videoUrl = video ? await uploadVideo(video) : undefined;
+  return toIssue(await api<ApiIssue>('POST', `/v1/issues/${ref}/updates`, { text, photoUrl, videoUrl }));
 }
 export const reopenIssueLive = async (ref: string, reason: string) => toIssue(await api<ApiIssue>('POST', `/v1/issues/${ref}/reopen`, { reason }));
 export const rateIssueLive = (ref: string, stars: number) => api('POST', `/v1/issues/${ref}/rating`, { stars });
 /** "yes, it's fixed": Resolved → Closed */
 export const confirmIssueLive = async (ref: string) => toIssue(await api<ApiIssue>('POST', `/v1/issues/${ref}/confirm`));
 /** a request about shared equipment or space (lift, STP, generator…) — it belongs to no flat */
-export async function createCommonIssueLive(o: { title: string; desc?: string; cat: string; asset: string; loc?: string; pri: Priority; photo?: string }): Promise<Issue> {
-  const photoUrl = o.photo ? await uploadPhoto(o.photo) : undefined;
-  return toIssue(await api<ApiIssue>('POST', '/v1/issues/common', { title: o.title.trim().slice(0, 120), details: o.desc?.trim() || undefined, category: o.cat, asset: o.asset, location: o.loc || undefined, priority: o.pri, photoUrl }));
+export async function createCommonIssueLive(o: { title: string; desc?: string; cat: string; asset: string; loc?: string; pri: Priority; photo?: string; photoUrl?: string; videoUrl?: string }): Promise<Issue> {
+  const photoUrl = o.photoUrl ?? (o.photo ? await uploadPhoto(o.photo) : undefined);
+  return toIssue(await api<ApiIssue>('POST', '/v1/issues/common', { title: o.title.trim().slice(0, 120), details: o.desc?.trim() || undefined, category: o.cat, asset: o.asset, location: o.loc || undefined, priority: o.pri, photoUrl, videoUrl: o.videoUrl }));
 }
 /** the same problem, already open: shared equipment by anyone (no names), inside the flat only the resident's own */
 export type SimilarIssue = { ref: string; title: string; status: IssueStatus; createdAt: string; mine: boolean };

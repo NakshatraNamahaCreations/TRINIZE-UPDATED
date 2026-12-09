@@ -54,6 +54,9 @@ export default function VpmNotifications() {
         }
       } catch { /* shown in full below instead */ }
     }
+    // a resident's new post waiting for approval: that society's posts to approve
+    const posts = /^\/manage\/([0-9a-f-]{36})\/posts/i.exec(href);
+    if (posts) { router.push({ pathname: '/manage/[aid]/posts', params: { aid: posts[1]! } }); return; }
     if (href.startsWith('/visits')) { router.navigate('/manage/visits'); return; }
     if (href.startsWith('/messages')) { router.navigate('/manage/messages'); return; }
     // nothing to open: the alert in full, in place

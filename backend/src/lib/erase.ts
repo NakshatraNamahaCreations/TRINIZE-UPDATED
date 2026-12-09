@@ -22,3 +22,10 @@ export async function eraseAccount(tx: Tx, userId: string) {
   await tx.delete(unitMembers).where(eq(unitMembers.userId, userId));
   await tx.update(users).set({ name: 'Former resident', phone: null, email: null, passwordHash: null, deletedAt: new Date() }).where(eq(users.id, userId));
 }
+
+/**
+ * A resident's request to have their account deleted. It waits for the society admin, who approves it (the account is
+ * erased as above) or declines it. Kept in the society's review queue (moderation_items) under its own kind, so it needs
+ * no table of its own; the moderation screens and counts leave this kind out.
+ */
+export const DELETION = 'Account deletion';

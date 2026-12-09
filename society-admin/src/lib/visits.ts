@@ -18,9 +18,14 @@ export type SiteDay = {
   id: string | null; date: string; start: string; end: string; status: 'Planned' | 'Done' | 'Cancelled'; note: string; startsAt: string; items: SiteItem[];
   /** the visit cycle: the manager checks in and out on the phone, and leaves a report */
   checkedInAt?: string | null; checkedOutAt?: string | null; report?: string;
+  /** where the phone was at check-in / check-out: distance from the society in metres */
+  checkInPlace?: SitePlace | null; checkOutPlace?: SitePlace | null;
 };
+export type SitePlace = { lat: number; lng: number; accuracy: number | null; distance: number | null };
+/** the society's location: the manager can check in and out only within `radius` metres of it */
+export type SiteSpot = { lat: number; lng: number; radius: number };
 export type SitePlan = { weekday: number; start: string; end: string };
-export type SiteBoard = { manager: { id: string; name: string; phone: string | null; title: string } | null; plan: SitePlan | null; today: string; days: SiteDay[]; requests: SiteItem[] };
+export type SiteBoard = { manager: { id: string; name: string; phone: string | null; title: string } | null; plan: SitePlan | null; today: string; days: SiteDay[]; requests: SiteItem[]; site?: SiteSpot | null };
 export type OpsStats = {
   resolution: { hours: number | null; prevHours: number | null; resolved: number };
   satisfaction: { avg: number | null; count: number; dist: { star: number; n: number }[] };
@@ -79,3 +84,29 @@ export const setDay = (date: string, o: { status?: SiteDay['status']; note?: str
 export const addItem = (o: { date: string; time?: string; title: string; location?: string; kind: Exclude<SiteKind, 'Request'>; issueRef?: string }) => api<SiteItem>('POST', `${A()}/site-visits/items`, o);
 export const updateItem = (id: string, o: { status?: 'Scheduled' | 'Done' | 'Follow-up' | 'Declined'; date?: string; time?: string | null; reply?: string }) => api<SiteItem>('PUT', `${A()}/site-visits/items/${id}`, o);
 export const removeItem = (id: string) => api('DELETE', `${A()}/site-visits/items/${id}`);
+export const setSiteLocation = (lat: number, lng: number) => api('PUT', `${A()}/site-location`, { lat, lng });
+export const clearSiteLocation = () => api('DELETE', `${A()}/site-location`);
+
+/** "312 m" / "1.4 km" */
+export const metres = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
+/**
+ * Coordinates from what an admin pastes: "12.97, 77.59", or a Google Maps link
+ * (…/@12.97,77.59,17z · …?q=12.97,77.59 · …!3d12.97!4d77.59). Short maps.app.goo.gl links carry no coordinates.
+ */
+export function parseSpot(text: string): { lat: number; lng: number } | null {
+  let t = text.trim();
+  try { t = decodeURIComponent(t); } catch { /* not encoded */ }
+  const tries = [
+    /!3d(-?\d{1,3}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/,
+    /[?&](?:q|query|ll|destination)=(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)/,
+    /@(-?\d{1,3}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/,
+    /^(-?\d{1,3}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)$/,
+  ];
+  for (const re of tries) {
+    const m = re.exec(t);
+    if (!m) continue;
+    const lat = Number(m[1]), lng = Number(m[2]);
+    if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0)) return { lat, lng };
+  }
+  return null;
+}

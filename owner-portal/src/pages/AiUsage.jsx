@@ -50,6 +50,69 @@ function CapForm({ society, onSaved }) {
   );
 }
 const usd2 = n => '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const whole = n => Number(n).toLocaleString('en-IN');
+const digitsOnly = v => v.replace(/\D/g, '');
+
+/** everyone's monthly token limit on the AI (assistant answers, rewrites, drafts) */
+function EveryoneLimit({ current, onSaved }) {
+  const { closeModal, toast } = usePortal();
+  const [v, setV] = useState(current != null ? String(current) : '');
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const save = async value => {
+    if (value !== null && !(value >= 1000)) { setError('Enter at least 1,000 tokens a month, or remove the limit.'); return; }
+    setBusy(true);
+    try {
+      await live.setPersonLimit(value);
+      closeModal();
+      toast(value === null ? 'No token limit per person' : `Each person: ${whole(value)} tokens a month`, value === null ? 'People are held only by their society’s cap, if it has one.' : 'Past it, that person’s assistant uses the built-in rules until the month turns.', 'check_mark_button');
+      onSaved();
+    } catch (e) { setError(e?.message ?? 'Something went wrong.'); setBusy(false); }
+  };
+  return (
+    <form onSubmit={e => { e.preventDefault(); void save(Number(v)); }} noValidate>
+      <h2>Monthly AI tokens per person</h2>
+      <div className="msub">How many tokens (in + out) one person may use in a calendar month (India time) on the assistant, tone rewrites and drafts — in the app and in the consoles alike. Once they reach it, their assistant switches to the built-in rules until the month turns. The abuse check on posts is never limited and not counted. You can give anyone their own figure in the list below.</div>
+      {error && <div className="form-alert bad" role="alert"><CircleAlert size={16} />{error}</div>}
+      <label className="fl">Tokens a month<input className="in num" inputMode="numeric" value={v} onChange={e => setV(digitsOnly(e.target.value))} placeholder="e.g. 50000" autoFocus /></label>
+      <div className="msub" style={{ marginTop: 6 }}>A typical assistant answer uses 1,000–3,000 tokens.</div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+        <button className="btn" type="submit" disabled={busy}>Save limit</button>
+        {current != null && <button className="btn ghost" type="button" disabled={busy} onClick={() => void save(null)}>Remove limit</button>}
+        <button className="btn ghost" type="button" onClick={closeModal}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+/** one person's own limit: a figure, no limit, or back to everyone's */
+function PersonLimit({ person, everyone, onSaved }) {
+  const { closeModal, toast } = usePortal();
+  const [v, setV] = useState(person.ownLimit && person.limit != null ? String(person.limit) : '');
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const save = async tokens => {
+    if (typeof tokens === 'number' && !(tokens >= 0)) { setError('Enter a number of tokens.'); return; }
+    setBusy(true);
+    try {
+      await live.setPersonTokens(person.id, tokens);
+      closeModal();
+      toast(person.name, tokens === 'default' ? 'Back on the usual limit.' : tokens === null ? 'No token limit.' : `${whole(tokens)} tokens a month.`, 'check_mark_button');
+      onSaved();
+    } catch (e) { setError(e?.message ?? 'Something went wrong.'); setBusy(false); }
+  };
+  return (
+    <form onSubmit={e => { e.preventDefault(); void save(v === '' ? 'default' : Number(v)); }} noValidate>
+      <h2>AI tokens · {person.name}</h2>
+      <div className="msub">Used this month: <b>{whole(person.thisMonth)}</b> tokens{person.societies?.length ? ' · ' + person.societies.join(', ') : ''}. Everyone’s limit is {everyone == null ? 'not set' : whole(everyone) + ' a month'}.</div>
+      {error && <div className="form-alert bad" role="alert"><CircleAlert size={16} />{error}</div>}
+      <label className="fl">Their own limit, tokens a month<input className="in num" inputMode="numeric" value={v} onChange={e => setV(digitsOnly(e.target.value))} placeholder={everyone == null ? 'e.g. 50000' : 'Empty: the usual ' + whole(everyone)} autoFocus /></label>
+      <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+        <button className="btn" type="submit" disabled={busy}>{v === '' ? (everyone == null ? 'Follow everyone’s (none set)' : 'Use the usual limit') : 'Save'}</button>
+        <button className="btn ghost" type="button" disabled={busy} onClick={() => void save(null)}>No limit for them</button>
+        <button className="btn ghost" type="button" onClick={closeModal}>Cancel</button>
+      </div>
+    </form>
+  );
+}
 
 export function AiUsage() {
   const { openModal } = usePortal();
@@ -130,6 +193,40 @@ export function AiUsage() {
                 <button className="btn sm soft" onClick={() => openModal(<CapForm society={s} onSaved={load} />)}>{s.budget.monthlyUsd === null ? 'Set cap' : 'Change'}</button>
               </div>
             ) },
+          ]}
+        />
+
+        <div className="panel" style={{ marginTop: 14, marginBottom: 0 }}>
+          <div className="panel-h">
+            <div>
+              <h3>By person</h3>
+              <div className="p-sub" style={{ marginBottom: 0 }}>Who used the AI most in this period — residents, managers and guards in the app, and anyone signed in to a console (the abuse check not counted) — with this month’s tokens against their limit</div>
+            </div>
+            <button className="btn sm soft" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={() => openModal(<EveryoneLimit current={r.personLimit} onSaved={load} />)}>
+              {r.personLimit == null ? 'Set a limit per person' : `Limit: ${whole(r.personLimit)} / month`}
+            </button>
+          </div>
+        </div>
+        <DataList
+          rows={r.byPerson ?? []} rowKey={p => p.id} noun="person" nouns="people" minWidth={720}
+          search={p => [p.name, ...(p.societies ?? [])]} searchPlaceholder="Search by name or society"
+          defaultSort={{ key: 'tok', dir: 'desc' }} emptyAll="Nobody has used the AI in this period."
+          csv={{ name: `ai-tokens-by-person-${days}d`, head: ['Person', 'Societies', 'Model calls', 'Input tokens', 'Output tokens', 'Tokens this month', 'Monthly limit'], row: p => [p.name, (p.societies ?? []).join('; '), p.calls, p.input, p.output, p.thisMonth, p.limit ?? ''] }}
+          columns={[
+            { key: 'name', label: 'Person', sort: p => p.name.toLowerCase(), cell: p => <div><b>{p.name}</b>{p.societies?.length > 0 && <i className="a-sub">{p.societies.join(', ')}</i>}</div> },
+            { key: 'calls', label: 'Model calls', right: true, dir: 'desc', sort: p => p.calls, cell: p => <span className="num">{whole(p.calls)}</span> },
+            { key: 'tok', label: 'Tokens in / out', right: true, dir: 'desc', sort: p => p.input + p.output, cell: p => <span className="num">{tokens(p.input)} / {tokens(p.output)}</span> },
+            { key: 'month', label: 'This month', right: true, dir: 'desc', sort: p => (p.limit ? p.thisMonth / p.limit : -1), cell: p => {
+              const pct = p.limit ? Math.min(100, Math.round((p.thisMonth / p.limit) * 100)) : null;
+              return (
+                <div style={{ minWidth: 150, textAlign: 'right' }}>
+                  <span className="num">{tokens(p.thisMonth)}{p.limit != null ? ' of ' + tokens(p.limit) : ''}</span>{' '}
+                  {p.limited ? <Pill tone="bad">limit reached</Pill> : p.limit == null ? <i className="a-sub" style={{ display: 'inline' }}>no limit</i> : null}
+                  {pct !== null && <div className="runbar" style={{ marginTop: 4 }}><i style={{ width: Math.max(3, pct) + '%', background: pct >= 100 ? '#E5484D' : pct >= 80 ? '#E5A13B' : '#5B3FE0' }} /></div>}
+                </div>
+              );
+            } },
+            { key: 'lim', label: '', right: true, cell: p => <button className="btn sm soft" onClick={() => openModal(<PersonLimit person={p} everyone={r.personLimit} onSaved={load} />)}>{p.ownLimit ? 'Own limit' : 'Set limit'}</button> },
           ]}
         />
 

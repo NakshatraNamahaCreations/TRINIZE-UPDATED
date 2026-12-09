@@ -42,7 +42,7 @@ function download(name, head, lines) {
  * search:  row => the strings a search should look in
  * csv:     { name, head: string[], row: row => values[] }
  */
-export function DataList({ rows, columns, filters = [], search, searchPlaceholder = 'Search', defaultSort, rowKey, onRow, rowStyle, noun = 'row', csv, local = false, pageSize = 10, minWidth, actions, emptyAll, title, sub }) {
+export function DataList({ rows, columns, filters = [], search, searchPlaceholder = 'Search', defaultSort, rowKey, onRow, rowStyle, noun = 'row', nouns, csv, local = false, pageSize = 10, minWidth, actions, emptyAll, title, sub }) {
   const defaults = { q: '', sort: defaultSort?.key ?? '', dir: defaultSort?.dir ?? 'asc', page: '1', size: String(pageSize), ...Object.fromEntries(filters.map(f => [f.key, ''])) };
   const [p, set] = useListState(local, defaults);
 
@@ -69,7 +69,7 @@ export function DataList({ rows, columns, filters = [], search, searchPlaceholde
   const chips = [['q', 'Search', term && `“${text.trim()}”`], ...filters.map(f => [f.key, f.label, p[f.key]])].filter(c => c[2]);
   const clear = () => apply({ q: '', ...Object.fromEntries(filters.map(f => [f.key, ''])) });
   const sortBy = c => set(p.sort === c.key ? { dir: p.dir === 'asc' ? 'desc' : 'asc' } : { sort: c.key, dir: c.dir ?? 'asc' });
-  const plural = n => `${n.toLocaleString('en-IN')} ${noun}${n === 1 ? '' : 's'}`;
+  const plural = n => `${n.toLocaleString('en-IN')} ${n === 1 ? noun : nouns ?? noun + 's'}`;
 
   return (
     <div className="list-card">
@@ -101,7 +101,7 @@ export function DataList({ rows, columns, filters = [], search, searchPlaceholde
 
       {!shown.length ? (
         <div className="empty">
-          {rows.length ? <>Nothing matches these filters.<br /><button className="btn ghost sm" style={{ marginTop: 10 }} onClick={clear}>Clear filters</button></> : emptyAll ?? `No ${noun}s yet.`}
+          {rows.length ? <>Nothing matches these filters.<br /><button className="btn ghost sm" style={{ marginTop: 10 }} onClick={clear}>Clear filters</button></> : emptyAll ?? `No ${nouns ?? noun + 's'} yet.`}
         </div>
       ) : (
         <div className="tbl-wrap">

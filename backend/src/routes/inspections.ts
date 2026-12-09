@@ -13,6 +13,7 @@ import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js
 import { analyse, BUILT_IN, compareWithMoveIn, countsOf, coverage, insRef, priorityFor, summarise, type Inspection, type Item } from '../lib/inspections.js';
 import { COMMON_ASSETS, createIssue, ref } from '../lib/issues.js';
 import { applyEstimate } from '../lib/maintenance.js';
+import { isOwnFile } from '../lib/storage.js';
 
 const Aid = z.object({ aid: z.uuid() });
 const Id = Aid.extend({ id: z.uuid() });
@@ -33,7 +34,7 @@ export const inspectionRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =
     return { aid, s: await staffOf(db, await uid(req), aid, roles) };
   };
   const reader = (req: FastifyRequest) => staff(req, ['admin', 'committee', 'operator']);
-  const ownFile = (u: string) => { if (!u.startsWith(config.PUBLIC_URL + '/files/')) throw badRequest('invalid_file', 'Photos must come from /v1/uploads.'); return u; };
+  const ownFile = (u: string) => { if (!isOwnFile(config, u)) throw badRequest('invalid_file', 'Photos must come from /v1/uploads.'); return u; };
 
   const find = async (aid: string, id: string) => {
     const [i] = await db.select().from(inspections).where(and(eq(inspections.id, id), eq(inspections.associationId, aid)));

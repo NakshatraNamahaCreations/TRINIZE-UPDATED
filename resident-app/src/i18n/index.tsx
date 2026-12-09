@@ -46,6 +46,8 @@ export function LangProvider({ initial = 'en', children }: { initial?: Lang; chi
     (dict[key] ?? en[key]).split(/\{(\w+)\}/).map((seg, i) => <Fragment key={i}>{i % 2 ? parts[seg] : seg}</Fragment>), [dict]);
   const tx = useCallback((prefix: string, value: string) => {
     const k = `${prefix}.${value}` as Key;
+    // a thank-you to a whole flat is addressed "Flat T2-0704": the word is translated, the flat number kept
+    if (prefix === 'to' && !(k in dict) && value.startsWith('Flat ')) return fill(dict['grat.flatOf'] ?? en['grat.flatOf'], { code: value.slice(5) });
     return k in dict ? dict[k] : value;
   }, [dict]);
 

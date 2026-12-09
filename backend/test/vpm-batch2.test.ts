@@ -12,7 +12,10 @@ beforeAll(async () => {
   t = await testApp();
   vpm = (await t.signIn(DEMO.vpmPhone)).accessToken;
   resident = (await t.signIn(DEMO.residentPhone)).accessToken;
+  const admin = (await t.staffIn()).accessToken;
+  expect((await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: admin, body: { lat: 12.9716, lng: 77.5946 } })).status).toBe(200);
 });
+const HERE = { lat: 12.9720, lng: 77.5946, accuracy: 12 };
 afterAll(() => t.close());
 const A = () => `/v1/admin/${t.associationId}`;
 const REPORT = 'Checked the pump room: pressure valve replaced, water pressure normal again.';
@@ -21,8 +24,8 @@ describe('a visit report kept as a draft', () => {
   it('stays with the manager until it is sent, then reaches residents and the notice board, and is final', async () => {
     const today = todayIst();
     const SV = `${A()}/site-visits`;
-    expect((await t.call('POST', `${SV}/days/${today}/check-in`, { token: vpm })).status).toBe(200);
-    const out = await t.call('POST', `${SV}/days/${today}/check-out`, { token: vpm, body: { report: REPORT, publish: false } });
+    expect((await t.call('POST', `${SV}/days/${today}/check-in`, { token: vpm, body: HERE })).status).toBe(200);
+    const out = await t.call('POST', `${SV}/days/${today}/check-out`, { token: vpm, body: { report: REPORT, publish: false, ...HERE } });
     expect(out.status).toBe(200);
     expect(out.body).toMatchObject({ status: 'Done', report: REPORT, reportPublishedAt: null });
 

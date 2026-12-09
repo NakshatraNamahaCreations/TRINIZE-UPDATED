@@ -1,4 +1,5 @@
-import { boolean, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { AccountingSettings } from './schema7.js';
 import type { Occupancy, OwnerPortalSettings } from './schema8.js';
 import type { LeasingSettings } from './schema11.js';
@@ -37,6 +38,9 @@ export const associations = pgTable('associations', {
   leasing: jsonb('leasing').$type<Partial<LeasingSettings>>(),
   /** the order the office wants its towers and blocks shown in; one not listed yet follows, in name order */
   towerOrder: jsonb('tower_order').$type<string[]>(),
+  /** where the society is (set by its admin in the console): the property manager checks in and out of a visit only within 200 m of it */
+  lat: doublePrecision('lat'),
+  lng: doublePrecision('lng'),
   createdAt: at(),
 });
 
@@ -60,6 +64,9 @@ export * from './schema18.js';
 export * from './schema19.js';
 export * from './schema20.js';
 export * from './schema21.js';
+export * from './schema22.js';
+export * from './schema23.js';
+export * from './schema24.js';
 
 /* ---------- people ---------- */
 export const units = pgTable('units', {
@@ -112,7 +119,13 @@ export const staffRoles = pgTable('staff_roles', {
   title: text('title'), // "Secretary"
   /** the console sections this person may use (see lib/access.ts); null = everything their role allows */
   permissions: jsonb('permissions').$type<string[]>(),
-}, t => [index().on(t.userId)]);
+  /** an operator's responsibilities, in their team's words */
+  duties: text('duties'),
+}, t => [
+  index().on(t.userId),
+  /** one society, one property manager */
+  uniqueIndex('staff_roles_one_vpm').on(t.associationId).where(sql`role = 'vpm'`),
+]);
 
 /* ---------- sign-in ---------- */
 export const otpCodes = pgTable('otp_codes', {
@@ -240,6 +253,8 @@ export const vendors = pgTable('vendors', {
   phone: text('phone').notNull().default(''),
   email: text('email').notNull().default(''),
   serviceArea: text('service_area').notNull().default(''),
+  /** the firm's GST number (GSTIN, 15 characters) — empty for a vendor not registered for GST */
+  gstin: text('gstin').notNull().default(''),
   active: boolean('active').notNull().default(true),
 });
 
@@ -302,6 +317,8 @@ export const issueUpdates = pgTable('issue_updates', {
   userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
   text: text('text').notNull().default(''),
   photoUrl: text('photo_url'),
+  /** a short video of the problem (mp4 or mov, up to 100 MB) — issues are the only place videos are accepted */
+  videoUrl: text('video_url'),
   createdAt: at(),
 }, t => [index().on(t.issueId)]);
 

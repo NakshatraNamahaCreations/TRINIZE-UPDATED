@@ -1,11 +1,13 @@
-import { Paperclip, SendHorizontal, Sparkles, X } from 'lucide-react';
+import { Mail, Paperclip, SendHorizontal, Sparkles, X } from 'lucide-react';
+import { EmailAnswer } from './EmailAnswer';
+import { LIVE } from '../lib/api';
 import { Icon3D } from './Icon3D';
 import { useEffect, useRef, useState } from 'react';
 import { usePortal } from '../store/context';
 
 /** Right-hand drawer + floating button. Answers come from data/copilot.jsx. */
 export function Copilot() {
-  const { cop, openCop, closeCop, copAsk } = usePortal();
+  const { cop, openCop, closeCop, copAsk, openModal } = usePortal();
   const [text, setText] = useState('');
   const logRef = useRef(null);
   const inRef = useRef(null);
@@ -16,6 +18,13 @@ export function Copilot() {
     const h = setTimeout(() => inRef.current?.focus(), 260);
     return () => clearTimeout(h);
   }, [cop.open]);
+
+  /** an answer as it reads on screen (answers can be formatted), with the question it answered as the subject */
+  const emailIt = i => {
+    const node = logRef.current?.querySelector(`[data-msg="${i}"]`);
+    const asked = [...cop.log.slice(0, i)].reverse().find(m => m.who === 'me')?.t;
+    openModal(<EmailAnswer subject={asked ? 'Trinize Assistant: ' + asked : 'From the Trinize Assistant'} text={(node?.innerText ?? '').trim()} />);
+  };
 
   const send = () => {
     const v = text.trim();
@@ -40,7 +49,8 @@ export function Copilot() {
             const last = i === cop.log.length - 1;
             return (
               <div key={i} style={{ display: 'contents' }}>
-                <div className="msg ai">{m.t}{m.src && <span className="src"><Paperclip size={11} /> {m.src}</span>}</div>
+                <div className="msg ai" data-msg={i}>{m.t}{m.src && <span className="src"><Paperclip size={11} /> {m.src}</span>}</div>
+                {LIVE && i > 0 && <button className="cop-mail" onClick={() => emailIt(i)} aria-label="Email this answer"><Mail size={12} /> Email this</button>}
                 {m.chips && last && (
                   <div className="chips">{m.chips.map(c => <button key={c} onClick={() => copAsk(c)}>{c}</button>)}</div>
                 )}

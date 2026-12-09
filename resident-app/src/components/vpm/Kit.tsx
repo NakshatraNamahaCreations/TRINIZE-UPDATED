@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ModalToast } from '@/components/Overlay';
 import { FadeIn, Icon, Meta, Txt, type IconName } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
 import { useHub } from '@/lib/vpmHub';
@@ -94,6 +95,7 @@ export function Sheet({ visible, onClose, title, sub, children }: { visible: boo
           </View>
         </View>
       </KeyboardAvoidingView>
+      <ModalToast />
     </Modal>
   );
 }

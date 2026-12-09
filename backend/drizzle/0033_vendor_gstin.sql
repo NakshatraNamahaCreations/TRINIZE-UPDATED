@@ -1,0 +1,1 @@
+ALTER TABLE "vendors" ADD COLUMN "gstin" text DEFAULT '' NOT NULL;

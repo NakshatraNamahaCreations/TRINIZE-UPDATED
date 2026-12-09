@@ -77,6 +77,7 @@ export default function VpmSocieties() {
                   <Icon name={next.live ? 'location' : 'calendar-outline'} size={16} color={next.live ? C.good : C.ink2} />
                   <Txt w={600} style={{ fontSize: 13.5, color: next.live ? C.good : C.ink2, flex: 1 }} numberOfLines={1}>{next.text}</Txt>
                   {!!so.unread && <Tag icon="chatbubble-outline" label={String(so.unread)} fg={C.acc} bg={C.accBg} />}
+                  {!!so.posts && <Tag icon="chatbox-ellipses-outline" label={String(so.posts)} fg="#9A6700" bg="#FDF3DC" />}
                   {!!so.visitRequests && <Tag icon="hand-left-outline" label={String(so.visitRequests)} fg="#9A6700" bg="#FDF3DC" />}
                 </View>
               </Pressable>

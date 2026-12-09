@@ -1,4 +1,4 @@
-import { Lightning, ListChecks, LockSimple, MapPin, Timer, User, Wrench, X } from '@phosphor-icons/react';
+import { ChatText, Lightning, ListChecks, LockSimple, MapPin, Timer, User, Wrench, X } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { mergeTimeline } from '../lib/timeline';
 import { NEXT_LABEL, VENDOR_TRADE, VENDORS, type Issue } from '../store/data';
@@ -24,6 +24,11 @@ export function IssueDrawer({ issue: i, onClose }: { issue: Issue; onClose: () =
   const vendors = [...all.filter(fits), ...all.filter(v => !fits(v))];
   const [vendor, setVendor] = useState(vendors.find(fits) ?? '');
   const resolved = i.status === 'Resolved' || i.status === 'Closed';
+  // a reopened request still carries its old vendor: handing it to another one needs a reason (staff note + audit log)
+  const had = i.vendor && i.vendor !== '—' ? i.vendor : '';
+  const changing = i.status === 'Acknowledged' && !!had && !!vendor && vendor !== had;
+  const [why, setWhy] = useState('');
+  const whyShort = changing && why.trim().length < 5;
   const next = NEXT_LABEL[i.status];
 
   useEffect(() => {
@@ -34,7 +39,7 @@ export function IssueDrawer({ issue: i, onClose }: { issue: Issue; onClose: () =
   }, [onClose]);
 
   const advance = () => {
-    actions.advanceIssue(i.id, { note: note.trim(), internal, vendor });
+    actions.advanceIssue(i.id, { note: note.trim(), internal, vendor, reason: changing ? why.trim() : undefined });
     onClose();
   };
   const addNote = () => {
@@ -57,6 +62,21 @@ export function IssueDrawer({ issue: i, onClose }: { issue: Issue; onClose: () =
         <div className="d-row"><span><MapPin size={16} />Location</span><b>{i.loc}</b></div>
         <div className="d-row"><span><Wrench size={16} />Assigned vendor</span><b>{i.vendor}</b></div>
         <div className="d-row"><span><Timer size={16} />SLA</span><b style={i.slaState === 'over' ? { color: 'var(--bad)' } : undefined}>{i.sla}</b></div>
+
+        {!!i.updates?.length && (
+          <>
+            <h3 className="d-h"><ChatText size={17} />From the resident</h3>
+            {i.updates.map((u, k) => (
+              <div key={k} className="res-update">
+                {u.text && <div>{u.text}</div>}
+                {u.photo && <a href={u.photo} target="_blank" rel="noreferrer"><img src={u.photo} alt="Photo from the resident" loading="lazy" /></a>}
+                {/* preload metadata only: the clip itself loads when someone presses play */}
+                {u.video && <video src={u.video} controls preload="metadata" playsInline aria-label="Video from the resident" />}
+                <span className="when">{u.w}</span>
+              </div>
+            ))}
+          </>
+        )}
 
         <h3 className="d-h"><ListChecks size={17} />Timeline</h3>
         <div className="atl">
@@ -88,6 +108,14 @@ export function IssueDrawer({ issue: i, onClose }: { issue: Issue; onClose: () =
                   {!vendor && <option value="">Choose a vendor…</option>}
                   {vendors.map(v => <option key={v} value={v}>{v}{trade(v) ? ` — ${trade(v)}${fits(v) ? '' : ' (different trade)'}` : ''}</option>)}
                 </select>
+                {changing && (
+                  <div style={{ marginTop: 8 }}>
+                    <label className="fld">Why change the vendor? (was {had})
+                      <textarea className="a-in" value={why} onChange={e => setWhy(e.target.value)} maxLength={300}
+                        placeholder="e.g. Didn’t turn up twice; quote too high" /></label>
+                    <div className="flow-note" style={{ marginTop: 4 }}>Kept in the request’s internal notes and the audit log. The resident doesn’t see it.</div>
+                  </div>
+                )}
               </div>
             )}
             <textarea className="a-in" value={note} onChange={e => setNote(e.target.value)} placeholder="Add an update… (visible to the resident)" />
@@ -96,7 +124,7 @@ export function IssueDrawer({ issue: i, onClose }: { issue: Issue; onClose: () =
               Internal note — hide from resident
             </label>
             <div className="d-actions">
-              {next && <button className="a-btn" onClick={advance} disabled={i.status === 'Acknowledged' && !vendor} title={i.status === 'Acknowledged' && !vendor ? 'Choose a vendor first' : undefined}>{next}</button>}
+              {next && <button className="a-btn" onClick={advance} disabled={(i.status === 'Acknowledged' && !vendor) || whyShort} title={i.status === 'Acknowledged' && !vendor ? 'Choose a vendor first' : whyShort ? 'Say why the vendor is being changed' : undefined}>{next}</button>}
               <button className="a-btn ghost" onClick={addNote}>Add update only</button>
             </div>
             <div className="flow-note">Advancing status notifies the resident (privacy-safe) and writes to the audit log.</div>

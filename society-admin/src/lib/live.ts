@@ -31,6 +31,7 @@ type ApiIssue = {
   ref: string; title: string; category: string; location: string; priority: Priority; status: IssueStatus; slaDueAt: string; createdAt: string;
   reporter: string | null; unit: string | null; vendor: string | null; slaState: 'ok' | 'over' | 'met';
   timeline: { status: IssueStatus; note: string | null; at: string }[]; internalNotes?: { text: string; at: string; by: string | null }[];
+  updates?: { text: string; photoUrl: string | null; videoUrl?: string | null; at: string }[];
 };
 function toIssue(i: ApiIssue): Issue {
   const due = new Date(i.slaDueAt);
@@ -41,6 +42,7 @@ function toIssue(i: ApiIssue): Issue {
     sla: i.slaState === 'met' ? 'Met' : i.slaState === 'over' ? `${late}h over SLA` : `Due ${dm(due)}, ${time(due)}`, slaState: i.slaState,
     tl: i.timeline.map(e => ({ s: e.status, w: stamp(e.at), n: e.note ?? undefined })),
     internal: (i.internalNotes ?? []).map(n => ({ w: stamp(n.at), n: n.text })),
+    updates: (i.updates ?? []).map(u => ({ w: stamp(u.at), text: u.text, photo: u.photoUrl ?? undefined, video: u.videoUrl ?? undefined })),
   };
 }
 
@@ -69,7 +71,8 @@ function trendOf(list: ApiIssue[]): State['trend'] {
 type ApiMod = { id: string; ref: string; kind: string; text: string; category: string; severity: 'Low' | 'Medium' | 'High'; reason: string; context: string; state: 'open' | 'done'; action: ModAction | null; createdAt: string; by: string; unit: string | null };
 const modIds = new Map<string, string>();
 /** the action the console pre-selects: reports are usually hidden or allowed; held text usually earns a warning */
-const recommend = (m: ApiMod): ModAction => (m.category === 'Abusive' ? 'Hidden' : m.kind.startsWith('Reported') ? 'Allowed' : m.kind === 'Gratitude note' ? 'Rewrite suggested' : 'Warned author');
+// (an ordinary new post waiting for approval has nothing wrong with it: allow)
+const recommend = (m: ApiMod): ModAction => (m.category === 'Abusive' ? 'Hidden' : m.category === 'Needs approval' || m.kind.startsWith('Reported') ? 'Allowed' : m.kind === 'Gratitude note' ? 'Rewrite suggested' : 'Warned author');
 
 /* ---------- people ---------- */
 type ApiUser = { userId: string; name: string; unit: string; role: 'Owner' | 'Tenant' | 'Family'; memberStatus: 'active' | 'pending'; status: User['status']; warnings: number };
@@ -132,8 +135,9 @@ export async function fetchAll(keep: State): Promise<State> {
 }
 
 /* ---------- writes ---------- */
-export const moveIssueLive = (ref: string, to: IssueStatus, note: string | undefined, vendor?: string) =>
-  api('POST', `${A()}/issues/${ref}/status`, { to, note: note || undefined, vendorId: vendor ? vendorIds.get(vendor) : undefined });
+/** `reason` is required by the server when another vendor takes over a job that already had one */
+export const moveIssueLive = (ref: string, to: IssueStatus, note: string | undefined, vendor?: string, reason?: string) =>
+  api('POST', `${A()}/issues/${ref}/status`, { to, note: note || undefined, vendorId: vendor ? vendorIds.get(vendor) : undefined, reason: reason || undefined });
 export const internalNoteLive = (ref: string, text: string) => api('POST', `${A()}/issues/${ref}/notes`, { text });
 export const publicUpdateLive = (ref: string, text: string) => api('POST', `${A()}/issues/${ref}/updates`, { text });
 /** `message` reaches the author; `reason` goes to the audit log only */
@@ -183,6 +187,11 @@ export const removeFlatLive = (id: string) => api('DELETE', `${A()}/units/${id}`
 export const addResidentLive = (flatId: string, r: { name: string; phone: string; role: 'Owner' | 'Tenant' | 'Family' }) => api('POST', `${A()}/units/${flatId}/members`, r);
 /** erase a resident's account for good — no undo */
 export const deleteResidentLive = (userId: string) => api('DELETE', `${A()}/users/${userId}`);
+/** residents who asked, from the app, for their account to be deleted: waiting ones first, then the last 30 days' decisions */
+export type DeletionRequest = { id: string; userId: string | null; name: string | null; phone: string | null; unit: string; reason: string; state: 'open' | 'done'; decision: 'approved' | 'declined' | null; createdAt: string; resolvedAt: string | null };
+export const deletionRequestsLive = () => api<DeletionRequest[]>('GET', `${A()}/deletion-requests`);
+/** approve: the account is erased, as with Delete permanently; decline: the resident is told, with `message` if given */
+export const decideDeletionLive = (id: string, approve: boolean, message?: string) => api('POST', `${A()}/deletion-requests/${id}`, { approve, ...(message ? { message } : {}) });
 export const removeResidentLive = (flatId: string, memberId: string) => api('DELETE', `${A()}/units/${flatId}/members/${memberId}`);
 /** the towers in the order the office arranged them */
 export const towerOrderLive = () => api<{ order: string[] }>('GET', `${A()}/towers`).then(r => r.order);
@@ -193,7 +202,7 @@ export const verifyMemberLive = (memberId: string) => api('POST', `${A()}/member
 export const ideasLive = () => api<Idea[]>('GET', `${A()}/event-suggestions`);
 export const decideIdeaLive = (id: string, decision: 'approved' | 'declined') => api('POST', `${A()}/event-suggestions/${id}/decision`, { decision });
 
-export const standingLive =(name: string, status: User['status']) => api('PUT', `${A()}/users/${userIds.get(name)}/standing`, { status });
+export const standingLive = (name: string, status: User['status'], reason?: string) => api('PUT', `${A()}/users/${userIds.get(name)}/standing`, { status, ...(reason ? { reason } : {}) });
 export const aiSettingsLive = (patch: Partial<Pick<ApiAi, 'qna' | 'issueCreate' | 'toneRewrite' | 'summaries' | 'autoHold'>> & { tones?: Partial<Record<Tone, boolean>> }) => api('PUT', `${A()}/ai-settings`, patch);
 export const thresholdLive = (threshold: State['ai']['threshold']) => api('PUT', `${A()}/moderation-threshold`, { threshold });
 

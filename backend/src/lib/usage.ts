@@ -16,6 +16,8 @@ const ctx = new AsyncLocalStorage<UsageCtx>();
 
 /** the society the current request is for, if known */
 export const currentAssociation = () => ctx.getStore()?.associationId ?? null;
+/** the person the current request is for, if known */
+export const currentUser = () => ctx.getStore()?.userId ?? null;
 /** run the rest of a request inside a fresh context */
 export const withUsageContext = (fn: () => void) => ctx.run({ userId: null, associationId: null }, fn);
 /** say whose request this is; called once the caller is known (residentOf, staffOf) */

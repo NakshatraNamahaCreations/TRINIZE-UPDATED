@@ -58,7 +58,8 @@ export default function NotificationSettings() {
 
       <Sect title={t('ns.mine')} />
       <Card delay={60} style={{ paddingVertical: 4 }}>
-        <ToggleRow icon="ticket-outline" title={t('ns.issues.t')} sub={t('ns.issues.s')} value={n.issues} onChange={() => actions.toggleNotif('issues')} last />
+        <ToggleRow icon="ticket-outline" title={t('ns.issues.t')} sub={t('ns.issues.s')} value={n.issues} onChange={() => actions.toggleNotif('issues')} />
+        <ToggleRow icon="car-outline" title={t('ns.parking.t')} sub={t('ns.parking.s')} value={n.parking ?? true} onChange={() => actions.toggleNotif('parking')} last />
       </Card>
 
       <Sect title={t('ns.quietHead')} />

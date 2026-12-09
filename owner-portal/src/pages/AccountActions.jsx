@@ -1,6 +1,5 @@
 import { CircleAlert, LoaderCircle } from 'lucide-react';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
 import { ASSOC, findAssoc, fmtI } from '../data/portal';
 import * as live from '../lib/live';
 import { usePortal } from '../store/context';
@@ -140,8 +139,7 @@ export function EditSociety({ id }) {
 
 /** Remove a society and everything under it. The name must be typed, because there is no undo. */
 export function RemoveSociety({ id }) {
-  const { closeModal, reload, toast } = usePortal();
-  const navigate = useNavigate();
+  const { closeModal, reload, awaiting } = usePortal();
   const a = findAssoc(id);
   const [name] = useState(a?.n ?? '');
   const [typed, setTyped] = useState('');
@@ -154,11 +152,11 @@ export function RemoveSociety({ id }) {
     if (typed.trim() !== name || busy) return;
     setBusy(true);
     try {
-      await live.removeAssociation(id, typed.trim());
+      // nothing is removed until the society's contact confirms by email
+      const r = await live.removeAssociation(id, typed.trim());
       closeModal();
-      navigate('/associations');
       await reload();
-      toast(name + ' removed', 'The society and all of its records are gone.', 'check_mark_button');
+      awaiting(r.awaiting);
     } catch (e2) { setError(e2?.message ?? 'Something went wrong.'); setBusy(false); }
   };
 
@@ -169,12 +167,13 @@ export function RemoveSociety({ id }) {
         This deletes the society and <b>everything recorded under it</b>: its plots, residents’ memberships, bills and payments, complaints, visitors, notices, invoices and support issues. Its office staff lose their console login. <b>It cannot be undone.</b>
       </div>
       <div className="f-note" style={{ marginTop: 0, marginBottom: 12 }}>If the society has only stopped paying, suspend its subscription instead — that keeps the records.</div>
+      <div className="f-note" style={{ marginTop: 0, marginBottom: 12 }}><b>Nothing is removed yet:</b> {a.admin && a.admin !== '—' ? a.admin : 'the society’s contact'} {a.em ? <>({a.em})</> : null} is emailed and must confirm within 72 hours.</div>
       <Alert>{error}</Alert>
       <label className="fl">Type the society’s name to confirm
         <input className="in" value={typed} onChange={e => setTyped(e.target.value)} placeholder={name} autoFocus autoComplete="off" />
       </label>
       <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
-        <button className="btn danger" type="submit" disabled={typed.trim() !== name || busy}><Busy busy={busy}>Remove society for good</Busy></button>
+        <button className="btn danger" type="submit" disabled={typed.trim() !== name || busy}><Busy busy={busy}>Ask the society to confirm</Busy></button>
         <button className="btn ghost" type="button" onClick={closeModal}>Keep it</button>
       </div>
     </form>

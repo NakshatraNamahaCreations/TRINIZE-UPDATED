@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Image, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
 import { useUI } from '@/components/Overlay';
 import { Chip } from '@/components/Sheets';
+import { PickedVideoRow, pickVideo, VIDEO_MAX_MB, type PickedVideo } from '@/components/VideoClip';
 import { Btn, Card, Header, Icon, Input, Meta, Segmented, Txt } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
 import { LIVE } from '@/lib/api';
@@ -14,6 +15,8 @@ import { CATEGORIES, checkSafety, guessCategory } from '@/store/logic';
 import { useStore } from '@/store/store';
 import { C } from '@/theme';
 
+/** at most this many categories in one go: each becomes a request of its own */
+const MAX_CATS = 3;
 /** the server's COMMON_ASSETS; the last is anything shared that isn't listed (pool, gym, stairs…) — then "where" is needed */
 const OTHER_ASSET = 'Something else';
 const ASSETS = ['Lift', 'STP', 'Water motor', 'Generator', 'CCTV', 'Gate / security cabin', 'Parking area', 'Clubhouse', 'Garden', 'Corridor lights', 'Sump / tank', 'Drainage', OTHER_ASSET];
@@ -28,7 +31,8 @@ export default function NewIssue() {
   const { t, tx } = useT();
   const [title, setTitle] = useState('');
   const [desc, setDesc] = useState('');
-  const [cat, setCat] = useState<string | null>(null); // null = follow the suggestion from the title
+  // the categories picked, in the order picked; null = follow the suggestion from the title. Each becomes its own request
+  const [picked, setPicked] = useState<string[] | null>(null);
   // this resident's own flat and tower, read when the form opens: [0] is the flat, the rest are shared places
   const [PLACES] = useState(places);
   // where a shared problem is, if the resident wants to say (optional)
@@ -48,6 +52,7 @@ export default function NewIssue() {
   const [chosenPri, setPri] = useState<Priority | null>(null); // null = not picked: follow the category
 
   const [photo, setPhoto] = useState<string | undefined>();
+  const [video, setVideo] = useState<PickedVideo | undefined>();
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   // "preferred visit": ask for the request to be looked at on the property manager's next on-site visit
@@ -55,9 +60,17 @@ export default function NewIssue() {
   const [onVisit, setOnVisit] = useState<'any' | 'next'>('any');
   useEffect(() => { managerInfo().then(i => setVisit(i.manager ? i.next : null)).catch(() => {}); }, []);
 
-  const category = cat ?? guessCategory(title);
+  const cats = picked ?? [guessCategory(title)];
+  // the first one picked leads: it is the one checked against requests already open
+  const category = cats[0]!;
+  const toggleCat = (c: string) => {
+    const next = cats.includes(c) ? cats.filter(x => x !== c) : [...cats, c];
+    if (next.length > MAX_CATS) { toast(t('form.catMax', { n: MAX_CATS }), 'alert-circle'); return; }
+    // taking off the last one goes back to the suggestion: there is always one
+    setPicked(next.length ? next : null);
+  };
   // a lift out of service strands people on upper floors: it starts at High
-  const pri: Priority = chosenPri ?? (category === 'Lifts' || (about === 'common' && asset === 'Lift') ? 'High' : 'Medium');
+  const pri: Priority = chosenPri ?? (cats.includes('Lifts') || (about === 'common' && asset === 'Lift') ? 'High' : 'Medium');
   const canVisit = !!visit && pri !== 'Emergency';
   // inside the flat it is the flat; a shared problem is where the resident said, or else the equipment itself
   const place = about === 'unit' ? PLACES[0] : about === 'common' ? (loc === 'other' ? other.trim() : loc ?? asset ?? '') : '';
@@ -100,6 +113,14 @@ export default function NewIssue() {
     }
   };
 
+  const pickClip = async () => {
+    const v = await pickVideo();
+    if (v === 'unavailable') toast(t('video.unavailable'), 'videocam');
+    else if (v === 'denied') toast(t('video.denied'), 'videocam');
+    else if (v === 'too_big') toast(t('video.tooBig', { mb: VIDEO_MAX_MB }), 'videocam');
+    else if (v) setVideo(v);
+  };
+
   const submit = async () => {
     setTried(true);
     if (firstProblem) { scroll.current?.scrollTo({ y: Math.max(0, pos.card + pos[firstProblem] - 16), animated: true }); return; }
@@ -108,15 +129,19 @@ export default function NewIssue() {
     const safety = checkSafety(title + ' ' + desc, state.ai.threshold);
     if (safety.level !== 'safe') { toast(t('form.rephrase', { words: safety.words.slice(0, 2).join(', ') }), 'shield-checkmark'); return; }
     setBusy(true);
-    const id = await actions.createIssueFromForm({ title: title.trim(), desc: desc.trim(), cat: category, loc: place, pri, photo, asset: about === 'common' ? asset ?? undefined : undefined });
-    // null: the server refused or couldn't be reached — the reason is on screen, the form keeps what was typed
-    if (!id) { setBusy(false); return; }
-    // the request is raised either way; adding it to the visit is a separate ask the manager still has to confirm
+    const ids = await actions.createIssueFromForm({ title: title.trim(), desc: desc.trim(), cats, loc: place, pri, photo, video: video?.uri, asset: about === 'common' ? asset ?? undefined : undefined });
+    // none: the server refused or couldn't be reached — the reason is on screen, the form keeps what was typed
+    if (!ids.length) { setBusy(false); return; }
+    // the requests are raised either way; adding them to the visit is a separate ask the manager still has to confirm
     if (canVisit && onVisit === 'next') {
-      try { await requestVisit({ issueRef: id, note: '', extra: false, date: visit!.date, title: title.trim() }); toast(t('form.visitAsked'), 'calendar'); }
-      catch { toast(t('form.visitFailed'), 'alert-circle'); }
+      try {
+        for (const id of ids) await requestVisit({ issueRef: id, note: '', extra: false, date: visit!.date, title: title.trim() });
+        toast(t('form.visitAsked'), 'calendar');
+      } catch { toast(t('form.visitFailed'), 'alert-circle'); }
     }
-    router.replace(`/issues/${id}`);
+    // one request opens; several are shown together in My Issues
+    if (ids.length === 1) router.replace(`/issues/${ids[0]}`);
+    else router.replace('/issues');
   };
 
   return (
@@ -139,9 +164,10 @@ export default function NewIssue() {
 
           <Txt w={700} style={s.label}>{t('form.cat')}</Txt>
           <View style={s.chips}>
-            {CATEGORIES.map(c => <Chip key={c} label={tx('cat', c)} on={category === c} onPress={() => setCat(c)} />)}
+            {CATEGORIES.map(c => <Chip key={c} label={tx('cat', c)} on={cats.includes(c)} onPress={() => toggleCat(c)} />)}
           </View>
-          {cat === null && !!title.trim() && <Meta>{t('form.catAuto')}</Meta>}
+          {picked === null && !!title.trim() && <Meta>{t('form.catAuto')}</Meta>}
+          {cats.length > 1 && <Meta style={{ color: C.acc }}>{t('form.catMany', { n: cats.length })}</Meta>}
 
           <View onLayout={at('about')}>
           <Txt w={700} style={s.label}>{t('form.about')}</Txt>
@@ -218,9 +244,17 @@ export default function NewIssue() {
           ) : (
             <Btn variant="ghost" icon="camera-outline" label={t('form.addPhoto')} onPress={pick} style={{ alignSelf: 'flex-start' }} />
           )}
+
+          <Txt w={700} style={s.label}>{t('form.video')}</Txt>
+          {video ? (
+            <PickedVideoRow v={video} onRemove={() => setVideo(undefined)} />
+          ) : (
+            <Btn variant="ghost" icon="videocam-outline" label={t('video.add')} onPress={pickClip} style={{ alignSelf: 'flex-start' }} />
+          )}
+          <Meta style={{ marginTop: 6 }}>{t('video.hint', { mb: VIDEO_MAX_MB })}</Meta>
         </Card>
         </View>
-        <Btn full icon="send" label={t(busy ? 'ai.creating' : 'form.submit')} onPress={submit} disabled={busy} />
+        <Btn full icon="send" label={busy ? (video ? t('video.sending') : t('ai.creating')) : cats.length > 1 ? t('form.submitN', { n: cats.length }) : t('form.submit')} onPress={submit} disabled={busy} />
         <Meta style={s.intro}>{t('form.note')}</Meta>
       </ScrollView>
     </KeyboardAvoidingView>

@@ -38,11 +38,12 @@ const raw = (method, path, body, auth = true) =>
     method,
     credentials: 'same-origin',
     headers: {
-      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      // a FormData body (a file) sets its own multipart content type
+      ...(body !== undefined && !(body instanceof FormData) ? { 'content-type': 'application/json' } : {}),
       ...(isAuth(path) ? { 'x-trinize-console': CONSOLE } : {}),
       ...(auth && access ? { authorization: 'Bearer ' + access } : {}),
     },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
   });
 
 /**

@@ -15,7 +15,7 @@ export type WorkOrder = {
   ownerApproval: 'none' | 'pending' | 'approved' | 'rejected'; estimateFile: string | null;
 };
 export type Msg = { id: string; from: 'resident' | 'staff' | 'vendor'; by: string | null; text: string; at: string };
-export type Vendor = { id: string; name: string; category: string; contact: string; phone: string; email: string; serviceArea: string; active: boolean; openJobs: number; rating: number | null };
+export type Vendor = { id: string; name: string; category: string; contact: string; phone: string; email: string; serviceArea: string; gstin: string; active: boolean; openJobs: number; rating: number | null };
 export type Invoice = { id: string; issue: string; title: string; vendor: string; amount: number; fileUrl: string | null; note: string; status: 'Pending' | 'Approved' | 'Paid' | 'Rejected'; createdAt: string };
 export type Report = {
   totals: { total: number; open: number; completed: number; emergency: number; on_hold: number; sla_met: number; sla_missed: number };
@@ -38,8 +38,8 @@ export const decideEstimate = (ref: string, decision: 'approved' | 'rejected') =
 export const moveTo = (ref: string, to: string, note?: string) => api<WorkOrder>('POST', `${A()}/issues/${ref}/status`, { to, note });
 
 export const vendorList = () => api<Vendor[]>('GET', `${A()}/vendor-list`);
-export const addVendor = (v: { name: string; category: string; contact: string; phone: string; serviceArea: string }) => api<Vendor>('POST', `${A()}/vendor-list`, v);
-export const saveVendor = (id: string, v: Partial<Pick<Vendor, 'name' | 'category' | 'contact' | 'phone' | 'email' | 'serviceArea'>>) => api<Vendor>('PUT', `${A()}/vendor-list/${id}`, v);
+export const addVendor = (v: { name: string; category: string; contact: string; phone: string; serviceArea: string; gstin: string }) => api<Vendor>('POST', `${A()}/vendor-list`, v);
+export const saveVendor = (id: string, v: Partial<Pick<Vendor, 'name' | 'category' | 'contact' | 'phone' | 'email' | 'serviceArea' | 'gstin'>>) => api<Vendor>('PUT', `${A()}/vendor-list/${id}`, v);
 export const setVendorActive = (id: string, active: boolean) => api('PUT', `${A()}/vendor-list/${id}`, { active });
 export const invoiceList = () => api<Invoice[]>('GET', `${A()}/invoices`);
 export const setInvoice = (id: string, status: 'Approved' | 'Paid' | 'Rejected') => api('POST', `${A()}/invoices/${id}/status`, { status });

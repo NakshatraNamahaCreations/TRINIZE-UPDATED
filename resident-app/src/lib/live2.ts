@@ -94,21 +94,29 @@ export const unblockPerson = (name: string) => api('DELETE', `/v1/blocks/${idOf(
 let neighbourList: string[] = [];
 /** "Arjun Mehta (T1-1503)" for everyone else in the society — who a thank-you can be addressed to */
 export const neighbourLabels = () => neighbourList;
+let flatList: { code: string; n: number }[] = [];
+/** the other flats with someone living in them, and how many: a thank-you can go to a whole flat */
+export const neighbourFlats = () => flatList;
 type ApiGrat = { by: string; to: string; category: string; text: string; createdAt: string; mine: boolean };
 export async function fetchGratitudes(): Promise<Gratitude[]> {
   const [list, neighbours] = await Promise.all([api<ApiGrat[]>('GET', '/v1/gratitudes'), api<{ id: string; name: string; unit: string }[]>('GET', '/v1/neighbours')]);
   neighbours.forEach(n => people.set(n.name, n.id));
   neighbourList = neighbours.map(n => `${n.name} (${n.unit})`);
+  const flats = new Map<string, number>();
+  neighbours.forEach(n => { if (n.unit && n.unit !== ME.unit) flats.set(n.unit, (flats.get(n.unit) ?? 0) + 1); });
+  flatList = [...flats].map(([code, n]) => ({ code, n })).sort((a, b) => a.code.localeCompare(b.code));
   return list.map(g => ({ by: g.by, to: g.to, cat: g.category, text: g.text, when: ago(g.createdAt) }));
 }
 /** "Arjun Mehta (T1-1503)" thanks that resident privately; a label like "Security team" has no person behind it */
 export function sendGratitudeLive(text: string, cat: string, to: string) {
+  // "Flat T2-0704": everyone living there; the server checks the flat and writes the label itself
+  if (to.startsWith('Flat ')) return api<{ state: 'sent' | 'held' }>('POST', '/v1/gratitudes', { text, category: cat, toLabel: to, toUnit: to.slice(5) });
   const toUserId = people.get(to.replace(/\s*\(.*\)$/, ''));
   return api<{ state: 'sent' | 'held' }>('POST', '/v1/gratitudes', { text, category: cat, toLabel: to, toUserId });
 }
 
 /* ---------- notifications ---------- */
-type ApiNotif = { id: string; kind: 'announcements' | 'events' | 'polls' | 'discussions' | 'gratitude' | 'issues' | 'visitors' | 'messages' | 'payments'; title: string; body: string; href: string | null; read: boolean; createdAt: string };
+type ApiNotif = { id: string; kind: 'announcements' | 'events' | 'polls' | 'discussions' | 'gratitude' | 'issues' | 'visitors' | 'messages' | 'payments' | 'parking'; title: string; body: string; href: string | null; read: boolean; createdAt: string };
 const LOOK: Record<ApiNotif['kind'], [IconName, string, string, NotifTarget]> = {
   announcements: ['megaphone-outline', '#E3F3FC', '#0369A1', 'home'],
   events: ['calendar-outline', '#E4F7EE', '#067647', 'events'],
@@ -119,6 +127,7 @@ const LOOK: Record<ApiNotif['kind'], [IconName, string, string, NotifTarget]> = 
   visitors: ['shield-checkmark-outline', '#E3F3FC', '#0369A1', 'home'],
   messages: ['mail-outline', '#EEF0FE', '#4F46E5', 'home'],
   payments: ['card-outline', '#E4F7EE', '#067647', 'home'],
+  parking: ['car-outline', '#E3F3FC', '#0369A1', 'home'],
 };
 /** a kind added on the server after this build: shown plainly rather than failing the whole community sync (QA A-01) */
 const PLAIN: [IconName, string, string, NotifTarget] = ['notifications-outline', '#EEF1F6', '#54525E', 'home'];
@@ -173,6 +182,11 @@ export const fetchAiSettings = () => api<{ toneRewrite: boolean; tones: Partial<
 export const rateAnswerLive = (b: { question: string; answer: string; source?: string | null; rating: 'up' | 'down' }) => api('POST', '/v1/answer-feedback', b);
 export const exportLive = () => api<Record<string, unknown>>('GET', '/v1/me/export');
 export const deleteAccountLive = () => api('DELETE', '/v1/me');
+/** deleting the account is asked for here and approved by the society admin: where my request stands */
+export type DeletionState = { state: 'none' } | { state: 'pending'; requestedAt: string } | { state: 'declined'; requestedAt: string; decidedAt: string | null; message: string | null };
+export const deletionLive = () => api<DeletionState>('GET', '/v1/me/deletion-request');
+export const askDeletionLive = (reason = '') => api<DeletionState>('POST', '/v1/me/deletion-request', { reason });
+export const withdrawDeletionLive = () => api('DELETE', '/v1/me/deletion-request');
 export const isMe = (id: string) => id === myId;
 
 export type Impact = { days: number; streak: number; best: number; last14: boolean[]; chats: number; recentQuestions: string[]; total?: number; since?: string | null };

@@ -5,6 +5,7 @@ import { useToast } from '../components/toast-context';
 import { Empty, PageHead, Pill, Stat, IconBtn } from '../components/ui';
 import { ApiError, LIVE } from '../lib/api';
 import { confirmBox, formBox } from '../lib/dialog';
+import { gstinOk, tidyGstin } from '../lib/gstin';
 import { addVendor, invoiceList, logRequest, report, rupees, saveVendor, setInvoice, setVendorActive, vendorList, type Invoice, type Report, type Vendor } from '../lib/maintenance';
 import { useStore } from '../store/context';
 
@@ -21,7 +22,7 @@ export function Maintenance() {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [rep, setRep] = useState<Report | null>(null);
-  const [form, setForm] = useState({ name: '', category: CATEGORIES[1], contact: '', phone: '', serviceArea: '' });
+  const [form, setForm] = useState({ name: '', category: CATEGORIES[1], contact: '', phone: '', serviceArea: '', gstin: '' });
   const [job, setJob] = useState({ title: '', category: CATEGORIES[0], asset: ASSETS[0], location: '', priority: 'Medium' });
 
   const fail = useCallback((e: unknown) => toast(e instanceof ApiError ? e.message : 'That didn’t go through.', undefined, 'warn'), [toast]);
@@ -45,17 +46,20 @@ export function Maintenance() {
   /** change a vendor's details: the name, trade and how to reach them */
   const editVendor = async (v: Vendor) => {
     const r = await formBox({ title: `Edit ${v.name}`, confirm: 'Save changes', fields: [
-      { key: 'name', label: 'Vendor name', value: v.name, required: true },
+      { key: 'name', label: 'Company name', value: v.name, required: true },
       { key: 'category', label: 'Trade', value: v.category, options: CATEGORIES.includes(v.category) ? CATEGORIES : [v.category, ...CATEGORIES] },
       { key: 'contact', label: 'Contact person', value: v.contact },
       { key: 'phone', label: 'Phone', value: v.phone, hint: 'The number you call them on about a job.' },
       { key: 'email', label: 'Email', value: v.email ?? '', placeholder: 'Optional' },
+      { key: 'gstin', label: 'GST number (GSTIN)', value: v.gstin ?? '', placeholder: '15 characters, e.g. 29ABCDE1234F1Z5', hint: 'Leave empty if the vendor isn’t registered for GST.' },
       { key: 'serviceArea', label: 'Service area', value: v.serviceArea },
     ] });
     if (!r) return;
     const name = r.name!.trim(), email = r.email?.trim() ?? '';
     if (name.length < 2) { toast('Give the vendor a name.', undefined, 'warn'); return; }
-    saveVendor(v.id, { name, category: r.category!, contact: r.contact!.trim(), phone: r.phone!.trim(), serviceArea: r.serviceArea!.trim(), ...(email ? { email } : {}) })
+    const gstin = tidyGstin(r.gstin ?? '');
+    if (gstin && !gstinOk(gstin)) { toast('That GST number doesn’t look right. Check all 15 characters.', undefined, 'warn'); return; }
+    saveVendor(v.id, { name, category: r.category!, contact: r.contact!.trim(), phone: r.phone!.trim(), serviceArea: r.serviceArea!.trim(), gstin, ...(email ? { email } : {}) })
       .then(() => { toast('Vendor updated', name); load(); }).catch(fail);
   };
   /** a deactivated vendor keeps their history but can no longer be given a job */
@@ -65,9 +69,11 @@ export function Maintenance() {
   };
   const submitVendor = (e: FormEvent) => {
     e.preventDefault();
-    if (form.name.trim().length < 2) { toast('Enter the vendor’s name.', undefined, 'warn'); return; }
-    addVendor({ name: form.name.trim(), category: form.category, contact: form.contact.trim(), serviceArea: form.serviceArea.trim(), phone: form.phone.trim() })
-      .then(() => { toast('Vendor added', 'You can now assign jobs to them.'); setForm({ name: '', category: CATEGORIES[1], contact: '', phone: '', serviceArea: '' }); load(); })
+    if (form.name.trim().length < 2) { toast('Enter the vendor’s company name.', undefined, 'warn'); return; }
+    const gstin = tidyGstin(form.gstin);
+    if (gstin && !gstinOk(gstin)) { toast('That GST number doesn’t look right. Check all 15 characters.', undefined, 'warn'); return; }
+    addVendor({ name: form.name.trim(), category: form.category, contact: form.contact.trim(), serviceArea: form.serviceArea.trim(), phone: form.phone.trim(), gstin })
+      .then(() => { toast('Vendor added', 'You can now assign jobs to them.'); setForm({ name: '', category: CATEGORIES[1], contact: '', phone: '', serviceArea: '', gstin: '' }); load(); })
       .catch(fail);
   };
   const submitJob = (e: FormEvent) => {
@@ -101,16 +107,16 @@ export function Maintenance() {
 
       {tab === 'vendors' && (
         <>
-          <TableCard rows={vendors} noun="vendor" search={v => [v.name, v.category, v.contact, v.phone, v.serviceArea]} placeholder="Search vendors by name, trade, contact or phone"
+          <TableCard rows={vendors} noun="vendor" search={v => [v.name, v.category, v.contact, v.phone, v.serviceArea, v.gstin]} placeholder="Search vendors by name, trade, contact, phone or GSTIN"
             filters={[{ key: 'trade', label: 'Trade', get: v => v.category }, { key: 'state', label: 'Status', get: v => (v.active ? 'Active' : 'Inactive'), options: ['Active', 'Inactive'] }]}
             sorts={[{ label: 'Most open jobs', by: v => v.openJobs, dir: 'desc' }, { label: 'Best rated', by: v => v.rating ?? 0, dir: 'desc' }, { label: 'Name', by: v => v.name.toLowerCase() }]}
-            csv={{ name: 'vendors', head: ['Vendor', 'Trade', 'Contact', 'Phone', 'Service area', 'Open jobs', 'Rating'], row: v => [v.name, v.category, v.contact, v.phone, v.serviceArea, v.openJobs, v.rating ?? ''] }}>{(page, sl) => (<div className="a-tbl-wrap">
+            csv={{ name: 'vendors', head: ['Vendor', 'GSTIN', 'Trade', 'Contact', 'Phone', 'Service area', 'Open jobs', 'Rating'], row: v => [v.name, v.gstin, v.category, v.contact, v.phone, v.serviceArea, v.openJobs, v.rating ?? ''] }}>{(page, sl) => (<div className="a-tbl-wrap">
             <table className="a-tbl">
               <tbody>
                 <tr><th className="sl">Sl. no.</th><th>Vendor</th><th>Trade</th><th>Contact</th><th>Open jobs</th><th>Rating</th><th /></tr>
                 {page.map((v, rowNo) => (
                   <tr key={v.id} style={v.active ? undefined : { opacity: 0.55 }}><td className="sl num">{sl(rowNo)}</td>
-                    <td><span className="cell-t">{v.name}</span>{v.serviceArea && <div style={{ fontSize: 12, color: 'var(--ink3)' }}>{v.serviceArea}</div>}</td>
+                    <td><span className="cell-t">{v.name}</span>{v.gstin && <div className="num" style={{ fontSize: 12, color: 'var(--ink3)' }}>GSTIN {v.gstin}</div>}{v.serviceArea && <div style={{ fontSize: 12, color: 'var(--ink3)' }}>{v.serviceArea}</div>}</td>
                     <td data-l="Trade">{v.category}</td>
                     <td data-l="Contact">{v.contact || '—'}{v.phone && <div className="num" style={{ fontSize: 12, color: 'var(--ink3)' }}>{v.phone}</div>}</td>
                     <td data-l="Open jobs" className="num">{v.openJobs}</td>
@@ -122,10 +128,11 @@ export function Maintenance() {
             </table>
           </div>)}</TableCard>
           <form onSubmit={submitVendor} className="card" style={{ marginTop: 14, display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', alignItems: 'end' }}>
-            <label>Vendor name<input className="a-in" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. PestAway Services" /></label>
+            <label>Company name<input className="a-in" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. PestAway Services" /></label>
             <label>Trade<select className="a-in" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}>{CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></label>
             <label>Contact person<input className="a-in" value={form.contact} onChange={e => setForm({ ...form, contact: e.target.value })} /></label>
             <label>Phone<input className="a-in" inputMode="tel" maxLength={20} value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="To call them about a job" /></label>
+            <label>GST number (GSTIN)<input className="a-in" maxLength={20} value={form.gstin} onChange={e => setForm({ ...form, gstin: e.target.value.toUpperCase() })} placeholder="Optional · 15 characters" /></label>
             <label>Service area<input className="a-in" value={form.serviceArea} onChange={e => setForm({ ...form, serviceArea: e.target.value })} /></label>
             <button className="a-btn" type="submit">Add vendor</button>
           </form>

@@ -49,6 +49,7 @@ export default function Gate() {
         <Btn icon="add" label={t('gate.preapprove')} onPress={() => router.push('/gate/new')} style={{ flex: 1 }} />
         <Btn variant="ghost" icon="people-outline" label={t('gate.frequent')} onPress={() => router.push('/gate/frequent')} style={{ flex: 1 }} />
       </Row>
+      <Btn variant="ghost" icon="car-outline" label={t('park.mine')} onPress={() => router.push('/gate/cars')} style={{ marginHorizontal: 14, marginTop: 8 }} />
       <View style={{ marginHorizontal: 14, marginTop: 12 }}>
         <Segmented items={[['now', t('gate.tab.now')], ['history', t('gate.tab.history')]]} value={tab} onChange={setTab} />
       </View>

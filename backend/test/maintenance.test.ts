@@ -61,6 +61,19 @@ describe('a repair, from request to paid invoice', () => {
     expect((await t.call('GET', `${A()}/vendor-list`, { token: admin })).body.find((x: { name: string }) => x.name === 'PestAway Services').active).toBe(false);
   });
 
+  it('keeps a vendor’s GST number, checked and tidied', async () => {
+    const bad = await t.call('POST', `${A()}/vendor-list`, { token: admin, body: { name: 'Typo Traders', category: 'Plumbing', phone: '9822200003', gstin: '27AAPFU0939F1ZW' } });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.code).toBe('bad_gstin');
+    const v = await t.call('POST', `${A()}/vendor-list`, { token: admin, body: { name: 'Tidy Traders', category: 'Plumbing', contact: 'Suresh', phone: '9822200003', gstin: ' 27aapfu0939f1zv ' } });
+    expect(v.status).toBe(201);
+    expect(v.body.gstin).toBe('27AAPFU0939F1ZV');
+    expect((await t.call('GET', `${A()}/vendor-list`, { token: admin })).body.find((x: { name: string }) => x.name === 'Tidy Traders').gstin).toBe('27AAPFU0939F1ZV');
+    expect((await t.call('PUT', `${A()}/vendor-list/${v.body.id}`, { token: admin, body: { gstin: '29AAAAA0000A1Z0' } })).body.error.code).toBe('bad_gstin');
+    // no GST registration: an empty number is fine
+    expect((await t.call('PUT', `${A()}/vendor-list/${v.body.id}`, { token: admin, body: { gstin: '' } })).body.gstin).toBe('');
+  });
+
   it('lets the manager record the vendor’s progress, telling the resident each time', async () => {
     const accepted = await t.call('POST', `${A()}/issues/${ref}/vendor-progress`, { token: admin, body: { state: 'Accepted' } });
     expect(accepted.body).toMatchObject({ status: 'In Progress', vendorState: 'Accepted' });
@@ -131,6 +144,19 @@ describe('common areas, emergencies, holds and follow-ups', () => {
     expect((await t.call('POST', `${A()}/issues/${ref}/status`, { token: admin, body: { to: 'On Hold', note: 'Waiting for the starter motor' } })).body.status).toBe('On Hold');
     // back from hold without naming the vendor again
     expect((await t.call('POST', `${A()}/issues/${ref}/status`, { token: admin, body: { to: 'Assigned' } })).body).toMatchObject({ status: 'Assigned', vendor: 'FixIt Electricals' });
+ 
+    // another vendor takes over: only with a reason, which stays with the staff (a note and the audit log)
+    const other = (await t.call('GET', `${A()}/vendor-list`, { token: admin })).body.find((v: { name: string }) => v.name !== 'FixIt Electricals');
+    await t.call('POST', `${A()}/issues/${ref}/status`, { token: admin, body: { to: 'On Hold', note: 'Changing the vendor' } });
+    const bare = await t.call('POST', `${A()}/issues/${ref}/status`, { token: admin, body: { to: 'Assigned', vendorId: other.id } });
+    expect(bare.status).toBe(400);
+    expect(bare.body.error.code).toBe('reason_required');
+    const why = 'FixIt did not turn up twice';
+    const moved = await t.call('POST', `${A()}/issues/${ref}/status`, { token: admin, body: { to: 'Assigned', vendorId: other.id, reason: why } });
+    expect(moved.body).toMatchObject({ status: 'Assigned', vendor: other.name });
+    expect(JSON.stringify(moved.body)).toContain(`Vendor changed from FixIt Electricals to ${other.name}: ${why}`);
+    const log = (await t.call('GET', `${A()}/audit`, { token: admin })).body;
+    expect(JSON.stringify(log)).toContain(`vendor changed from FixIt Electricals to ${other.name} · ${why}`);
   });
 
   it('reminds the manager to chase a silent vendor after 24 hours, and escalates an overdue ticket, once each', async () => {

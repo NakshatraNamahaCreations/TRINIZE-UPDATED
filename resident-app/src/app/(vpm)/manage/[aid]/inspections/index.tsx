@@ -12,7 +12,8 @@ import { C } from '@/theme';
 
 /** A society's inspections, and starting a new one: which checklist, what kind, where. */
 export default function Inspections() {
-  const { aid } = useLocalSearchParams<{ aid: string }>();
+  // `start`: opened from a visit's "Start an inspection" — the form is open straight away
+  const { aid, start } = useLocalSearchParams<{ aid: string; start?: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { t, tx } = useT();
@@ -20,7 +21,7 @@ export default function Inspections() {
   const [rows, setRows] = useState<Head[] | null>(null);
   const [opt, setOpt] = useState<Options | null>(null);
   const [loading, setLoading] = useState(false);
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useState(start === '1');
   const [template, setTemplate] = useState('flat');
   const [type, setType] = useState('Monthly');
   const [unitId, setUnitId] = useState('');
@@ -42,7 +43,9 @@ export default function Inspections() {
     try {
       const made = await begin(aid, { type: types.includes(type) ? type : 'Monthly', template, ...(tpl?.scope === 'unit' ? { unitId } : { place: place.trim() }) });
       setStarting(false);
-      router.push({ pathname: '/manage/[aid]/inspections/[id]', params: { aid, id: made.id } });
+      // from a visit: the checklist takes this screen's place, so Back goes straight to the visit
+      const to = { pathname: '/manage/[aid]/inspections/[id]', params: { aid, id: made.id } } as const;
+      if (start === '1') router.replace(to); else router.push(to);
     } catch (e) { fail(e); }
     setBusy(false);
   };

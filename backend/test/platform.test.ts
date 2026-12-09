@@ -60,7 +60,10 @@ describe('the platform: plans, societies, super admins and support', () => {
     // someone who is not signed in learns nothing about the plan
     expect((await t.call('GET', `/v1/admin/${t.associationId}/issues`)).status).toBe(401);
 
-    await O('PUT', `/associations/${t.associationId}/subscription`, { plan: 'Enterprise', state: 'Active' });
+    // reactivating waits for the society contact's email confirmation
+    expect((await O('PUT', `/associations/${t.associationId}/subscription`, { plan: 'Enterprise', state: 'Active' })).status).toBe(202);
+    expect((await A('GET', '/plan')).body).toMatchObject({ suspended: true });
+    expect((await t.confirmLast()).status).toBe(200);
     expect((await A('GET', '/inspections')).status).toBe(200);
   });
 
@@ -134,11 +137,17 @@ describe('the platform: plans, societies, super admins and support', () => {
 
     const before = (await O('GET', '/associations')).body.length;
     expect((await O('DELETE', `/associations/${t.lakeView}`, { confirm: 'lake view' })).body.error.code).toBe('confirm_name');
-    expect((await O('DELETE', `/associations/${t.lakeView}`, { confirm: 'Lake View Residency' })).status).toBe(204);
+    // nobody to confirm a removal until the society has a contact email
+    expect((await O('DELETE', `/associations/${t.lakeView}`, { confirm: 'Lake View Residency' })).body.error.code).toBe('no_contact_email');
+    await O('PUT', `/associations/${t.lakeView}`, { adminName: 'Office', adminEmail: 'office@lakeview.example' });
+    expect((await O('DELETE', `/associations/${t.lakeView}`, { confirm: 'Lake View Residency' })).status).toBe(202);
+    expect((await O('GET', '/associations')).body).toHaveLength(before); // not until its contact confirms
+    expect((await t.confirmLast()).html).toContain('removed');
     expect((await O('GET', '/associations')).body).toHaveLength(before - 1);
     expect((await O('GET', '/invoices')).body.some((i: { associationId: string }) => i.associationId === t.lakeView)).toBe(false);
     // a society with real records under it goes too: flats, bills, tickets, staff sign-ins
-    expect((await O('DELETE', `/associations/${t.associationId}`, { confirm: 'Prestige Lakeside Habitat' })).status).toBe(204);
+    expect((await O('DELETE', `/associations/${t.associationId}`, { confirm: 'Prestige Lakeside Habitat' })).status).toBe(202);
+    expect((await t.confirmLast()).status).toBe(200);
     // its secretary has no console left to sign in to
     expect((await t.call('POST', '/v1/auth/staff/login', { body: { email: DEMO.adminEmail, password: DEMO.adminPassword } })).status).toBe(401);
     expect((await O('GET', '/bootstrap')).status).toBe(200);
@@ -178,7 +187,9 @@ describe('the platform: plans, societies, super admins and support', () => {
       admin: { name: 'Kavita Joshi', email: 'kavita@orchid.test' }, adminPassword: 'Orchid@2026',
       facts: { pool: '6:30–9:30 AM and 5:00–8:00 PM, closed on Tuesdays.', office: 'Mon–Sat, 10 AM – 6 PM', gym: '   ' },
     });
-    expect(made.status).toBe(201);
+    expect(made.status).toBe(202);
+    await t.confirmLast();
+    made.body = (await O('GET', '/associations')).body.find((a: { name: string }) => a.name === 'Orchid Greens Residency');
     const kavita = (await t.staffIn('kavita@orchid.test', 'Orchid@2026')).accessToken;
     const K = (m: Call, path: string, body?: unknown) => t.call(m, `/v1/admin/${made.body.id}${path}`, { token: kavita, body });
     const docs = (await K('GET', '/knowledge')).body;
