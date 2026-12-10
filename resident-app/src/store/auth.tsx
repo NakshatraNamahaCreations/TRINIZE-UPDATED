@@ -21,7 +21,7 @@ type Auth = {
   /** 10-digit number awaiting verification, or the signed-in number */
   phone: string;
   requestOtp: (phone: string) => Promise<Outcome>;
-  /** a test number's code, sent back by the server instead of by SMS (its SHOW_CODE_PHONES list); null for everyone else */
+  /** the sign-in code, when the server sends it back to show on screen (its SHOW_CODE_PHONES setting); null otherwise */
   testCode: string | null;
   verifyOtp: (code: string) => Promise<Outcome>;
   /** Swaps the auth stack for the app — screens call it after their success animation. */

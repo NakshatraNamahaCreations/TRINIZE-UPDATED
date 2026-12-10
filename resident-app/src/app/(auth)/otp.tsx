@@ -137,7 +137,7 @@ export default function Otp() {
           <Pressable hitSlop={12} accessibilityLabel={t('common.back')} onPress={() => router.back()} style={s.back}>
             <Icon name="chevron-back" size={22} color={C.ink} />
           </Pressable>
-          {/* a test number (the server's SHOW_CODE_PHONES): its code is shown here instead of sent by SMS */}
+          {/* the server sent the code back (its SHOW_CODE_PHONES setting): shown here, with Fill */}
           {!!testCode && (
             <View style={s.testCode} accessible accessibilityLabel={t('otp.testCode', { code: testCode.split('').join(' ') })}>
               <Icon name="key" size={15} color={C.ai} />

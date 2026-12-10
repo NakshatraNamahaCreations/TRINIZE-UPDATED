@@ -16,6 +16,7 @@ const handle = await openDb(config.DATABASE_URL, { migrate: config.DATABASE_URL.
 const ai = aiFrom(config);
 const messenger = messengerFrom(config);
 const app = await buildApp({ config, db: handle.db, sms: smsFrom(config), ai, messenger });
+if (config.showCodeFor === 'all') app.log.warn('SHOW_CODE_PHONES=all: every sign-in code is shown in the app — anyone with a resident’s number can sign in as them. Turn it off once SMS delivery works.');
 app.log.info(ai.enabled ? `AI features on (answers: ${config.AI_MODEL}, moderation and rewrite: ${config.AI_MODEL_FAST || config.AI_MODEL})` : 'AI features on built-in rules (no OPENAI_API_KEY)');
 
 // automatic follow-ups: vendor reminders after 24 quiet hours, escalation of overdue tickets

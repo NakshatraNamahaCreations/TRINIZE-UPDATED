@@ -104,10 +104,11 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
 
     const code = config.fixedOtp ?? sixDigits();
     await db.insert(otpCodes).values({ phone, codeHash: hashOtp(config.JWT_SECRET, phone, code), expiresAt: new Date(Date.now() + OTP_TTL_S * 1000) });
-    // a listed test number: the code comes back to the screen instead of by SMS (SHOW_CODE_PHONES)
-    if (config.showCodeFor.has(phone)) return { sent: false, testCode: code, expiresIn: OTP_TTL_S, resendIn: RESEND_S };
+    // SHOW_CODE_PHONES: a listed test number gets its code on the screen instead of by SMS;
+    // "all" shows every number its code on the screen, and the SMS still goes as well
+    if (config.showCodeFor !== 'all' && config.showCodeFor.has(phone)) return { sent: false, testCode: code, expiresIn: OTP_TTL_S, resendIn: RESEND_S };
     await sms.sendOtp(phone, code);
-    return { sent: true, expiresIn: OTP_TTL_S, resendIn: RESEND_S };
+    return { sent: true, ...(config.showCodeFor === 'all' ? { testCode: code } : {}), expiresIn: OTP_TTL_S, resendIn: RESEND_S };
   });
 
   /** Step 2: check the code and start a session. */
