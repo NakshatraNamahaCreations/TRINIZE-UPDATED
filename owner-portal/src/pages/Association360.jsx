@@ -13,6 +13,7 @@ import { EditSociety, RaiseInvoice, RemoveSociety } from './AccountActions';
 import { DocumentsPanel } from './Documents';
 import { ManageSubscription } from './Subscriptions';
 import { SetUpUnits } from './SetUpUnits';
+import { SocietyLocation } from './SocietyLocation';
 
 /** The account's subscription at a glance; changing it is its own guided flow. */
 function Subscription({ a }) {
@@ -188,6 +189,8 @@ export function Association360() {
           <div className="kv"><span>Email</span><b>{a.em || '—'}</b></div>
         </div>
       </div>
+
+      {LIVE && a.detail && <SocietyLocation a={a} onDone={reload} />}
 
       {LIVE && a.detail && (
         <div id="plots" style={{ marginBottom: 14, scrollMarginTop: 90 }}>

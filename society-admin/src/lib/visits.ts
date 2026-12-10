@@ -78,35 +78,7 @@ function demoBoard(): SiteBoard {
 /* ---------- API ---------- */
 export const opsStats = () => (LIVE ? api<OpsStats>('GET', `${A()}/stats/operations`) : Promise.resolve(DEMO_OPS));
 export const siteBoard = (days = 14) => (LIVE ? api<SiteBoard>('GET', `${A()}/site-visits?days=${days}`) : Promise.resolve(demoBoard()));
-export const savePlan = (p: SitePlan) => api<SitePlan>('PUT', `${A()}/site-visits/plan`, p);
-export const clearPlan = () => api('DELETE', `${A()}/site-visits/plan`);
-export const setDay = (date: string, o: { status?: SiteDay['status']; note?: string; start?: string; end?: string }) => api('PUT', `${A()}/site-visits/days/${date}`, o);
-export const addItem = (o: { date: string; time?: string; title: string; location?: string; kind: Exclude<SiteKind, 'Request'>; issueRef?: string }) => api<SiteItem>('POST', `${A()}/site-visits/items`, o);
-export const updateItem = (id: string, o: { status?: 'Scheduled' | 'Done' | 'Follow-up' | 'Declined'; date?: string; time?: string | null; reply?: string }) => api<SiteItem>('PUT', `${A()}/site-visits/items/${id}`, o);
-export const removeItem = (id: string) => api('DELETE', `${A()}/site-visits/items/${id}`);
-export const setSiteLocation = (lat: number, lng: number) => api('PUT', `${A()}/site-location`, { lat, lng });
-export const clearSiteLocation = () => api('DELETE', `${A()}/site-location`);
+// the visits are planned in the property manager app and the location is set by Trinize: this console only reads them
 
 /** "312 m" / "1.4 km" */
 export const metres = (m: number) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
-/**
- * Coordinates from what an admin pastes: "12.97, 77.59", or a Google Maps link
- * (…/@12.97,77.59,17z · …?q=12.97,77.59 · …!3d12.97!4d77.59). Short maps.app.goo.gl links carry no coordinates.
- */
-export function parseSpot(text: string): { lat: number; lng: number } | null {
-  let t = text.trim();
-  try { t = decodeURIComponent(t); } catch { /* not encoded */ }
-  const tries = [
-    /!3d(-?\d{1,3}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/,
-    /[?&](?:q|query|ll|destination)=(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)/,
-    /@(-?\d{1,3}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/,
-    /^(-?\d{1,3}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)$/,
-  ];
-  for (const re of tries) {
-    const m = re.exec(t);
-    if (!m) continue;
-    const lat = Number(m[1]), lng = Number(m[2]);
-    if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0)) return { lat, lng };
-  }
-  return null;
-}

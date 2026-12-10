@@ -178,3 +178,7 @@ export const leadPaid = id => api('POST', `/v1/ops/leads/${id}/paid`);
 export const leadLost = (id, reason) => api('POST', `/v1/ops/leads/${id}/lost`, { reason });
 export const leadReopen = id => api('POST', `/v1/ops/leads/${id}/reopen`);
 export const removeLead = id => api('DELETE', `/v1/ops/leads/${id}`);
+
+/* ---------- the society's location: the point the property manager's visit check-ins are measured against ---------- */
+export const setSiteLocation = (id, lat, lng) => api('PUT', `/v1/admin/${id}/site-location`, { lat, lng });
+export const clearSiteLocation = id => api('DELETE', `/v1/admin/${id}/site-location`);

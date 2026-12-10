@@ -5,15 +5,16 @@ import { todayIst } from '../src/routes/sitevisits.js';
 import { testApp } from './helpers.js';
 
 let t: Awaited<ReturnType<typeof testApp>>;
-let admin: string, vpm: string, resident: string, neighbour: string;
+let admin: string, ops: string, vpm: string, resident: string, neighbour: string;
 beforeAll(async () => {
   t = await testApp();
   admin = (await t.staffIn()).accessToken;
+  ops = (await t.staffIn(DEMO.operatorEmail, DEMO.operatorPassword)).accessToken; // Trinize sets the society's location
   vpm = (await t.signIn(DEMO.vpmPhone)).accessToken;
   resident = (await t.signIn(DEMO.residentPhone)).accessToken;
   neighbour = (await t.signIn('9900112233')).accessToken; // Rohit Sharma, another flat
   // where the society is, for checking in and out of a visit (set by its admin)
-  expect((await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: admin, body: SITE })).status).toBe(200);
+  expect((await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: ops, body: SITE })).status).toBe(200);
 });
 afterAll(() => t.close());
 
@@ -339,7 +340,7 @@ describe('checking in and out only at the society (within 200 m)', () => {
     // the manager is checked against the point, so they can't move it
     const byVpm = await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: vpm, body: { lat: 1, lng: 1 } });
     expect(byVpm.status).toBe(403);
-    expect((await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: admin, body: { lat: 0, lng: 0 } })).status).toBe(400);
+    expect((await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: ops, body: { lat: 0, lng: 0 } })).status).toBe(400);
     const board = (await t.call('GET', A(), { token: vpm })).body;
     expect(board.site).toEqual({ ...SITE, radius: 200 });
     const res = JSON.stringify((await t.call('GET', '/v1/manager', { token: resident })).body);
@@ -376,12 +377,12 @@ describe('checking in and out only at the society (within 200 m)', () => {
   });
 
   it('can’t be confirmed until the society office sets where the society is', async () => {
-    expect((await t.call('DELETE', `/v1/admin/${t.associationId}/site-location`, { token: admin })).status).toBe(204);
+    expect((await t.call('DELETE', `/v1/admin/${t.associationId}/site-location`, { token: ops })).status).toBe(204);
     const day = todayIst();
     await t.db.execute(sql`delete from site_visits where association_id = ${t.associationId} and date = ${day}`);
     const r = await t.call('POST', `${A()}/days/${day}/check-in`, { token: vpm, body: HERE });
     expect(r.body.error.code).toBe('no_site_location');
     expect((await t.call('GET', A(), { token: vpm })).body.site).toBeNull();
-    await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: admin, body: SITE });
+    await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: ops, body: SITE });
   });
 });

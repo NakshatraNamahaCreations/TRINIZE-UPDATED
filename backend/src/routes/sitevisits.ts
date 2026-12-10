@@ -22,7 +22,6 @@ const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Give the date as YYYY-MM-DD
 const Time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Give the time as HH:MM');
 const Ref = z.string().regex(/^ISS-\d+$/i, 'Give the request number, e.g. ISS-1043');
 const READERS: StaffRole[] = ['admin', 'committee', 'moderator', 'auditor', 'operator'];
-const WRITERS: StaffRole[] = ['admin', 'committee', 'operator'];
 const OPEN_STATUSES = ['Submitted', 'Acknowledged', 'Assigned', 'In Progress', 'On Hold'] as const;
 
 /* ---------- days, on the society's (IST) calendar ---------- */
@@ -250,10 +249,18 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
     };
   });
 
-  /** where the society is: the society's own admins set it (not the manager, who is checked against it) */
+  /** a change to the visits: the property manager (or Trinize); the society office is told who to ask */
+  const writer = async (req: FastifyRequest) => {
+    const r = await staff(req, READERS);
+    if (r.s.role !== 'vpm' && r.s.role !== 'operator') throw forbidden('Your property manager plans the on-site visits in their app — ask them to change it.');
+    return r;
+  };
+
+  /** where the society is: Trinize sets it (at onboarding, or later in the Operator Console). Not the manager, whose
+      check-ins are measured against it, and not the society office, which follows the visits read-only */
   const siteSetter = async (req: FastifyRequest) => {
-    const { aid, s } = await staff(req, ['admin', 'committee', 'operator']);
-    if (s.role === 'vpm') throw forbidden('The society office sets the society’s location — ask them to change it.');
+    const { aid, s } = await staff(req, READERS);
+    if (s.role !== 'operator') throw forbidden('Trinize sets the society’s location — ask them to change it.');
     return { aid, s };
   };
   app.put('/admin/:aid/site-location', async req => {
@@ -272,7 +279,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
 
   /** the regular slot */
   app.put('/admin/:aid/site-visits/plan', async req => {
-    const { aid, s } = await staff(req, WRITERS);
+    const { aid, s } = await writer(req);
     const b = parse(z.object({ weekday: z.number().int().min(0).max(6), start: Time, end: Time }), req.body);
     if (b.start >= b.end) throw badRequest('bad_hours', 'The visit has to end after it starts.');
     // one manager, one place at a time: a slot that overlaps the same manager's regular visit to another society is
@@ -292,7 +299,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
     return b;
   });
   app.delete('/admin/:aid/site-visits/plan', async (req, reply) => {
-    const { aid, s } = await staff(req, WRITERS);
+    const { aid, s } = await writer(req);
     await db.delete(sitePlans).where(eq(sitePlans.associationId, aid));
     await audit(db, aid, s.userId, s.name, 'Stopped the regular on-site visit');
     return reply.status(204).send();
@@ -304,7 +311,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
    * the time between check-in and check-out counts towards the manager's hours on site.
    */
   app.post('/admin/:aid/site-visits/days/:date/check-in', async req => {
-    const { aid, s } = await staff(req, WRITERS);
+    const { aid, s } = await writer(req);
     const { date } = parse(Aid.extend({ date: Day }), req.params);
     if (date !== todayIst()) throw conflict('not_today', 'You can only check in on the day of the visit.');
     const v = await ensureVisit(aid, date);
@@ -346,7 +353,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
 
   /** leave: with the report sent to residents now (the default), or kept as a draft to send later */
   app.post('/admin/:aid/site-visits/days/:date/check-out', async req => {
-    const { aid, s } = await staff(req, WRITERS);
+    const { aid, s } = await writer(req);
     const { date } = parse(Aid.extend({ date: Day }), req.params);
     const { report, publish } = parse(z.object({ report: Report, publish: z.boolean().default(true) }), req.body);
     const [v] = await db.select().from(siteVisits).where(and(eq(siteVisits.associationId, aid), eq(siteVisits.date, date)));
@@ -386,7 +393,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
 
   /** a finished visit's report: change the draft, and send it to residents (once sent, it is final) */
   app.post('/admin/:aid/site-visits/days/:date/report', async req => {
-    const { aid, s } = await staff(req, WRITERS);
+    const { aid, s } = await writer(req);
     const { date } = parse(Aid.extend({ date: Day }), req.params);
     const b = parse(z.object({ report: Report, publish: z.boolean().default(false) }), req.body);
     const [v] = await db.select().from(siteVisits).where(and(eq(siteVisits.associationId, aid), eq(siteVisits.date, date)));
@@ -399,7 +406,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
 
   /** add a visit day, change its hours, cancel it or mark it done */
   app.put('/admin/:aid/site-visits/days/:date', async req => {
-    const { aid, s } = await staff(req, WRITERS);
+    const { aid, s } = await writer(req);
     const { date } = parse(Aid.extend({ date: Day }), req.params);
     const b = parse(z.object({ start: Time.optional(), end: Time.optional(), status: z.enum(['Planned', 'Done', 'Cancelled']).optional(), note: z.string().trim().max(300).optional() }), req.body);
     const v = await ensureVisit(aid, date, b);
@@ -426,7 +433,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
 
   /** put something on a visit's agenda */
   app.post('/admin/:aid/site-visits/items', async (req, reply) => {
-    const { aid, s } = await staff(req, WRITERS);
+    const { aid, s } = await writer(req);
     const b = parse(z.object({
       date: Day, time: Time.optional(), title: z.string().trim().min(3).max(120), location: z.string().trim().max(120).default(''),
       kind: z.enum(['Inspection', 'Meeting', 'Follow-up']), issueRef: Ref.optional(), note: z.string().trim().max(500).default(''),
@@ -453,7 +460,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
 
   /** answer a resident's request, move an item to another day or time, or tick it off */
   app.put('/admin/:aid/site-visits/items/:id', async req => {
-    const { aid, s } = await staff(req, WRITERS);
+    const { aid, s } = await writer(req);
     const { id } = parse(AidId, req.params);
     const b = parse(z.object({
       status: z.enum(['Scheduled', 'Done', 'Follow-up', 'Declined']).optional(), date: Day.optional(), time: Time.nullable().optional(),
@@ -488,7 +495,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
   });
 
   app.delete('/admin/:aid/site-visits/items/:id', async (req, reply) => {
-    const { aid, s } = await staff(req, WRITERS);
+    const { aid, s } = await writer(req);
     const { id } = parse(AidId, req.params);
     const [gone] = await db.delete(siteItems).where(and(eq(siteItems.id, id), eq(siteItems.associationId, aid))).returning();
     if (!gone) throw notFound('That visit item');

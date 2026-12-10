@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEMO } from '../src/db/seed.js';
 import { GATE_DEMO } from '../src/db/seed-gate.js';
 import { noAi, type Ai } from '../src/lib/ai.js';
 import { periodIn } from '../src/lib/copilot.js';
@@ -180,9 +181,9 @@ describe('the staff assistant', () => {
 
 describe('inspections', () => {
   let t: T;
-  let admin = '', ananya = '', karthik = '', rohit = '';
+  let manager = '', ananya = '', karthik = '', rohit = '';
   let flat = '';
-  const A = (m: Call, path: string, body?: unknown, token = admin) => t.call(m, `/v1/admin/${t.associationId}${path}`, { token, body });
+  const A = (m: Call, path: string, body?: unknown, token = manager) => t.call(m, `/v1/admin/${t.associationId}${path}`, { token, body });
   type Sec = { name: string; items: { id: string; item: string; photoRequired: boolean; condition: string | null; finding: string; severity: string | null; recommendation: string | null; category: string | null; workOrder: { ref: string; status: string; approval?: string } | null }[] };
   const items = (r: { sections: Sec[] }) => r.sections.flatMap(s => s.items.map(i => ({ ...i, section: s.name })));
   const item = (r: { sections: Sec[] }, section: string, name: string) => items(r).find(i => i.section === section && i.item === name)!;
@@ -198,11 +199,14 @@ describe('inspections', () => {
 
   beforeAll(async () => {
     t = await testApp();
-    admin = (await t.staffIn()).accessToken;
+    manager = (await t.signIn(DEMO.vpmPhone)).accessToken; // inspections are run by the property manager
     ananya = (await t.signIn()).accessToken;
     karthik = (await t.signIn('9845012345')).accessToken;
     rohit = (await t.signIn('9900112233')).accessToken;
-    flat = ((await A('GET', '/finance/units')).body as { code: string; id: string }[]).find(u => u.code === 'T4-1108')!.id;
+    // the flat list comes from the office's finance view (the manager doesn't see finance)
+    const office = (await t.staffIn()).accessToken;
+    const fu = await A('GET', '/finance/units', undefined, office);
+    flat = (fu.body as { code: string; id: string }[]).find(u => u.code === 'T4-1108')!.id;
   });
   afterAll(async () => { await t?.close(); });
 
@@ -234,7 +238,7 @@ describe('inspections', () => {
 
   it('move-in: walk through, submit only when complete, and share the report for acknowledgement', async () => {
     const started = (await A('POST', '/inspections', { type: 'Move-in', template: 'flat', unitId: flat })).body;
-    expect(started).toMatchObject({ type: 'Move-in', where: 'Tower 4, Flat 1108', unit: 'T4-1108', inspector: 'Sanjana Rao' });
+    expect(started).toMatchObject({ type: 'Move-in', where: 'Tower 4, Flat 1108', unit: 'T4-1108', inspector: 'Imran Qureshi' }); // the property manager runs it
     expect(started.sections.map((s: Sec) => s.name)).toEqual(['Living room', 'Kitchen', 'Bedroom', 'Bathroom', 'Balcony', 'Parking']);
     const early = await A('POST', `/inspections/${started.id}/submit`);
     expect(early.body.error).toMatchObject({ code: 'incomplete' });
@@ -306,7 +310,7 @@ describe('inspections', () => {
 
     const list = (await A('GET', '/inspections')).body as { ref: string; counts: { findings: number; workOrders: number } }[];
     expect(list.find(l => l.ref === 'INS-103')!.counts).toMatchObject({ findings: 4, workOrders: 2 });
-    const csv = await t.app.inject({ method: 'GET', url: `/v1/admin/${t.associationId}/inspections/${out.id}/report.csv`, headers: { authorization: 'Bearer ' + admin } });
+    const csv = await t.app.inject({ method: 'GET', url: `/v1/admin/${t.associationId}/inspections/${out.id}/report.csv`, headers: { authorization: 'Bearer ' + manager } });
     expect(csv.body).toContain('"Bathroom","Sink & taps","Poor","Tap leaking at the base"');
     expect(csv.body).toContain(tapOrder.ref);
   });
@@ -333,8 +337,8 @@ describe('with a model connected', () => {
     };
     const t = await testApp({ ai: fake });
     try {
-      const admin = (await t.staffIn()).accessToken;
-      const A = (m: Call, path: string, body?: unknown, token = admin) => t.call(m, `/v1/admin/${t.associationId}${path}`, { token, body });
+      const manager = (await t.signIn(DEMO.vpmPhone)).accessToken; // inspections are run by the property manager
+      const A = (m: Call, path: string, body?: unknown, token = manager) => t.call(m, `/v1/admin/${t.associationId}${path}`, { token, body });
       mkdirSync('uploads-test', { recursive: true });
       for (const f of ['tap.jpg', 'wall.jpg']) writeFileSync('uploads-test/' + f, Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
 

@@ -24,14 +24,22 @@ const Sections = z.array(z.object({
 
 /**
  * Inspections.
- *   /v1/admin/:aid/inspections/*   the office and the property manager (on the phone or the console)
+ *   /v1/admin/:aid/inspections/*   run by the property manager (or Trinize); the society office reads them
  *   /v1/inspections                the resident or owner: reports shared with them, and acknowledging one
  */
 export const inspectionRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync => async app => {
   const uid = (req: FastifyRequest) => userIdFrom(req, config.JWT_SECRET);
-  const staff = async (req: FastifyRequest, roles: StaffRole[] = ['admin', 'operator']) => {
+  /* inspections are run by the property manager (Trinize can step in); the society office reads the reports.
+     'vpm' is named on purpose — without 'admin' in the list, a manager is let in only because of it */
+  const staff = async (req: FastifyRequest, roles: StaffRole[] = ['vpm', 'operator']) => {
     const { aid } = parse(Aid, req.params);
     return { aid, s: await staffOf(db, await uid(req), aid, roles) };
+  };
+  /** a change to an inspection or a checklist: the property manager (or Trinize); the society office is told who does it */
+  const runner = async (req: FastifyRequest) => {
+    const r = await staff(req, ['admin', 'committee', 'operator']);
+    if (r.s.role !== 'vpm' && r.s.role !== 'operator') throw forbidden('Inspections are done by your property manager in their app — the society console shows them read-only.');
+    return r;
   };
   const reader = (req: FastifyRequest) => staff(req, ['admin', 'committee', 'operator']);
   const ownFile = (u: string) => { if (!isOwnFile(config, u)) throw badRequest('invalid_file', 'Photos must come from /v1/uploads.'); return u; };
@@ -95,14 +103,14 @@ export const inspectionRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =
 
   /** a society's own checklist */
   app.post('/admin/:aid/inspections/templates', async (req, reply) => {
-    const { aid, s } = await staff(req);
+    const { aid, s } = await runner(req);
     const b = parse(z.object({ name: z.string().trim().min(3).max(60), scope: z.enum(['unit', 'common']), sections: Sections }), req.body);
     const [t] = await db.insert(inspectionTemplates).values({ associationId: aid, ...b, byName: s.name }).returning();
     await audit(db, aid, s.userId, s.name, `inspection checklist added · ${b.name}`);
     return reply.status(201).send({ key: t!.id, name: t!.name, scope: t!.scope, builtIn: false, sections: t!.sections });
   });
   app.delete('/admin/:aid/inspections/templates/:id', async (req, reply) => {
-    const { aid, s } = await staff(req);
+    const { aid, s } = await runner(req);
     const [t] = await db.delete(inspectionTemplates).where(and(eq(inspectionTemplates.id, parse(Id, req.params).id), eq(inspectionTemplates.associationId, aid))).returning();
     if (!t) throw notFound('That checklist');
     await audit(db, aid, s.userId, s.name, `inspection checklist removed · ${t.name}`);
@@ -111,7 +119,7 @@ export const inspectionRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =
 
   /** start one: where, what kind, which checklist. The checklist is copied in, so later edits to it never change a report. */
   app.post('/admin/:aid/inspections', async (req, reply) => {
-    const { aid, s } = await staff(req);
+    const { aid, s } = await runner(req);
     const b = parse(z.object({ type: z.enum(INSPECTION_TYPES), template: z.string().min(1).max(60), unitId: z.uuid().optional(), place: z.string().trim().max(80).optional() }), req.body);
     let tpl: { name: string; scope: 'unit' | 'common'; sections: TemplateSection[] } | undefined = BUILT_IN.find(t => t.key === b.template);
     if (!tpl && z.uuid().safeParse(b.template).success) [tpl] = await db.select().from(inspectionTemplates).where(and(eq(inspectionTemplates.id, b.template), eq(inspectionTemplates.associationId, aid)));
@@ -150,7 +158,7 @@ export const inspectionRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =
 
   /** rate one item, write a note, add or remove photos — each change is saved as it is made */
   app.put('/admin/:aid/inspections/:id/items/:item', async req => {
-    const { aid } = await staff(req);
+    const { aid } = await runner(req);
     const p = parse(Id.extend({ item: z.uuid() }), req.params);
     const i = await find(aid, p.id);
     if (i.status === 'Submitted') throw conflict('submitted', 'This inspection has been submitted and can no longer be changed.');
@@ -164,7 +172,7 @@ export const inspectionRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =
 
   /** look at what has been captured so far and write the findings — can be run as often as wanted before submitting */
   app.post('/admin/:aid/inspections/:id/analyse', { config: { rateLimit: { max: 6, timeWindow: '1 minute' } } }, async req => {
-    const { aid } = await staff(req);
+    const { aid } = await runner(req);
     const i = await find(aid, parse(Id, req.params).id);
     if (i.status === 'Submitted') throw conflict('submitted', 'This inspection has already been submitted.');
     await analyse(db, ai, config, i.id);
@@ -173,7 +181,7 @@ export const inspectionRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =
 
   /** finish: refuse while anything required is missing, then write the findings and the summary */
   app.post('/admin/:aid/inspections/:id/submit', { config: { rateLimit: { max: 6, timeWindow: '1 minute' } } }, async req => {
-    const { aid, s } = await staff(req);
+    const { aid, s } = await runner(req);
     const i = await find(aid, parse(Id, req.params).id);
     if (i.status === 'Submitted') throw conflict('submitted', 'This inspection has already been submitted.');
     const missing = coverage(await itemsOf(i.id));
@@ -188,7 +196,7 @@ export const inspectionRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =
 
   /** who may read the report in the app. Sharing tells them. */
   app.put('/admin/:aid/inspections/:id/share', async req => {
-    const { aid, s } = await staff(req);
+    const { aid, s } = await runner(req);
     const i = await find(aid, parse(Id, req.params).id);
     const b = parse(z.object({ owner: z.boolean(), tenant: z.boolean() }), req.body);
     if (i.status !== 'Submitted') throw conflict('not_submitted', 'Submit the inspection before sharing its report.');
@@ -203,7 +211,7 @@ export const inspectionRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =
 
   /** findings → work orders, one each, with the photos and notes attached. An estimate goes through the usual approvals. */
   app.post('/admin/:aid/inspections/:id/work-orders', async (req, reply) => {
-    const { aid, s } = await staff(req);
+    const { aid, s } = await runner(req);
     const i = await find(aid, parse(Id, req.params).id);
     const b = parse(z.object({ items: z.array(z.object({ id: z.uuid(), estimate: z.number().int().min(0).max(100_000_000).optional(), vendorId: z.uuid().optional() })).min(1).max(60) }), req.body);
     if (i.status !== 'Submitted') throw conflict('not_submitted', 'Submit the inspection first — work orders are raised from its findings.');

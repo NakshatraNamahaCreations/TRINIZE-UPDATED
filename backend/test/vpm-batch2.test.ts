@@ -12,8 +12,9 @@ beforeAll(async () => {
   t = await testApp();
   vpm = (await t.signIn(DEMO.vpmPhone)).accessToken;
   resident = (await t.signIn(DEMO.residentPhone)).accessToken;
-  const admin = (await t.staffIn()).accessToken;
-  expect((await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: admin, body: { lat: 12.9716, lng: 77.5946 } })).status).toBe(200);
+  // Trinize sets the society's location
+  const ops = (await t.staffIn(DEMO.operatorEmail, DEMO.operatorPassword)).accessToken;
+  expect((await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: ops, body: { lat: 12.9716, lng: 77.5946 } })).status).toBe(200);
 });
 const HERE = { lat: 12.9720, lng: 77.5946, accuracy: 12 };
 afterAll(() => t.close());
