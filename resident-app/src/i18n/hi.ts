@@ -188,6 +188,8 @@ export const hi: Record<Key, string> = {
   'otp.resend': 'कोड दोबारा भेजें',
   'otp.cta': 'सत्यापित करें और आगे बढ़ें',
   'otp.demo': 'डेमो संस्करण — कोड {code} डालें',
+  'otp.testCode': 'टेस्ट नंबर · कोड {code}',
+  'otp.fill': 'भरें',
   'otp.newCode': 'नया कोड आ रहा है',
 
   'header.notifications': 'सूचनाएँ',

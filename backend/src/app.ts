@@ -94,6 +94,8 @@ export async function buildApp(given: Omit<Deps, 'ai' | 'messenger' | 'quota'> &
     const path = req.url.split('?')[0]!;
     if (claims.scp === 'admin' && path.startsWith('/v1/ops')) throw new HttpError(403, 'wrong_console', 'This is for the Operator console. Sign in there.');
     if (claims.scp === 'ops' && !['/v1/ops', '/v1/admin', '/v1/auth'].some(p => path.startsWith(p))) throw new HttpError(403, 'wrong_console', 'The Operator console can’t open this.');
+    // the property managers' portal: their own screens, the societies they manage, their alerts and uploads — nothing else
+    if (claims.scp === 'vpm' && !['/v1/vpm', '/v1/admin', '/v1/auth', '/v1/notifications', '/v1/uploads'].some(p => path.startsWith(p))) throw new HttpError(403, 'wrong_console', 'The property manager portal can’t open this.');
   });
   await app.register(multipart, { limits: { fileSize: 8 * 1024 * 1024, files: 1 } });
   // live gate updates; the sockets only ever receive a line or two from a client

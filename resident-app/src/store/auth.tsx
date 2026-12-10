@@ -21,6 +21,8 @@ type Auth = {
   /** 10-digit number awaiting verification, or the signed-in number */
   phone: string;
   requestOtp: (phone: string) => Promise<Outcome>;
+  /** a test number's code, sent back by the server instead of by SMS (its SHOW_CODE_PHONES list); null for everyone else */
+  testCode: string | null;
   verifyOtp: (code: string) => Promise<Outcome>;
   /** Swaps the auth stack for the app — screens call it after their success animation. */
   completeSignIn: () => void;
@@ -36,6 +38,7 @@ export function AuthProvider({ initial, children }: { initial?: SavedAuth; child
   const [phone, setPhone] = useState(initial?.phone ?? '');
   const [tokens, setTok] = useState<Tokens | null>(initial?.tokens ?? null);
   const [role, setRole] = useState<Role>(initial?.role ?? 'resident');
+  const [testCode, setTestCode] = useState<string | null>(null);
   // stay signed in across restarts; the phone is kept so OTP and Profile can show it
   useEffect(() => { saveAuth({ signedIn, phone, tokens, role }); }, [signedIn, phone, tokens, role]);
 
@@ -48,7 +51,8 @@ export function AuthProvider({ initial, children }: { initial?: SavedAuth; child
   const requestOtp = useCallback(async (p: string): Promise<Outcome> => {
     if (!LIVE) { await wait(700); setPhone(p); return { ok: true }; }
     try {
-      await api('POST', '/v1/auth/otp/request', { phone: p }, { auth: false });
+      const r = await api<{ testCode?: string }>('POST', '/v1/auth/otp/request', { phone: p }, { auth: false });
+      setTestCode(r?.testCode ?? null);
       setPhone(p);
       return { ok: true };
     } catch (e) {
@@ -91,7 +95,7 @@ export function AuthProvider({ initial, children }: { initial?: SavedAuth; child
   }, [phone]);
 
   const value = useMemo<Auth>(() => ({
-    signedIn, phone, role, requestOtp, verifyOtp,
+    signedIn, phone, role, requestOtp, verifyOtp, testCode,
     completeSignIn: () => setSignedIn(true),
     signOut: () => {
       // tell the server to end this device's session; signing out locally doesn't wait for it
@@ -101,9 +105,10 @@ export function AuthProvider({ initial, children }: { initial?: SavedAuth; child
       setTokens(null);
       setSignedIn(false);
       setPhone('');
+      setTestCode(null);
       setRole('resident');
     },
-  }), [signedIn, phone, role, tokens, requestOtp, verifyOtp]);
+  }), [signedIn, phone, role, tokens, requestOtp, verifyOtp, testCode]);
 
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
 }

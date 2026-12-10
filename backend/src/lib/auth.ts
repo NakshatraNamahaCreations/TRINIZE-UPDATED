@@ -13,7 +13,7 @@ const REFRESH_DAYS = 30;
 
 /* ---------- tokens ---------- */
 /** `claims`: a console session's id (sid) and console (scp) — the phone app's tokens carry neither */
-export async function signAccess(secret: string, userId: string, claims: { sid?: string; scp?: 'admin' | 'ops' } = {}) {
+export async function signAccess(secret: string, userId: string, claims: { sid?: string; scp?: 'admin' | 'ops' | 'vpm' } = {}) {
   return new SignJWT(claims).setProtectedHeader({ alg: 'HS256' }).setSubject(userId).setIssuedAt().setExpirationTime(ACCESS_TTL)
     .setIssuer('trinize').sign(new TextEncoder().encode(secret));
 }

@@ -20,7 +20,8 @@ import { HttpError } from './http.js';
  * The resident app's sign-in (refresh_tokens, token in the request body) is not changed by any of this.
  */
 
-export type Scope = 'admin' | 'ops';
+/** admin: Society Admin · ops: the Operator console · vpm: the property managers' web portal (signs in with a phone code) */
+export type Scope = 'admin' | 'ops' | 'vpm';
 export const IDLE_MINUTES = 30;
 export const MAX_HOURS = 12;
 /** two tabs refreshing at the same moment both send the old token; the second, within this window, is let through */
@@ -31,7 +32,7 @@ export const cookieName = (s: Scope) => `trz_${s}`;
 /** the console a request comes from — only these requests use the cookie */
 export function consoleOf(req: FastifyRequest): Scope | null {
   const v = req.headers['x-trinize-console'];
-  return v === 'admin' || v === 'ops' ? v : null;
+  return v === 'admin' || v === 'ops' || v === 'vpm' ? v : null;
 }
 export function readCookie(req: FastifyRequest, name: string): string | null {
   for (const part of (req.headers.cookie ?? '').split(';')) {

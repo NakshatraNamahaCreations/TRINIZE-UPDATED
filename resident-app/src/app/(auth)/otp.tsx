@@ -19,7 +19,7 @@ export default function Otp() {
   const router = useRouter();
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
   const insets = useSafeAreaInsets();
-  const { phone, requestOtp, verifyOtp, completeSignIn } = useAuth();
+  const { phone, requestOtp, verifyOtp, completeSignIn, testCode } = useAuth();
   const { toast } = useUI();
   const { t, tr } = useT();
   const input = useRef<TextInputInstance>(null);
@@ -133,9 +133,21 @@ export default function Otp() {
       {/* login sets light for its purple hero; this screen is on the pale background */}
       <StatusBar style="dark" />
       <ScrollView contentContainerStyle={[s.wrap, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 18 }]} keyboardShouldPersistTaps="handled" bounces={false}>
-        <Pressable hitSlop={12} accessibilityLabel={t('common.back')} onPress={() => router.back()} style={s.back}>
-          <Icon name="chevron-back" size={22} color={C.ink} />
-        </Pressable>
+        <View style={s.topRow}>
+          <Pressable hitSlop={12} accessibilityLabel={t('common.back')} onPress={() => router.back()} style={s.back}>
+            <Icon name="chevron-back" size={22} color={C.ink} />
+          </Pressable>
+          {/* a test number (the server's SHOW_CODE_PHONES): its code is shown here instead of sent by SMS */}
+          {!!testCode && (
+            <View style={s.testCode} accessible accessibilityLabel={t('otp.testCode', { code: testCode.split('').join(' ') })}>
+              <Icon name="key" size={15} color={C.ai} />
+              <Txt w={600} style={s.testCodeText} numberOfLines={1}>{tr('otp.testCode', { code: <Txt w={800} style={s.testCodeDigits}>{testCode}</Txt> })}</Txt>
+              <Pressable hitSlop={8} disabled={busy} onPress={() => onChange(testCode)} accessibilityRole="button" style={[s.fill, busy && { opacity: 0.5 }]}>
+                <Txt w={800} style={s.fillText}>{t('otp.fill')}</Txt>
+              </Pressable>
+            </View>
+          )}
+        </View>
 
         <View style={[s.badgeWrap, kb && s.badgeWrapKb]}>
           <Animated.View style={[s.badgeRing, kb && s.badgeKb, {
@@ -232,6 +244,12 @@ export default function Otp() {
 
 const s = StyleSheet.create({
   wrap: { flexGrow: 1, paddingHorizontal: 24 },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  testCode: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingLeft: 12, paddingRight: 5, borderRadius: 12, backgroundColor: C.aiBg, borderWidth: 1, borderColor: C.accBorder },
+  testCodeText: { flex: 1, color: C.ink2, fontSize: 12.5 },
+  testCodeDigits: { color: C.ai, fontSize: 15, letterSpacing: 2 },
+  fill: { paddingHorizontal: 12, height: 30, borderRadius: 9, backgroundColor: C.acc, alignItems: 'center', justifyContent: 'center' },
+  fillText: { color: '#fff', fontSize: 12.5 },
   back: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   badgeWrap: { alignSelf: 'center', marginTop: 24, width: 84, height: 84, alignItems: 'center', justifyContent: 'center' },
   badgeRing: { position: 'absolute', width: 84, height: 84, borderRadius: 42, backgroundColor: C.acc },

@@ -31,10 +31,12 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
   const rolesOf = (userId: string) => db.select({ role: staffRoles.role, associationId: staffRoles.associationId, title: staffRoles.title }).from(staffRoles).where(eq(staffRoles.userId, userId));
   type Roles = Awaited<ReturnType<typeof rolesOf>>;
   /** a session is only started for the console that the account can use */
-  const fits = (scope: Scope, roles: Roles) => (scope === 'ops' ? roles.some(r => r.role === 'operator') : roles.some(r => r.associationId));
+  const fits = (scope: Scope, roles: Roles) =>
+    scope === 'ops' ? roles.some(r => r.role === 'operator') : scope === 'vpm' ? roles.some(r => r.role === 'vpm' && r.associationId) : roles.some(r => r.associationId);
   const NOT_FIT: Record<Scope, string> = {
     ops: 'That login isn’t a Trinize operator account. Society admins sign in at the society console.',
     admin: 'This account doesn’t manage a society. Operators sign in to the Operator console.',
+    vpm: 'This number isn’t set up as a property manager, or no societies are assigned yet.',
   };
   /** roles that may not use a console without two-step sign-in (QA S-02: committees change yearly; passwords get shared) */
   const mustTwoStep = new Set(config.STAFF_2FA_ROLES.split(',').map(r => r.trim()).filter(Boolean));
@@ -53,6 +55,15 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
     const scope = consoleOf(req);
     if (scope && !originOk(req)) throw forbidden('This request didn’t come from a Trinize console.');
     if (!scope && config.STAFF_LEGACY_TOKENS === 'off') throw badRequest('console_update', 'Reload the page — signing in needs the latest version of the console.');
+    return scope;
+  };
+
+  /** the phone-code sign-in from a console: only the property managers' portal signs in that way */
+  const otpConsole = (req: FastifyRequest): 'vpm' | null => {
+    const scope = consoleOf(req);
+    if (!scope) return null;
+    if (scope !== 'vpm') throw badRequest('wrong_console', 'This console signs in with an email and password.');
+    if (!originOk(req)) throw forbidden('This request didn’t come from a Trinize console.');
     return scope;
   };
 
@@ -79,7 +90,10 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
   app.post('/otp/request', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async req => {
     const { phone } = parse(z.object({ phone: Phone }), req.body);
     // codes cost money and could be used to spam — only a number that can actually use the app gets one
-    await mayUseApp(phone);
+    const asked = await mayUseApp(phone);
+    // the property managers' web portal: only a manager's number gets a code there
+    const portal = otpConsole(req);
+    if (portal && !fits(portal, await rolesOf(asked.id))) throw forbidden(NOT_FIT[portal]);
 
     const hourAgo = new Date(Date.now() - 3600e3);
     const recent = await db.select({ createdAt: otpCodes.createdAt }).from(otpCodes)
@@ -90,12 +104,14 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
 
     const code = config.fixedOtp ?? sixDigits();
     await db.insert(otpCodes).values({ phone, codeHash: hashOtp(config.JWT_SECRET, phone, code), expiresAt: new Date(Date.now() + OTP_TTL_S * 1000) });
+    // a listed test number: the code comes back to the screen instead of by SMS (SHOW_CODE_PHONES)
+    if (config.showCodeFor.has(phone)) return { sent: false, testCode: code, expiresIn: OTP_TTL_S, resendIn: RESEND_S };
     await sms.sendOtp(phone, code);
     return { sent: true, expiresIn: OTP_TTL_S, resendIn: RESEND_S };
   });
 
   /** Step 2: check the code and start a session. */
-  app.post('/otp/verify', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async req => {
+  app.post('/otp/verify', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
     const { phone, code } = parse(z.object({ phone: Phone, code: z.string().regex(/^\d{6}$/, 'The code has 6 digits') }), req.body);
     const [otp] = await db.select().from(otpCodes)
       .where(and(eq(otpCodes.phone, phone), isNull(otpCodes.consumedAt))).orderBy(desc(otpCodes.createdAt)).limit(1);
@@ -111,6 +127,14 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
     const user = await mayUseApp(phone);
     // a blocked resident is told so here, rather than signing in to an app where nothing opens
     if (await isBlocked(db, user.id)) throw blockedError();
+    // the property managers' web portal: a cookie session like the other consoles, never a refresh token in the body
+    const portal = otpConsole(req);
+    if (portal) {
+      const roles = await rolesOf(user.id);
+      if (!fits(portal, roles)) throw forbidden(NOT_FIT[portal]);
+      const [u] = await db.select({ id: users.id, name: users.name, email: users.email, phone: users.phone }).from(users).where(eq(users.id, user.id));
+      return { ...(await consoleSession(reply, portal, { id: u!.id, name: u!.name, email: u!.email }, roles)), phone: u!.phone };
+    }
     return { ...(await issueSession(db, config.JWT_SECRET, user.id)), user };
   });
 
@@ -129,7 +153,7 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
         // removed from the team, or the account closed, since signing in
         if (!user || !fits(scope, roles)) throw new HttpError(401, 'session_ended', 'Your access has changed. Sign in again.');
         // a session from before two-step became compulsory ends here, and the sign-in that follows sets it up
-        if (!user.totpEnabled && needsTwoStep(roles)) {
+        if (scope !== 'vpm' && !user.totpEnabled && needsTwoStep(roles)) {
           await endStaffSessionByToken(db, token);
           throw new HttpError(401, 'two_step_required', TWO_STEP_NOW);
         }

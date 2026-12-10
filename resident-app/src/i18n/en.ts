@@ -196,6 +196,8 @@ export const en = {
   'otp.resend': 'Resend code',
   'otp.cta': 'Verify & continue',
   'otp.demo': 'Demo build — use code {code}',
+  'otp.testCode': 'Test number · code {code}',
+  'otp.fill': 'Fill',
   'otp.newCode': 'A new code is on its way',
 
   /* header / home */

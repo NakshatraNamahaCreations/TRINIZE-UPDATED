@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normalizePhone } from './lib/phone.js';
 
 /** Every setting comes from the environment and is checked once, at start-up. */
 const Env = z.object({
@@ -26,6 +27,11 @@ const Env = z.object({
   MSG91_AUTH_KEY: z.string().default(''),
   MSG91_TEMPLATE_ID: z.string().default(''),
   FIXED_OTP: z.string().regex(/^\d{6}$/).or(z.literal('')).default(''),
+  /**
+   * test numbers (comma-separated) whose sign-in code is sent back to the app and shown on its code screen, instead of
+   * by SMS — for demo and test accounts only: anyone who types one of these numbers can sign in as it. Empty = none.
+   */
+  SHOW_CODE_PHONES: z.string().default(''),
   PUBLIC_URL: z.string().default('http://localhost:4000'),
   /**
    * on  = the consoles may still sign in the old way (tokens in the response body, kept by the browser) — only while
@@ -57,7 +63,7 @@ const Env = z.object({
   AI_PRICES: z.string().default(''),
 });
 
-export type Config = z.infer<typeof Env> & { fixedOtp: string | null };
+export type Config = z.infer<typeof Env> & { fixedOtp: string | null; showCodeFor: Set<string> };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const c = Env.parse(env);
@@ -66,5 +72,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error('MESSAGING=emailjs needs EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY and EMAILJS_PRIVATE_KEY');
   if (c.NODE_ENV === 'production' && c.PAYMENTS === 'mock') throw new Error('the stand-in payment gateway (PAYMENTS=mock) must never run in production');
   // a fixed code is a staging convenience — never honoured in production
-  return { ...c, fixedOtp: c.NODE_ENV === 'production' || !c.FIXED_OTP ? null : c.FIXED_OTP };
+  const showCodeFor = new Set<string>();
+  for (const raw of c.SHOW_CODE_PHONES.split(',').map(p => p.trim()).filter(Boolean)) {
+    const n = normalizePhone(raw);
+    if (!n) throw new Error(`SHOW_CODE_PHONES: “${raw}” isn’t a mobile number`);
+    showCodeFor.add(n);
+  }
+  return { ...c, fixedOtp: c.NODE_ENV === 'production' || !c.FIXED_OTP ? null : c.FIXED_OTP, showCodeFor };
 }

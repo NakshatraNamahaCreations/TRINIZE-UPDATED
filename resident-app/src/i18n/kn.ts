@@ -188,6 +188,8 @@ export const kn: Record<Key, string> = {
   'otp.resend': 'ಕೋಡ್ ಮರುಕಳುಹಿಸಿ',
   'otp.cta': 'ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಮುಂದುವರಿಯಿರಿ',
   'otp.demo': 'ಡೆಮೊ ಆವೃತ್ತಿ — {code} ಕೋಡ್ ಬಳಸಿ',
+  'otp.testCode': 'ಪರೀಕ್ಷಾ ಸಂಖ್ಯೆ · ಕೋಡ್ {code}',
+  'otp.fill': 'ತುಂಬಿ',
   'otp.newCode': 'ಹೊಸ ಕೋಡ್ ಬರುತ್ತಿದೆ',
 
   'header.notifications': 'ಅಧಿಸೂಚನೆಗಳು',

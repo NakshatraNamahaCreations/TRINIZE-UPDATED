@@ -15,7 +15,7 @@ import { users } from './schema.js';
 export const staffSessions = pgTable('staff_sessions', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-  scope: text('scope').$type<'admin' | 'ops'>().notNull(),
+  scope: text('scope').$type<'admin' | 'ops' | 'vpm'>().notNull(),
   tokenHash: text('token_hash').notNull().unique(),
   prevHash: text('prev_hash'),
   rotatedAt: timestamp('rotated_at', { withTimezone: true }),
