@@ -358,7 +358,7 @@ function VisitDialog({ aid, x, onClose, onDone }: { aid: string; x: Ticket; onCl
         {!b.data && !b.error && <Loading />}
         {b.data && !days.length && <div className="notice warn">No visit is planned in the next four weeks. Set the regular visit on the Visits page first.</div>}
         {days.length > 0 && (
-          <div className="two" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="two">
             <label className="field"><span>Visit</span>
               <select className="select" value={chosen} onChange={e => setDate(e.target.value)}>
                 {days.map(d => <option key={d.date} value={d.date}>{shortDay(dayOf(d.date))} · {hhmm(d.start)}–{hhmm(d.end)}</option>)}

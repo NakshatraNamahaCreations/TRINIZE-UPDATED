@@ -2,6 +2,7 @@ import {
   ArrowsDownUp, Bug, CaretDoubleUp, CaretUp, Drop, Fan, Lightning, Minus, Plug, ShieldCheck, Siren, Trash, Wrench, X, type Icon,
 } from '@phosphor-icons/react';
 import { useEffect, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { initials, STATUS_LABEL, STATUS_TONE, tint } from '../lib/format';
 import type { Status, Ticket } from '../lib/vpm';
 
@@ -32,15 +33,18 @@ export function Failed({ error, retry }: { error: string; retry?: () => void }) 
   return <div className="notice bad"><span style={{ flex: 1 }}>{error}</span>{retry && <button className="btn sm" onClick={retry}>Try again</button>}</div>;
 }
 
-export function Kpi({ icon, label, value, sub, alert, children }: { icon?: ReactNode; label: string; value: ReactNode; sub?: ReactNode; alert?: boolean; children?: ReactNode }) {
-  return (
-    <div className={`card kpi${alert ? ' alert' : ''}`}>
+/** A headline number. With `to`, the whole card opens the list behind the number. */
+export function Kpi({ icon, label, value, sub, alert, to, children }: { icon?: ReactNode; label: string; value: ReactNode; sub?: ReactNode; alert?: boolean; to?: string; children?: ReactNode }) {
+  const body = (
+    <>
       <div className="k">{icon}{label}</div>
       <div className="v">{value}</div>
       {children}
       {sub && <div className="s">{sub}</div>}
-    </div>
+    </>
   );
+  const cls = `card kpi${alert ? ' alert' : ''}`;
+  return to ? <Link to={to} className={cls + ' go'}>{body}</Link> : <div className={cls}>{body}</div>;
 }
 
 function useEscape(onClose: () => void) {

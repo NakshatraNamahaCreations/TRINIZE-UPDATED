@@ -163,8 +163,8 @@ function Walkthrough({ aid, x, busy, act }: { aid: string; x: Full; busy: boolea
   const at = x.sections.indexOf(sec), next = x.sections[at + 1];
   const left = (name: string) => missing.filter(m => m.startsWith(name + ' · ')).length;
   return (
-    <div className="split" style={{ gridTemplateColumns: '260px minmax(0, 1fr)' }}>
-      <div className="card card-pad" style={{ position: 'sticky', top: 80 }}>
+    <div className="split side">
+      <div className="card card-pad side-card">
         <div className="strong">{x.counts.rated} of {x.counts.total} rated</div>
         <div className="bar mt-s"><i style={{ width: `${x.counts.total ? (x.counts.rated / x.counts.total) * 100 : 0}%` }} /></div>
         <div className="stack mt" style={{ gap: 4 }}>

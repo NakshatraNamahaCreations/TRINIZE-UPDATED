@@ -88,11 +88,11 @@ export function Today() {
       )}
 
       <div className="grid g5">
-        <Kpi icon={<Tray size={17} />} label="Open requests" value={sum(s => s.open)} sub={`${sum(s => s.fresh)} not picked up yet`} />
-        <Kpi icon={<Alarm size={17} />} label="Past target" value={sum(s => s.overdue)} sub={sum(s => s.overdue) ? 'needs action first' : 'all within target'} alert={sum(s => s.overdue) > 0} />
-        <Kpi icon={<ChatCircle size={17} />} label="Messages waiting" value={sum(s => s.unread ?? 0)} sub="unread from residents" />
-        <Kpi icon={<Checks size={17} />} label="Tasks due today" value={tasks.data ? due.length : '…'} sub={`${openTasks} open in total`} />
-        <Kpi icon={<MapPin size={17} />} label="On site this week" value={week ? <>{week.hours}<small> of {band.max} h</small></> : '—'} sub={`Plan: ${band.min}–${band.max} h a week`}>
+        <Kpi to="/requests" icon={<Tray size={17} />} label="Open requests" value={sum(s => s.open)} sub={`${sum(s => s.fresh)} not picked up yet`} />
+        <Kpi to={'/requests?tab=' + encodeURIComponent('Past target')} icon={<Alarm size={17} />} label="Past target" value={sum(s => s.overdue)} sub={sum(s => s.overdue) ? 'needs action first' : 'all within target'} alert={sum(s => s.overdue) > 0} />
+        <Kpi to="/messages" icon={<ChatCircle size={17} />} label="Messages waiting" value={sum(s => s.unread ?? 0)} sub="unread from residents" />
+        <Kpi to="/tasks" icon={<Checks size={17} />} label="Tasks due today" value={tasks.data ? due.length : '…'} sub={`${openTasks} open in total`} />
+        <Kpi to="/visits" icon={<MapPin size={17} />} label="On site this week" value={week ? <>{week.hours}<small> of {band.max} h</small></> : '—'} sub={`Plan: ${band.min}–${band.max} h a week`}>
           <div className="bar" style={{ marginBottom: 8 }}><i style={{ width: `${Math.min(100, ((week?.hours ?? 0) / band.max) * 100)}%` }} /></div>
         </Kpi>
       </div>

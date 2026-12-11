@@ -1,6 +1,6 @@
 import {
   Bell, Buildings, CalendarCheck, CaretRight, ChartBar, ChatCircle, Checks, Plus, MagnifyingGlass, Megaphone, SignOut, Sun, Tray, Truck, Users,
-  CalendarPlus, ListChecks, NotePencil, Confetti, ClipboardText,
+  CalendarPlus, ListChecks, NotePencil, Confetti, ClipboardText, List, X,
 } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
@@ -18,7 +18,15 @@ const TITLES: Record<string, string> = {
 export function Shell() {
   const { me, meError, societies, user, signOut, reloadMe } = useWs();
   const loc = useLocation();
-  useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
+  // on a phone the menu slides in over the page; it closes when a page is picked
+  const [menu, setMenu] = useState(false);
+  useEffect(() => { window.scrollTo(0, 0); setMenu(false); }, [loc.pathname]);
+  useEffect(() => {
+    if (!menu) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(false); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [menu]);
   const needs = societies.reduce((n, s) => n + (s.needs ?? s.fresh + s.overdue), 0);
   const unread = societies.reduce((n, s) => n + (s.unread ?? 0), 0);
   // tasks due today or earlier, still open — across every society
@@ -32,9 +40,13 @@ export function Shell() {
     </NavLink>
   );
   return (
-    <div className="app">
-      <aside className="rail">
-        <div className="brand"><span className="brand-mark">T</span><div>Trinize<small>Property manager</small></div></div>
+    <div className={'app' + (menu ? ' menu-open' : '')}>
+      {menu && <div className="rail-scrim" onClick={() => setMenu(false)} aria-hidden />}
+      <aside className="rail" aria-label="Menu">
+        <div className="brand">
+          <span className="brand-mark">T</span><div>Trinize<small>Property manager</small></div>
+          <button className="rail-close" onClick={() => setMenu(false)} aria-label="Close menu"><X size={20} /></button>
+        </div>
         <div className="rail-head"><div className="k">Manager workspace</div><div className="v">{societies.length ? `${societies.length} ${societies.length === 1 ? 'society' : 'societies'}` : '…'}</div></div>
         <nav>
           {nav('/', 'Today', <Sun size={19} />)}
@@ -57,7 +69,7 @@ export function Shell() {
         </div>
       </aside>
       <div className="main">
-        <TopBar />
+        <TopBar onMenu={() => setMenu(true)} />
         <main className="page">
           {meError && !me ? <Failed error={meError} retry={reloadMe} /> : !me ? <div className="skeleton" style={{ minHeight: 300 }} /> : <Outlet />}
         </main>
@@ -66,30 +78,34 @@ export function Shell() {
   );
 }
 
-function TopBar() {
+function TopBar({ onMenu }: { onMenu: () => void }) {
   const { societies, pick, setPick } = useWs();
   const loc = useLocation();
+  const [searching, setSearching] = useState(false);
+  useEffect(() => { setSearching(false); }, [loc.pathname, loc.search]);
   const parts = loc.pathname.split('/').filter(Boolean);
   const section = TITLES[parts[0] ?? ''] ?? '';
   const crumb = (loc.state as { crumb?: string } | null)?.crumb;
   return (
-    <header className="top">
+    <header className={'top' + (searching ? ' searching' : '')}>
+      <button className="iconbtn menu-btn" onClick={onMenu} aria-label="Open menu"><List size={20} /></button>
       <div className="crumbs">{parts.length > 1 && crumb ? <>{section}<CaretRight size={13} /><b>{crumb}</b></> : <b>{section}</b>}</div>
       <div className="grow" />
       {societies.length > 1 && (
-        <select className="select" style={{ width: 220 }} value={pick} onChange={e => setPick(e.target.value)} aria-label="Society">
+        <select className="select society-pick" value={pick} onChange={e => setPick(e.target.value)} aria-label="Society">
           <option value="all">All my societies</option>
           {societies.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       )}
-      <Search />
+      <Search onClose={() => setSearching(false)} />
+      <button className="iconbtn search-btn" onClick={() => { setSearching(true); setTimeout(() => document.querySelector<HTMLInputElement>(".top .search input")?.focus(), 0); }} aria-label="Search"><MagnifyingGlass size={19} /></button>
       <Alerts />
       <NewMenu />
     </header>
   );
 }
 
-function Search() {
+function Search({ onClose }: { onClose: () => void }) {
   const { scope, nameOf } = useWs();
   const go = useNavigate();
   const [q, setQ] = useState('');
@@ -125,7 +141,8 @@ function Search() {
   return (
     <div className="search" ref={box}>
       <MagnifyingGlass size={16} />
-      <input className="input" placeholder="Search requests, flats, vendors…  /" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { setQ(''); setHits(null); } }} />
+      <input className="input" placeholder="Search requests, flats, vendors…  /" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') { setQ(''); setHits(null); onClose(); } }} />
+      <button className="search-close" onClick={() => { setQ(''); setHits(null); onClose(); }} aria-label="Close search"><X size={18} /></button>
       {hits && (
         <div className="search-pop">
           {hits.length === 0 ? <div className="muted small" style={{ padding: 10 }}>Nothing matches “{q}”.</div> : hits.map((h, i) => (
