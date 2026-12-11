@@ -4,8 +4,8 @@ import { z } from 'zod';
    position; the visit counts only within GEOFENCE_M of the point the society's admin set in the console. */
 
 /** how close to the society the manager has to be to check in or out, in metres */
-export const GEOFENCE_M = 200;
-/** a fix less precise than this can't tell 150 m from 350 m: the manager is asked to wait for a better one */
+export const GEOFENCE_M = 100;
+/** a fix less precise than this can’t tell 50 m from 250 m: the manager is asked to wait for a better one */
 export const MAX_ACCURACY_M = 100;
 
 export type Point = { lat: number; lng: number };

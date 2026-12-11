@@ -272,7 +272,7 @@ describe('one society, one property manager', () => {
 });
 
 describe('the visit cycle: check in, the agenda, check out with a report', () => {
-  it('records the visit, shows residents the report, and counts the hours on site', async () => {
+  it('records the visit, keeps the report from residents, and counts the hours on site', async () => {
     const today = todayIst();
     // only on the day itself
     expect((await t.call('POST', `${A()}/days/${addDays(today, 2)}/check-in`, { token: vpm })).body.error.code).toBe('not_today');
@@ -306,7 +306,7 @@ describe('the visit cycle: check in, the agenda, check out with a report', () =>
     expect(out.status).toBe(200);
     expect(out.body.status).toBe('Done');
     const after = (await t.call('GET', '/v1/manager', { token: resident })).body.visits.find((v: { date: string }) => v.date === today);
-    expect(after).toMatchObject({ status: 'Done', onSite: false, report: 'Checked the pump room: pressure valve replaced, water pressure normal again.' });
+    expect(after).toMatchObject({ status: 'Done', onSite: false, report: '' }); // the report goes to the manager's manager, not residents
     // left unticked on the finished visit, the request isn't stuck there: it can go on another visit
     const later = new Date(Date.parse(today + 'T00:00:00Z') + 3 * 86_400_000).toISOString().slice(0, 10);
     expect((await t.call('POST', `${A()}/items`, { token: vpm, body: { ...linked, date: later } })).status).toBe(201);
@@ -335,14 +335,14 @@ describe('the visit cycle: check in, the agenda, check out with a report', () =>
   });
 });
 
-describe('checking in and out only at the society (within 200 m)', () => {
+describe('checking in and out only at the society (within 100 m)', () => {
   it('lets only the society office set where the society is, and keeps the coordinates from residents', async () => {
     // the manager is checked against the point, so they can't move it
     const byVpm = await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: vpm, body: { lat: 1, lng: 1 } });
     expect(byVpm.status).toBe(403);
     expect((await t.call('PUT', `/v1/admin/${t.associationId}/site-location`, { token: ops, body: { lat: 0, lng: 0 } })).status).toBe(400);
     const board = (await t.call('GET', A(), { token: vpm })).body;
-    expect(board.site).toEqual({ ...SITE, radius: 200 });
+    expect(board.site).toEqual({ ...SITE, radius: 100 });
     const res = JSON.stringify((await t.call('GET', '/v1/manager', { token: resident })).body);
     expect(res).not.toContain('checkInPlace');
     expect(res).not.toContain('77.5946');

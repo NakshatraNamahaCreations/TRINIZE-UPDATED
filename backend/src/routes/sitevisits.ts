@@ -3,19 +3,18 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
 import {
-  associations, issues, messages, siteItems, sitePlans, siteVisits, staffNotes, staffRoles, unitMembers, units, users, vendors,
+  associations, issues, siteItems, sitePlans, siteVisits, staffNotes, staffRoles, subscriptions, unitMembers, units, users, vendors,
   type SiteItemStatus, type SiteVisitStatus, type StaffRole,
 } from '../db/schema.js';
 import { audit } from '../lib/audit.js';
 import { residentOf, staffOf, userIdFrom } from '../lib/auth.js';
-import { deliver } from '../lib/comms.js';
 import { notify } from '../lib/community.js';
 import { isOnline } from '../lib/presence.js';
 import { primaryVpms } from '../lib/vpm.js';
 import { distanceText, Fix, GEOFENCE_M, MAX_ACCURACY_M, metresBetween, SitePoint } from '../lib/geo.js';
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js';
 import { clip } from '../lib/text.js';
-import { markActioned } from '../lib/tat.js';
+import { markActioned, tatSettings } from '../lib/tat.js';
 
 const Aid = z.object({ aid: z.uuid() });
 const AidId = Aid.extend({ id: z.uuid() });
@@ -164,8 +163,8 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
       const shown = on.filter(i => !isPrivate(i) || isMine(i));
       return {
         date: d.date, start: d.start, end: d.end, status: d.status, note: d.note, startsAt: instant(d.date, d.start),
-        // a report saved as a draft stays with the manager until it is sent
-        onSite: !!d.checkedInAt && !d.checkedOutAt, report: d.checkedOutAt && d.reportPublishedAt ? d.report : '',
+        // the visit report goes to the manager's manager, not to residents
+        onSite: !!d.checkedInAt && !d.checkedOutAt, report: '',
         items: sortItems(shown.map(i => ({ ...i, createdAt: new Date(i.createdAt) }))).map(i => ({ id: i.id, time: i.time, title: i.title, location: i.location, kind: i.kind, status: i.status, mine: isMine(i), ref: isMine(i) ? i.issue?.ref ?? null : null })),
         others: on.length - shown.length,
       };
@@ -318,7 +317,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
     const v = await ensureVisit(aid, date);
     if (v.status === 'Cancelled') throw cancelled();
     if (v.checkedInAt) throw conflict('already_checked_in', 'You checked in to this visit already.');
-    // only at the society: within 200 m of the point its admin set
+    // only at the society: within 100 m of the point its admin set
     const fix = parse(Fix, req.body ?? {});
     const distance = await near(aid, fix, 'in');
     const [u] = await db.update(siteVisits).set({ checkedInAt: new Date(), ...fixCols(fix, distance, 'in') }).where(eq(siteVisits.id, v.id)).returning();
@@ -327,24 +326,45 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
   });
   /** "4 Dec" */
   const dayName = (d: string) => `${Number(d.slice(8, 10))} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(d.slice(5, 7)) - 1]}`;
-  const Report = z.string().trim().min(10, 'Write a line or two on what was done — residents see it.').max(3000);
+  const Report = z.string().trim().min(10, 'Write a line or two on what was done — your manager reads it.').max(3000);
   /**
-   * Send a visit's report to residents: those with something on the visit are told, and it goes on the society's
-   * notice board for everyone. The board post is a nicety — the report is sent (and shown on Visits) even if it fails.
+   * Who reads a visit's report: the people above the property manager, never residents. That is the Trinize team
+   * member who owns the society's account, and the Level 2 "Manager" on the complaint ladder (Operator Console →
+   * Complaints TAT). With neither named, every Trinize operator gets it, so a report is never sent to nobody.
+   */
+  const reportReaders = async (aid: string) => {
+    const [acct] = await db.select({ ownerId: subscriptions.ownerId }).from(subscriptions).where(eq(subscriptions.associationId, aid));
+    const l2 = (await tatSettings(db)).levels.find(l => l.level === 2)?.userIds ?? [];
+    const named = [...new Set([acct?.ownerId, ...l2].filter((x): x is string => !!x))];
+    const operators = (ids?: string[]) => db.selectDistinct({ id: users.id, name: users.name, email: users.email }).from(users)
+      .innerJoin(staffRoles, eq(staffRoles.userId, users.id))
+      .where(and(eq(staffRoles.role, 'operator'), isNull(users.deletedAt), ids ? inArray(users.id, ids) : undefined));
+    const people = named.length ? await operators(named) : [];
+    return people.length ? people : operators();
+  };
+  /**
+   * Send a visit's report up to the property manager's manager and the account owner: in the app and by email.
+   * Residents are not told and nothing goes on the notice board.
    */
   const publishReport = async (aid: string, s: Awaited<ReturnType<typeof staffOf>>, v: Visit, report: string) => {
     const [u] = await db.update(siteVisits).set({ report, reportPublishedAt: new Date() }).where(eq(siteVisits.id, v.id)).returning();
-    const asked = await db.selectDistinct({ id: siteItems.requestedBy }).from(siteItems).where(eq(siteItems.visitId, v.id));
-    await notify(db, asked.map(x => x.id).filter((x): x is string => !!x), { kind: 'issues', title: `The property manager’s visit report for ${v.date}`, body: clip(report, 140), href: '/visits' });
-    try {
-      const [{ next }] = (await db.select({ next: sql<number>`coalesce(max(${messages.number}), 100) + 1` }).from(messages).where(eq(messages.associationId, aid))) as [{ next: number }];
-      const [m] = await db.insert(messages).values({
-        associationId: aid, number: next, type: 'Announcement', title: `Property manager’s visit on ${dayName(v.date)}: what was done`, body: report,
-        priority: 'Normal', channels: ['portal'], audience: { kind: 'all' }, audienceLabel: 'All residents', createdBy: s.userId, byName: s.name, source: 'visit_report',
-      }).returning();
-      await deliver(db, messenger, m!.id, { href: '/visits' });
-    } catch { /* the board post is extra: the report itself is already with residents */ }
-    await audit(db, aid, s.userId, s.name, `Sent the report of the on-site visit on ${v.date} to residents`);
+    const readers = (await reportReaders(aid)).filter(p => p.id !== s.userId);
+    const [soc] = await db.select({ name: associations.name }).from(associations).where(eq(associations.id, aid));
+    const society = soc?.name ?? 'the society';
+    const title = `${s.name}’s visit report · ${society} · ${dayName(v.date)}`;
+    await notify(db, readers.map(p => p.id), { kind: 'issues', title, body: clip(report, 140), href: '/visits' });
+    let emailed = 0;
+    for (const p of readers) {
+      if (!p.email) continue;
+      const r = await messenger.send('email', p.email, {
+        subject: title,
+        body: `${s.name} (property manager) finished the on-site visit at ${society} on ${dayName(v.date)}` +
+          (u!.checkedInAt && u!.checkedOutAt ? `, ${Math.round((u!.checkedOutAt.getTime() - u!.checkedInAt.getTime()) / 60_000)} min on site` : '') +
+          `.\n\nTheir report:\n\n${report}\n\n— Trinize`,
+      }).catch(() => ({ status: 'Failed' as const }));
+      if (r.status === 'Sent' || r.status === 'Delivered') emailed++;
+    }
+    await audit(db, aid, s.userId, s.name, `Sent the report of the on-site visit on ${v.date} to ${readers.map(p => p.name).join(', ') || 'nobody (no Trinize team member found)'}${readers.length ? ` · emailed ${emailed} of ${readers.length}` : ''}`);
     return u!;
   };
   const visitOut = (u: Visit, returned?: number) => ({
@@ -382,13 +402,9 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
       .where(and(eq(siteItems.visitId, v.id), eq(siteItems.kind, 'Request'), inArray(siteItems.status, ['Scheduled', 'Follow-up']))).returning({ by: siteItems.requestedBy });
     const back = [...new Set(left.map(x => x.by).filter((x): x is string => !!x))];
     await audit(db, aid, s.userId, s.name, `Finished the on-site visit on ${date} (${Math.round((out!.checkedOutAt!.getTime() - out!.checkedInAt!.getTime()) / 60_000)} min on site)${away}${publish ? '' : ' · report saved as a draft'}`);
-    if (publish) {
-      const u = await publishReport(aid, s, out!, report);
-      // those whose request went back to the list hear it with the report
-      await notify(db, back, { kind: 'issues', title: `The property manager’s visit report for ${date}`, body: clip(report, 140), href: '/visits' });
-      return visitOut(u, left.length);
-    }
+    // residents whose request wasn't reached hear only that, never the report
     await notify(db, back, { kind: 'issues', title: `Your request wasn’t reached on the visit on ${date}`, body: 'It is back with the property manager for another visit.', href: '/visits' });
+    if (publish) return visitOut(await publishReport(aid, s, out!, report), left.length);
     return visitOut(out!, left.length);
   });
 
@@ -399,7 +415,7 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
     const b = parse(z.object({ report: Report, publish: z.boolean().default(false) }), req.body);
     const [v] = await db.select().from(siteVisits).where(and(eq(siteVisits.associationId, aid), eq(siteVisits.date, date)));
     if (!v?.checkedOutAt) throw conflict('not_checked_out', 'Finish the visit first.');
-    if (v.reportPublishedAt) throw conflict('report_sent', 'This report has already gone to residents.');
+    if (v.reportPublishedAt) throw conflict('report_sent', 'This report has already been sent.');
     if (b.publish) return visitOut(await publishReport(aid, s, v, b.report));
     const [u] = await db.update(siteVisits).set({ report: b.report }).where(eq(siteVisits.id, v.id)).returning();
     return visitOut(u!);

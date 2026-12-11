@@ -34,7 +34,7 @@ const IST = 330 * 60_000;
 export const todayIst = () => new Date(Date.now() + IST).toISOString().slice(0, 10);
 export const addDays = (day: string, n: number) => new Date(Date.parse(day + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
 export const weekdayOf = (day: string) => new Date(day + 'T00:00:00Z').getUTCDay();
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "28 Nov" */
 export const dayMonth = (day: string) => `${Number(day.slice(8, 10))} ${MON[Number(day.slice(5, 7)) - 1]}`;
 /** "09:30" → "9:30 AM" */

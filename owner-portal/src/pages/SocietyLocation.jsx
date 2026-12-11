@@ -5,7 +5,7 @@ import { clearSiteLocation, setSiteLocation } from '../lib/live';
 import { parseLatLng } from '../lib/suggest';
 
 /* The society's location, set by Trinize only: the property manager can check in and out of an on-site visit only
-   within 200 m of it, so neither the manager (who is measured against it) nor the society office moves it. */
+   within 100 m of it, so neither the manager (who is measured against it) nor the society office moves it. */
 export function SocietyLocation({ a, onDone }) {
   const [q, setQ] = useState('');
   const [places, setPlaces] = useState(null);
@@ -31,7 +31,7 @@ export function SocietyLocation({ a, onDone }) {
       await setSiteLocation(a.id, lat, lng);
       Object.assign(a, { lat, lng });
       setQ(''); setPlaces(null);
-      setMsg({ ok: true, text: `Saved${label ? ' · ' + label : ''}. The property manager checks in within 200 m of it.` });
+      setMsg({ ok: true, text: `Saved${label ? ' · ' + label : ''}. The property manager checks in within 100 m of it.` });
       await onDone?.();
     } catch (e) { setMsg({ ok: false, text: e?.message ?? 'That didn’t go through.' }); }
     setBusy(false);
@@ -54,7 +54,7 @@ export function SocietyLocation({ a, onDone }) {
         <div style={{ flex: 1, minWidth: 240 }}>
           <h3>Society location</h3>
           <div className="p-sub" style={{ marginBottom: 0 }}>
-            {set ? <>The property manager can check in and out of a visit only within 200 m of this point. Only Trinize sets it — the society office and the manager see it read-only.</>
+            {set ? <>The property manager can check in and out of a visit only within 100 m of this point. Only Trinize sets it — the society office and the manager see it read-only.</>
               : <>Not set — the property manager can’t check in to visits until it is. Only Trinize sets it.</>}
           </div>
         </div>

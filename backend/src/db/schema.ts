@@ -38,7 +38,7 @@ export const associations = pgTable('associations', {
   leasing: jsonb('leasing').$type<Partial<LeasingSettings>>(),
   /** the order the office wants its towers and blocks shown in; one not listed yet follows, in name order */
   towerOrder: jsonb('tower_order').$type<string[]>(),
-  /** where the society is (set by its admin in the console): the property manager checks in and out of a visit only within 200 m of it */
+  /** where the society is (set by its admin in the console): the property manager checks in and out of a visit only within 100 m of it */
   lat: doublePrecision('lat'),
   lng: doublePrecision('lng'),
   createdAt: at(),

@@ -22,7 +22,7 @@ const A = () => `/v1/admin/${t.associationId}`;
 const REPORT = 'Checked the pump room: pressure valve replaced, water pressure normal again.';
 
 describe('a visit report kept as a draft', () => {
-  it('stays with the manager until it is sent, then reaches residents and the notice board, and is final', async () => {
+  it('stays with the manager until it is sent, then goes to the manager’s manager (never residents or the notice board), and is final', async () => {
     const today = todayIst();
     const SV = `${A()}/site-visits`;
     expect((await t.call('POST', `${SV}/days/${today}/check-in`, { token: vpm, body: HERE })).status).toBe(200);
@@ -44,12 +44,13 @@ describe('a visit report kept as a draft', () => {
     const sent = await t.call('POST', `${SV}/days/${today}/report`, { token: vpm, body: { report: edited, publish: true } });
     expect(sent.status).toBe(200);
     expect(sent.body.reportPublishedAt).toBeTruthy();
-    expect((await seen()).report).toBe(edited);
+    // residents still don't see it: the report is for the manager's manager
+    expect((await seen()).report).toBe('');
 
-    // it went on the notice board for everyone
+    // nothing went on the notice board
     const board = (await t.call('GET', `${A()}/comms/messages?status=Sent`, { token: vpm })).body as { source: string; body: string; channels: string[] }[];
     const post = board.find(m => m.source === 'visit_report');
-    expect(post).toMatchObject({ body: edited, channels: ['portal'] });
+    expect(post).toBeUndefined();
 
     // once sent it is final
     expect((await t.call('POST', `${SV}/days/${today}/report`, { token: vpm, body: { report: edited, publish: true } })).body.error.code).toBe('report_sent');

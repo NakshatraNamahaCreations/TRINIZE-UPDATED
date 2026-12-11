@@ -133,9 +133,9 @@ export const setDay = (aid: string, date: string, o: { status?: 'Planned' | 'Don
 export const addSiteItem = (aid: string, o: { date: string; time?: string; title: string; location?: string; kind: Exclude<SiteKind, 'Request'>; issueRef?: string; note?: string }) => api<SiteItem>('POST', `${SV(aid)}/items`, o);
 export const updateSiteItem = (aid: string, id: string, o: { status?: 'Scheduled' | 'Done' | 'Follow-up' | 'Declined'; date?: string; time?: string | null; reply?: string }) => api<SiteItem>('PUT', `${SV(aid)}/items/${id}`, o);
 export const removeSiteItem = (aid: string, id: string) => api('DELETE', `${SV(aid)}/items/${id}`);
-/** arrive on site (only on the day, within 200 m of the society), and leave with a report residents see */
+/** arrive on site (only on the day, within 100 m of the society), and leave with a report residents see */
 export const checkIn = (aid: string, date: string, fix: Fix) => api('POST', `${SV(aid)}/days/${date}/check-in`, fix);
-/** the fix is required on the visit day (within 200 m); a visit closed on a later day sends it when it has one */
+/** the fix is required on the visit day (within 100 m); a visit closed on a later day sends it when it has one */
 export const checkOut = (aid: string, date: string, report: string, publish = true, fix?: Fix | null) =>
   api<{ returned: number; reportPublishedAt?: string | null }>('POST', `${SV(aid)}/days/${date}/check-out`, { report, publish, ...(fix ?? {}) });
 /** a finished visit's report: save the draft, or send it to residents (and the notice board) */

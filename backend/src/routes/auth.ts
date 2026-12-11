@@ -100,7 +100,9 @@ export const authRoutes = ({ config, db, sms }: Deps): FastifyPluginAsync => asy
       .where(and(eq(otpCodes.phone, phone), gt(otpCodes.createdAt, hourAgo))).orderBy(desc(otpCodes.createdAt));
     const wait = recent[0] ? RESEND_S - Math.floor((Date.now() - recent[0].createdAt.getTime()) / 1000) : 0;
     if (wait > 0) throw new HttpError(429, 'resend_wait', `Wait ${wait} seconds before asking for a new code.`);
-    if (recent.length >= MAX_PER_HOUR) throw new HttpError(429, 'too_many_codes', 'Too many codes requested. Try again in an hour.');
+    // the hourly cap guards SMS cost and spam: a fixed dev code or a listed test number sends nothing, so it isn't capped
+    const testNumber = config.fixedOtp !== null || (config.showCodeFor !== 'all' && config.showCodeFor.has(phone));
+    if (!testNumber && recent.length >= MAX_PER_HOUR) throw new HttpError(429, 'too_many_codes', 'Too many codes requested. Try again in an hour.');
 
     const code = config.fixedOtp ?? sixDigits();
     await db.insert(otpCodes).values({ phone, codeHash: hashOtp(config.JWT_SECRET, phone, code), expiresAt: new Date(Date.now() + OTP_TTL_S * 1000) });
