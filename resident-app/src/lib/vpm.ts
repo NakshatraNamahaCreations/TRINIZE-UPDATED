@@ -16,7 +16,25 @@ export type Society = {
   posts?: number;
 };
 /** a request that needs the manager first, from any of their societies */
-export type Attention = { aid: string; society: string; ref: string; title: string; category: string; priority: 'Low' | 'Medium' | 'High' | 'Emergency'; status: Status; slaDueAt: string; overdue: boolean; createdAt?: string; unit?: string | null };
+export type Attention = { aid: string; society: string; ref: string; title: string; category: string; priority: 'Low' | 'Medium' | 'High' | 'Emergency'; status: Status; slaDueAt: string; overdue: boolean; createdAt?: string; unit?: string | null; tat?: Tat };
+/**
+ * A complaint's place on the TAT ladder (backend lib/tat.ts): L1 Property Manager for the first `hours.l1` hours, L2 for the
+ * next `hours.l2`, L3 (COO) from `l1 + l2` hours, when it is breached. It stops climbing once action is underway. Staff
+ * views only; an older server leaves it out.
+ */
+export type Tat = {
+  level: 1 | 2 | 3;
+  /** the level's name as the operator set it ('Property Manager', 'Manager', 'Chief Operating Officer (COO)') */
+  name: string;
+  /** all three levels' names as the operator set them, Level 1 first; an older server leaves it out */
+  names?: [string, string, string];
+  breached: boolean;
+  /** a vendor on it, work started, on a visit, or fixed: the clock stopped at `actionAt` */
+  actioned: boolean; actionAt: string | null;
+  /** when it climbs next if nobody acts; null once actioned or at L3 */
+  nextAt: string | null;
+  hours: { l1: number; l2: number };
+};
 export type Status = 'Submitted' | 'Acknowledged' | 'Assigned' | 'In Progress' | 'On Hold' | 'Resolved' | 'Closed';
 export type VendorState = 'Assigned' | 'Accepted' | 'Scheduled' | 'Visited' | 'Completed';
 export type Ticket = {
@@ -32,6 +50,8 @@ export type Ticket = {
   timeline: { status: Status; note: string | null; at: string }[];
   updates: { text: string; photoUrl: string | null; videoUrl?: string | null; at: string }[];
   internalNotes: { text: string; at: string; by: string | null }[];
+  /** where it stands on the complaint TAT ladder; an older server leaves it out */
+  tat?: Tat;
 };
 export type Vendor = { id: string; name: string; category: string; phone: string; active: boolean };
 export type Message = { id: string; from: 'resident' | 'staff' | 'vendor'; by: string | null; text: string; at: string };
@@ -53,6 +73,14 @@ export const logIssue = (aid: string, b: { title: string; details?: string; cate
 export const setPriority = (aid: string, ref: string, priority: Ticket['priority'], note?: string) =>
   api<Ticket>('PUT', `${A(aid)}/issues/${ref}/priority`, { priority, note: note || undefined });
 export const ticket = (aid: string, ref: string) => api<Ticket>('GET', `${A(aid)}/issues/${ref}`);
+/** an SOS a resident or guard raised; the manager sees and answers them as the society office does */
+export type Incident = {
+  id: string; kind: 'Medical' | 'Fire' | 'Security' | 'Lift' | 'Other'; by: string; role: 'resident' | 'guard'; unit: string | null; place: string; note: string;
+  status: 'Open' | 'Acknowledged' | 'Resolved'; ackByName: string | null; ackAt: string | null; createdAt: string;
+};
+export const incidents = (aid: string) => api<Incident[]>('GET', `${A(aid)}/incidents`);
+export const ackIncident = (aid: string, id: string) => api<Incident>('POST', `${A(aid)}/incidents/${id}/ack`, {});
+export const closeIncident = (aid: string, id: string, resolution: string) => api<Incident>('POST', `${A(aid)}/incidents/${id}/resolve`, { resolution });
 /** the society's active vendors, with their open jobs and residents' average stars (for choosing who goes) */
 export const vendors = async (aid: string) => (await api<VendorRow[]>('GET', `${A(aid)}/vendor-list`)).filter(v => v.active);
 /** `reason`: why the vendor is changing — needed when the job already has another vendor (staff-only) */
@@ -223,10 +251,12 @@ export const directory = (aid: string) => api<Contact[]>('GET', `${A(aid)}/direc
 /** the society's towers, in the office's order */
 export const towers = async (aid: string) => (await api<{ order: string[] }>('GET', `${A(aid)}/towers`)).order;
 /** a notice on residents' notice board (and as an app alert): to everyone, or to some towers; an important one must be acknowledged */
-export const sendNotice = (aid: string, n: { title: string; body: string; important: boolean; towers: string[] | null }) =>
+/** to everyone, to some towers, or to the residents picked (their user ids): only they see it on the board and get the alert */
+export const sendNotice = (aid: string, n: { title: string; body: string; important: boolean; towers: string[] | null; people?: string[] | null }) =>
   api<BroadcastResult>('POST', `${A(aid)}/comms/messages`, {
     type: 'Announcement', title: n.title, body: n.body, priority: n.important ? 'Important' : 'Normal', channels: ['portal', 'push'],
-    audience: n.towers ? { kind: 'towers', towers: n.towers } : { kind: 'all' }, requiresAck: n.important, action: 'send',
+    audience: n.people?.length ? { kind: 'residents', userIds: n.people } : n.towers ? { kind: 'towers', towers: n.towers } : { kind: 'all' },
+    requiresAck: n.important, action: 'send',
   });
 
 /* ---------- the manager's ratings: residents' stars on resolved requests ---------- */
@@ -258,7 +288,6 @@ export function groupAlerts(list: Alert[]): GroupedAlert[] {
 }
 
 export const readAlert = (id: string) => api('POST', `/v1/notifications/${id}/read`);
-export const readAllAlerts = () => api('POST', '/v1/notifications/read-all');
 
 /* ---------- residents' new discussion posts, waiting for the manager's approval ---------- */
 export type PendingPost = {

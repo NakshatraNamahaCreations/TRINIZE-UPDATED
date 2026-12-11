@@ -10,6 +10,7 @@ import { staffOf, userIdFrom } from '../lib/auth.js';
 import { cancel, confirmationsList, hold, resend } from '../lib/confirm.js';
 import { hashPassword } from '../lib/crypto.js';
 import { escalateNow, matrixOf, nextStepIn, PRIORITIES, saveMatrix, type Matrix } from '../lib/escalation.js';
+import { escalatedNow, saveTat, tatSettings, type TatSettings } from '../lib/tat.js';
 import { FACTS } from '../lib/facts.js';
 import { badRequest, conflict, notFound, parse } from '../lib/http.js';
 import { healthOf, invoiceState, payStateOf, PLAN_RANK } from '../lib/ops.js';
@@ -388,6 +389,27 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
     await saveMatrix(db, m, op.name);
     await log(op.name, `changed the escalation matrix · ${PRIORITIES.map(p => `${p} ${m.hours[p].sla}h/${m.hours[p].toL2}h/${m.hours[p].toL3}h`).join(', ')}`);
     return m;
+  });
+
+  /* ---------- the complaint TAT ladder (residents' complaints: L1 property manager → L2 manager → L3 COO) ---------- */
+  app.get('/tat', async req => { await operator(req); return { settings: await tatSettings(db), escalated: await escalatedNow(db) }; });
+  app.put('/tat', async req => {
+    const op = await operator(req);
+    const Hours = z.number().int().min(1).max(168);
+    const t = parse(z.object({
+      hours: z.object({ l1: Hours, l2: Hours }),
+      levels: z.array(z.object({ level: z.union([z.literal(2), z.literal(3)]), name: z.string().trim().min(2).max(60), userIds: z.array(z.uuid()).max(20) })).length(2),
+    }), req.body) as TatSettings;
+    if (new Set(t.levels.map(l => l.level)).size !== 2) throw badRequest('levels', 'Give Level 2 and Level 3 once each.');
+    const ids = [...new Set(t.levels.flatMap(l => l.userIds))];
+    if (ids.length) {
+      const ok = await db.selectDistinct({ id: staffRolesT.userId }).from(staffRolesT).where(and(inArray(staffRolesT.userId, ids), eq(staffRolesT.role, 'operator')));
+      if (ok.length !== ids.length) throw notFound('One of the people named');
+    }
+    t.levels.sort((a, b) => a.level - b.level);
+    await saveTat(db, t, op.name);
+    await log(op.name, `changed the complaint TAT · L1 ${t.hours.l1}h, L2 next ${t.hours.l2}h, L3 at ${t.hours.l1 + t.hours.l2}h`);
+    return t;
   });
 
   app.post('/tickets/:id/assign', async req => {

@@ -5,6 +5,7 @@ import { useWs } from '../auth/Workspace';
 import { Donut, HBars, LineChart } from '../components/Charts';
 import { RequestDrawer } from '../components/RequestDrawer';
 import { attempt, CatIcon, Chip, Empty, Failed, Kpi, Loading, Pri, StatusChip } from '../components/ui';
+import { TatBadge } from '../components/Tat';
 import { invalidate, useData } from '../lib/cache';
 import { clock, dayOf, hhmm, isOpen, pastTarget, shortDay, timeNote, todayYmd, when } from '../lib/format';
 import { useBoard, useBoards, usePlanned, useTickets } from '../lib/hooks';
@@ -148,7 +149,7 @@ export function SocietyPage() {
               {openRows.slice(0, 8).map(t => { const tn = timeNote(t); return (
                 <tr key={t.ref} className="click" onClick={() => setOpen(t.ref)}>
                   <td><div className="row"><CatIcon category={t.category} /><div><div className="title">{t.title}</div><div className="sub">{t.ref}{t.reporter ? ` · ${t.reporter}` : ''}{t.unit ? `, ${t.unit}` : ''}</div></div></div></td>
-                  <td><StatusChip s={t.status} /></td><td><Pri p={t.priority} /></td>
+                  <td><div className="row wrap" style={{ gap: 6 }}><StatusChip s={t.status} /><TatBadge tat={t.tat} status={t.status} /></div></td><td><Pri p={t.priority} /></td>
                   <td className={tn.tone ? `${tn.tone} strong` : 'muted'}>{tn.text}</td>
                   <td className="muted">{t.vendor ?? (planned.get(`${aid}:${t.ref}`) ? `Visit ${shortDay(dayOf(planned.get(`${aid}:${t.ref}`)!))}` : '—')}</td>
                 </tr>

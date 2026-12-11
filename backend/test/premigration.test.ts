@@ -10,7 +10,8 @@ beforeAll(async () => {
   t = await testApp();
   const client = (t.db as unknown as { $client: { exec(q: string): Promise<unknown> } }).$client;
   await client.exec(`DROP TABLE IF EXISTS site_visit_items, site_visits, site_visit_plans, staff_notes, ai_usage, ai_answer_cache, staff_presence, ai_budgets, primary_vpms CASCADE;
-    ALTER TABLE associations DROP COLUMN IF EXISTS primary_vpm_id;`);
+    ALTER TABLE associations DROP COLUMN IF EXISTS primary_vpm_id;
+    DROP TABLE IF EXISTS issue_tat;`);
 });
 afterAll(() => t.close());
 
@@ -27,6 +28,14 @@ describe('before the new migrations have run', () => {
     expect(await status(`/v1/admin/${t.associationId}/issues`, vpm)).toBe(200);
     expect(await status(`/v1/admin/${t.associationId}/issues`, admin)).toBe(200);
     expect(await status('/v1/ops/vpms', op)).toBe(200);
+    // complaints still come in and move: the TAT ladder is simply off (no `tat` on the staff view)
+    const made = await t.call('POST', '/v1/issues', { token: resident, body: { title: 'Corridor light out', category: 'Electrical', location: 'Floor 3', priority: 'Low', via: 'form' } });
+    expect(made.status).toBe(201);
+    const moved = await t.call('POST', `/v1/admin/${t.associationId}/issues/${made.body.ref}/status`, { token: admin, body: { to: 'Acknowledged' } });
+    expect(moved.status).toBe(200);
+    expect(moved.body.tat).toBeUndefined();
+    expect((await t.call('POST', `/v1/admin/${t.associationId}/issues/${made.body.ref}/status`, { token: admin, body: { to: 'On Hold', note: 'Waiting for a part' } })).status).toBe(200);
+    expect((await t.call('GET', '/v1/ops/tat', { token: op })).body.escalated).toEqual([]);
     // the property manager's card: shown as long as the manager can be found, whatever the new tables hold
     const m = await t.call('GET', '/v1/manager', { token: resident });
     expect(m.status).toBe(200);

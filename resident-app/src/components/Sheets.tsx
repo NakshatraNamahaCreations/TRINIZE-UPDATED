@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Animated, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useT } from '@/i18n';
 import { LIVE } from '@/lib/api';
@@ -22,14 +22,32 @@ function BottomSheet({ visible, onClose, children }: { visible: boolean; onClose
   useEffect(() => {
     if (visible) { y.setValue(400); Animated.spring(y, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start(); }
   }, [visible, y]);
+  // Android draws edge to edge, so a pop-up isn't pushed up by the keyboard (and KeyboardAvoidingView misjudges it there):
+  // lift the sheet by however much of it the keyboard covers — measured, so a phone that does resize isn't lifted twice
+  const { height: winH } = useWindowDimensions();
+  const [rootH, setRootH] = useState(0);
+  const [kbTop, setKbTop] = useState<number | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const show = Keyboard.addListener('keyboardDidShow', e => setKbTop(e.endCoordinates.screenY));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKbTop(null));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  const lift = kbTop !== null && rootH ? Math.max(0, rootH - kbTop) : 0;
+  // never taller than the space left: the rest scrolls, so the field being typed in and the send button stay in reach
+  const room = (rootH || winH) - lift - insets.top - 12;
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <Pressable style={s.veil} onPress={onClose} accessibilityLabel={t('common.close')} />
-        <Animated.View style={[s.sheet, { paddingBottom: 26 + insets.bottom, transform: [{ translateY: y }] }]}>
-          <View style={s.grab} />
-          {children}
-        </Animated.View>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" enabled={Platform.OS === 'ios'}>
+        <View style={{ flex: 1 }} onLayout={e => setRootH(e.nativeEvent.layout.height)}>
+          <Pressable style={s.veil} onPress={onClose} accessibilityLabel={t('common.close')} />
+          <Animated.View style={[s.sheet, { bottom: lift, maxHeight: room, paddingBottom: lift ? 12 : 26 + insets.bottom, transform: [{ translateY: y }] }]}>
+            <View style={s.grab} />
+            <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} bounces={false}>
+              {children}
+            </ScrollView>
+          </Animated.View>
+        </View>
       </KeyboardAvoidingView>
       <ModalToast />
     </Modal>
@@ -54,12 +72,15 @@ function SuggestForm() {
   const { closeSheet } = useUI();
   const { t } = useT();
   const [title, setTitle] = useState('');
-  // picked, not typed: the next three weeks, and a time slot from–to ("10 AM – 12 PM")
+  // picked, not typed: the next three weeks, then a start and an end time (minutes after midnight)
   const [days] = useState(() => nextDays(21));
   const [day, setDay] = useState('');
-  const [time, setTime] = useState('');
-  // "Fri 11 Dec · 10 AM – 12 PM": the committee reads it as written
-  const when = day && time ? day + ' · ' + time : '';
+  const [from, setFrom] = useState<number | null>(null);
+  const [to, setTo] = useState<number | null>(null);
+  // a new start later than the end clears the end: it is picked again from the times after the start
+  const pickFrom = (m: number) => { setFrom(m); if (to !== null && to <= m) setTo(null); };
+  // "Fri 11 Dec · 10:30 AM – 1 PM": the committee reads it as written
+  const when = day && from !== null && to !== null ? `${day} · ${clock(from)} – ${clock(to)}` : '';
   const [where, setWhere] = useState('');
   const [note, setNote] = useState('');
   const [tried, setTried] = useState(false);
@@ -84,10 +105,16 @@ function SuggestForm() {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }} style={{ flexGrow: 0 }}>
         {days.map(d => <Chip key={d} label={d} on={day === d} onPress={() => setDay(d)} />)}
       </ScrollView>
-      <Meta style={s.label}>{t('sug.time')}</Meta>
-      <View style={s.chips}>
-        {SLOTS.map(x => <Chip key={x} label={x} on={time === x} onPress={() => setTime(x)} />)}
-      </View>
+      <Meta style={s.label}>{t('sug.from')}</Meta>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }} style={{ flexGrow: 0 }}>
+        {STARTS.map(m => <Chip key={m} label={clock(m)} on={from === m} onPress={() => pickFrom(m)} />)}
+      </ScrollView>
+      <Meta style={s.label}>{t('sug.to')}</Meta>
+      {from === null ? <Meta>{t('sug.fromFirst')}</Meta> : (
+        <ScrollView key={from} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }} style={{ flexGrow: 0 }}>
+          {ENDS.filter(m => m > from).map(m => <Chip key={m} label={clock(m)} on={to === m} onPress={() => setTo(m)} />)}
+        </ScrollView>
+      )}
       {tried && !when && <Meta style={{ color: C.bad }}>{t('sug.pickWhen')}</Meta>}
       <Meta style={s.label}>{t('sug.where')}</Meta>
       <Input value={where} onChangeText={setWhere} placeholder={t('sug.wherePh')} maxLength={60} style={miss(where)} />
@@ -99,8 +126,14 @@ function SuggestForm() {
   );
 }
 
-/** two-hour slots through the day, each shown from–to */
-const SLOTS = ['6 – 8 AM', '8 – 10 AM', '10 AM – 12 PM', '12 – 2 PM', '2 – 4 PM', '4 – 6 PM', '6 – 8 PM', '8 – 10 PM'];
+/** half-hour steps, in minutes after midnight: an event starts 6 AM – 10 PM and ends by 11 PM */
+const STARTS = Array.from({ length: 33 }, (_, i) => 360 + i * 30);
+const ENDS = Array.from({ length: 34 }, (_, i) => 390 + i * 30);
+/** 390 → "6:30 AM", 720 → "12 PM" */
+function clock(m: number) {
+  const h = Math.floor(m / 60), min = m % 60;
+  return `${h % 12 || 12}${min ? ':' + String(min).padStart(2, '0') : ''} ${h < 12 ? 'AM' : 'PM'}`;
+}
 
 const CATS = ['General', 'Help received', 'Motivation', 'Kindness'];
 const RECIPIENTS = ['The whole community', 'Arjun Mehta (T1-1503)', 'Rohit Sharma (T2-0704)', 'Neha Iyer (T5-0110)', 'Security team'];
@@ -108,8 +141,56 @@ const RECIPIENTS = ['The whole community', 'Arjun Mehta (T1-1503)', 'Rohit Sharm
 const GROUPS = ['The whole community', 'Security team', 'Housekeeping team'];
 /** the "A flat" chip; a note to a flat goes to "Flat T2-0704" */
 const FLAT_PICK = '__flat__', FLAT = 'Flat ';
-/** "t2 0704", "T2-0704" and "t20704" are the same flat */
-const flatKey = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** "T2-0704" → "T2": the tower a flat is in, for narrowing the list; none when the code has no tower part */
+const towerOf = (code: string) => (code.includes('-') ? code.split('-')[0]! : '');
+
+/** The flats that have someone on the app, picked from a list — no typing, so no keyboard over the sheet. */
+function FlatDropdown({ flats, value, onPick, open, setOpen }: {
+  flats: { code: string; n: number }[]; value: string | null; onPick: (code: string) => void; open: boolean; setOpen: (v: boolean) => void;
+}) {
+  const { t } = useT();
+  const towers = [...new Set(flats.map(f => towerOf(f.code)).filter(Boolean))];
+  const [tower, setTower] = useState('');
+  const shown = tower ? flats.filter(f => towerOf(f.code) === tower) : flats;
+  const chosen = flats.find(f => f.code === value);
+  return (
+    <View style={{ marginTop: 8 }}>
+      <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }}
+        accessibilityLabel={chosen ? `${chosen.code}, ${t('grat.flatN', { n: chosen.n })}` : t('grat.chooseFlat')}
+        style={[s.select, open && { borderColor: C.ai }]}>
+        <Icon name="home-outline" size={17} color={chosen ? C.ai : C.ink3} />
+        <Txt w={chosen ? 700 : 500} style={{ flex: 1, fontSize: 14, color: chosen ? C.ink : C.ink3 }} numberOfLines={1}>
+          {chosen ? `${chosen.code} · ${t('grat.flatN', { n: chosen.n })}` : t('grat.chooseFlat')}
+        </Txt>
+        <Icon name={open ? 'chevron-up' : 'chevron-down'} size={18} color={C.ink2} />
+      </Pressable>
+      {open && (
+        <View style={s.dropdown}>
+          {towers.length > 1 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}
+              contentContainerStyle={{ gap: 6, padding: 8, paddingBottom: 4 }}>
+              <Chip label={t('grat.allTowers')} on={!tower} onPress={() => setTower('')} />
+              {towers.map(x => <Chip key={x} label={x} on={tower === x} onPress={() => setTower(x)} />)}
+            </ScrollView>
+          )}
+          <ScrollView style={{ maxHeight: 220 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+            {shown.map(f => {
+              const on = f.code === value;
+              return (
+                <Pressable key={f.code} onPress={() => { onPick(f.code); setOpen(false); }} accessibilityRole="button" accessibilityState={{ selected: on }}
+                  style={({ pressed }) => [s.option, (pressed || on) && { backgroundColor: C.aiBg }]}>
+                  <Txt w={on ? 800 : 600} style={{ flex: 1, fontSize: 14, color: on ? C.ai : C.ink }}>{f.code}</Txt>
+                  <Meta>{t('grat.flatN', { n: f.n })}</Meta>
+                  {on && <Icon name="checkmark" size={17} color={C.ai} />}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
+    </View>
+  );
+}
 
 function GratitudeForm() {
   const { actions } = useStore();
@@ -123,23 +204,20 @@ function GratitudeForm() {
   const [everyone] = useState(neighbourLabels);
   const needle = find.trim().toLowerCase();
   const found = needle.length >= 2 ? everyone.filter(n => n.toLowerCase().includes(needle)).slice(0, 6) : [];
-  // a whole flat: type its number, pick it from the flats that have someone on the app
+  // a whole flat: picked from a dropdown of the flats that have someone on the app
   const [flats] = useState(neighbourFlats);
   const [flatMode, setFlatMode] = useState(false);
-  const [flatQ, setFlatQ] = useState('');
-  const fq = flatKey(flatQ);
-  const flatHits = fq ? flats.filter(f => flatKey(f.code).includes(fq)).slice(0, 6) : [];
-  const typeFlat = (v: string) => {
-    setFlatQ(v);
-    const hit = flats.find(f => flatKey(f.code) === flatKey(v));
-    setTo(hit ? FLAT + hit.code : '');
-  };
+  const [flat, setFlat] = useState<string | null>(null);
+  const [flatOpen, setFlatOpen] = useState(false);
+  const pickFlat = (code: string) => { setFlat(code); setTo(FLAT + code); };
   // the groups (with "A flat" where there are flats to pick), the neighbour already chosen, and whoever the search turns up
   const groups = flats.length ? [GROUPS[0]!, GROUPS[1]!, FLAT_PICK, ...GROUPS.slice(2)] : GROUPS;
   const choices = LIVE ? [...new Set([...groups, ...(GROUPS.includes(to) || !to || to.startsWith(FLAT) ? [] : [to]), ...found])] : RECIPIENTS;
   const pick = (r: string) => {
-    if (r === FLAT_PICK) { setFlatMode(true); typeFlat(flatQ); return; }
+    // "A flat": the list opens straight away the first time; the flat picked before is kept
+    if (r === FLAT_PICK) { Keyboard.dismiss(); setFlatMode(true); setTo(flat ? FLAT + flat : ''); setFlatOpen(!flat); return; }
     setFlatMode(false);
+    setFlatOpen(false);
     setTo(r);
   };
 
@@ -174,21 +252,7 @@ function GratitudeForm() {
           ? <Chip key={r} label={to.startsWith(FLAT) ? tx('to', to) : t('grat.aFlat')} on={flatMode} onPress={() => pick(r)} />
           : <Chip key={r} label={tx('to', r)} on={!flatMode && to === r} onPress={() => pick(r)} />)}
       </View>
-      {flatMode ? (
-        <>
-          <Input value={flatQ} onChangeText={typeFlat} placeholder={t('grat.flatPh')} autoCapitalize="characters" autoFocus
-            style={{ marginTop: 8 }} accessibilityLabel={t('grat.flatPh')} />
-          {flatHits.length > 0 && (
-            <View style={[s.chips, { marginTop: 6 }]}>
-              {flatHits.map(f => (
-                <Chip key={f.code} label={`${f.code} · ${t('grat.flatN', { n: f.n })}`} on={to === FLAT + f.code}
-                  onPress={() => { setFlatQ(f.code); setTo(FLAT + f.code); }} />
-              ))}
-            </View>
-          )}
-          {fq.length >= 2 && !flatHits.length && <Meta style={{ marginTop: 6, color: C.bad }}>{t('grat.noFlat')}</Meta>}
-        </>
-      ) : LIVE && everyone.length > 0 && <Input value={find} onChangeText={setFind} placeholder={t('grat.findNeighbour')} style={{ marginTop: 8 }} accessibilityLabel={t('grat.findNeighbour')} />}
+      {flatMode ? <FlatDropdown flats={flats} value={flat} onPick={pickFlat} open={flatOpen} setOpen={setFlatOpen} /> :LIVE && everyone.length > 0 && <Input value={find} onChangeText={setFind} placeholder={t('grat.findNeighbour')} style={{ marginTop: 8 }} accessibilityLabel={t('grat.findNeighbour')} />}
       <Btn variant="gradient" icon="heart" label={t('grat.title')} onPress={send} disabled={sending} style={{ marginTop: 10 }} />
     </View>
   );
@@ -301,4 +365,7 @@ const s = StyleSheet.create({
   label: { color: C.ink2, marginTop: 8, marginBottom: 4 },
   menuRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 6, borderRadius: 10, minHeight: 48 },
   chip: { borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
+  select: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 14, borderWidth: 1, borderColor: C.line, borderRadius: 12, backgroundColor: '#fff' },
+  dropdown: { marginTop: 6, borderWidth: 1, borderColor: C.line, borderRadius: 12, backgroundColor: '#fff', overflow: 'hidden' },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, paddingHorizontal: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
 });

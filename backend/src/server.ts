@@ -8,6 +8,7 @@ import { messengerFrom } from './lib/messenger.js';
 import { alertOverstays, remindParcels } from './lib/overstay.js';
 import { remindRenewals } from './lib/renewals.js';
 import { runEscalations } from './lib/escalation.js';
+import { climbComplaints } from './lib/tat.js';
 import { smsFrom } from './lib/sms.js';
 
 const config = loadConfig();
@@ -47,6 +48,11 @@ let escalationsQuiet = 0;
 const runEscalationJob = () => runEscalations(handle.db, messenger).catch(e => { if (Date.now() > escalationsQuiet) { escalationsQuiet = Date.now() + 86_400_000; app.log.error(e, 'escalations failed (has migration 0036 run?)'); } });
 setInterval(runEscalationJob, 5 * 60_000).unref();
 setTimeout(runEscalationJob, 90_000).unref();
+// the complaint TAT ladder: a complaint nobody has acted on climbs L1 property manager → L2 manager (3 h) → L3 COO (8 h)
+let tatQuiet = 0;
+const runTatJob = () => climbComplaints(handle.db, messenger).catch(e => { if (Date.now() > tatQuiet) { tatQuiet = Date.now() + 3600_000; app.log.error(e, 'complaint TAT check failed (has migration 0039 run?)'); } });
+setInterval(runTatJob, 5 * 60_000).unref();
+setTimeout(runTatJob, 60_000).unref();
 
 
 const stop = async () => { await app.close(); await handle.close(); process.exit(0); };

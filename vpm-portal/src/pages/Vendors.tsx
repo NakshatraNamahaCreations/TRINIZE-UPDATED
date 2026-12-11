@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router';
 import { useWs } from '../auth/Workspace';
 import { SocietyField, useDefaultAid } from '../components/NewRequest';
 import { attempt, Chip, Empty, Failed, Loading, Modal, StatusChip } from '../components/ui';
+import { TatBadge } from '../components/Tat';
 import { across, invalidate, scopeKey, useData } from '../lib/cache';
 import { isOpen, pastTarget } from '../lib/format';
 import { useTickets } from '../lib/hooks';
@@ -77,6 +78,7 @@ export function Vendors() {
                   {s.jobs.map(t => (
                     <div key={t.ref} className="li" style={{ padding: '8px 0' }}>
                       <div className="body"><Link to={`/requests?open=${t.aid}:${t.ref}`} className="title">{t.title}</Link><div className="sub">{t.ref}{t.unit ? ` · ${t.unit}` : ''}{pastTarget(t) ? <span className="red strong"> · past target</span> : ''}</div></div>
+                      <TatBadge tat={t.tat} status={t.status} />
                       <StatusChip s={t.status} />
                     </div>
                   ))}

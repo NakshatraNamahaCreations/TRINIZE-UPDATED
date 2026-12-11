@@ -14,6 +14,7 @@ import { analyse, BUILT_IN, compareWithMoveIn, countsOf, coverage, insRef, prior
 import { COMMON_ASSETS, createIssue, ref } from '../lib/issues.js';
 import { applyEstimate } from '../lib/maintenance.js';
 import { isOwnFile } from '../lib/storage.js';
+import { markActioned } from '../lib/tat.js';
 
 const Aid = z.object({ aid: z.uuid() });
 const Id = Aid.extend({ id: z.uuid() });
@@ -234,6 +235,7 @@ export const inspectionRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =
         const [v] = await db.select().from(vendors).where(and(eq(vendors.id, want.vendorId), eq(vendors.associationId, aid)));
         if (!v) throw notFound('Vendor');
         await db.update(issues).set({ vendorId: v.id, status: 'Assigned', vendorState: 'Assigned' }).where(eq(issues.id, row.id));
+        await markActioned(db, row.id);
       }
       if (want.estimate) await applyEstimate(db, aid, row, want.estimate, s);
       await db.update(inspectionItems).set({ issueId: row.id }).where(eq(inspectionItems.id, x.id));

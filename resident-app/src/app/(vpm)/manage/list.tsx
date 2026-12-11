@@ -4,6 +4,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-n
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUI } from '@/components/Overlay';
 import { Card, EmptyState, Icon, Meta, Pill, Row, stagger, Txt } from '@/components/ui';
+import { TatBadge } from '@/components/vpm/Tat';
 import { useT, type Key } from '@/i18n';
 import { ApiError } from '@/lib/api';
 import { useFocusEffect } from '@/lib/refresh';
@@ -71,6 +72,7 @@ export default function VpmList() {
               <Pill tone={i.status === 'Submitted' ? 'acc' : DONE.includes(i.status) ? 'good' : 'dim'}>{tx('status', i.status)}</Pill>
               {i.slaState === 'over' && <Pill tone="bad">{t('mgr.overdue')}</Pill>}
               {i.approval === 'pending' && <Pill tone="warn">{t('mgr.needsApproval')}</Pill>}
+              <TatBadge tat={i.tat} status={i.status} />
             </Row>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 }}>
               <View style={{ flex: 1 }}>

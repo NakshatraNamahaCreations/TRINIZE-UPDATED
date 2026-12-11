@@ -3,12 +3,14 @@ import { TableCard } from '../components/TableCard';
 import { useCallback } from 'react';
 import { useSearchParams } from 'react-router';
 import { IssueDrawer } from '../components/IssueDrawer';
+import { TatBadge } from '../components/Tat';
 import { Avatar, Empty, PageHead, Pill, Stat } from '../components/ui';
 import { downloadCsv, priTone, slaTone, statusTone } from '../lib/format';
 import { useStore } from '../store/context';
 import { isOpen, type Issue } from '../store/data';
 
-const FILTERS = ['All', 'Open', 'In progress', 'Resolved', 'SLA breached'] as const;
+// 'Overdue' = past the priority response time (slaState). The words "SLA breached" belong to the response-TAT level 3 only.
+const FILTERS = ['All', 'Open', 'In progress', 'Resolved', 'Overdue'] as const;
 type Filter = (typeof FILTERS)[number];
 
 const MATCH: Record<Filter, (i: Issue) => boolean> = {
@@ -16,7 +18,7 @@ const MATCH: Record<Filter, (i: Issue) => boolean> = {
   Open: isOpen,
   'In progress': i => i.status === 'In Progress',
   Resolved: i => !isOpen(i),
-  'SLA breached': i => i.slaState === 'over',
+  Overdue: i => i.slaState === 'over',
 };
 
 const matchesQuery = (i: Issue, q: string) =>
@@ -37,7 +39,7 @@ export function Issues() {
 
   const open = state.issues.filter(isOpen);
   const exportCsv = () => downloadCsv(`issues-${f.toLowerCase().replace(/\s+/g, '-')}.csv`, [
-    ['ID', 'Title', 'Category', 'Location', 'Raised by', 'Unit', 'Priority', 'Vendor', 'SLA', 'Status', 'Raised'],
+    ['ID', 'Title', 'Category', 'Location', 'Raised by', 'Unit', 'Priority', 'Vendor', 'Due', 'Status', 'Raised'],
     ...list.map(i => [i.id, i.title, i.cat, i.loc, i.by, i.unit, i.pri, i.vendor, i.sla, i.status, i.when]),
   ]);
 
@@ -51,7 +53,7 @@ export function Issues() {
       <div className="stats">
         <Stat icon={Ticket} label="Open" value={open.length} />
         <Stat icon={Wrench} label="In progress" value={state.issues.filter(i => i.status === 'In Progress').length} />
-        <Stat icon={Alarm} label="SLA breached" value={state.issues.filter(i => i.slaState === 'over').length} tone="bad" />
+        <Stat icon={Alarm} label="Overdue" value={state.issues.filter(i => i.slaState === 'over').length} tone="bad" />
         <Stat icon={CheckCircle} label="Resolved" value={state.issues.length - open.length} tone="good" />
       </div>
 
@@ -68,7 +70,7 @@ export function Issues() {
       <TableCard rows={list} noun="issue" filters={[{ key: 'pri', label: 'Priority', get: i => i.pri }, { key: 'status', label: 'Status', get: i => i.status }, { key: 'cat', label: 'Category', get: i => i.cat }, { key: 'vendor', label: 'Vendor', get: i => i.vendor }]}>{(page, sl) => (<div className="a-tbl-wrap">
         <table className="a-tbl">
           <tbody>
-            <tr><th className="sl">Sl. no.</th><th>Issue</th><th>Raised by</th><th>Priority</th><th>Vendor</th><th>SLA</th><th>Status</th></tr>
+            <tr><th className="sl">Sl. no.</th><th>Issue</th><th>Raised by</th><th>Priority</th><th>Vendor</th><th>Due</th><th>Status</th></tr>
             {page.map((i, rowNo) => (
               <tr key={i.id} className="rowbtn" tabIndex={0} onClick={() => setParam('open', i.id)}
                 onKeyDown={e => { if (e.key === 'Enter') setParam('open', i.id); }}><td className="sl num">{sl(rowNo)}</td>
@@ -81,8 +83,8 @@ export function Issues() {
                 </td>
                 <td data-l="Priority"><Pill tone={priTone(i.pri)}>{i.pri}</Pill></td>
                 <td data-l="Vendor">{i.vendor}</td>
-                <td data-l="SLA"><Pill tone={slaTone(i.slaState)}>{i.sla}</Pill></td>
-                <td data-l="Status"><Pill tone={statusTone(i.status)} dot>{i.status}</Pill></td>
+                <td data-l="Due"><Pill tone={slaTone(i.slaState)}>{i.sla}</Pill></td>
+                <td data-l="Status"><div className="tat-cell"><Pill tone={statusTone(i.status)} dot>{i.status}</Pill><TatBadge tat={i.tat} status={i.status} /></div></td>
               </tr>
             ))}
           </tbody>

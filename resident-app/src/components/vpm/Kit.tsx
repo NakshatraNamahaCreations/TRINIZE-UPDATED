@@ -6,7 +6,8 @@ import { ModalToast } from '@/components/Overlay';
 import { FadeIn, Icon, Meta, Txt, type IconName } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
 import { useHub } from '@/lib/vpmHub';
-import { groupAlerts, type Society, type Status } from '@/lib/vpm';
+import { groupAlerts, type Society, type Status, type Tat } from '@/lib/vpm';
+import { TatBadge, tatWords } from './Tat';
 import { C } from '@/theme';
 
 /* The property manager's app, as one kit: the tab headers, a bottom sheet, avatars, the request card and the
@@ -194,14 +195,16 @@ export function slaLine(r: Req, t: T): { text: string; fg: string; alarm: boolea
 }
 
 /** One request in a list: what kind of job, the title, where, its state, and its time line. */
-export function ReqCard({ category, title, where, word, sla, onPress, index = 0 }: {
+export function ReqCard({ category, title, where, word, sla, onPress, index = 0, status, tat }: {
   category: string; title: string; where: string; word?: { key: Key; fg: string; extra?: Key }; sla: { text: string; fg: string; alarm: boolean }; onPress: () => void; index?: number;
+  /** the complaint TAT badge (components/vpm/Tat.tsx): shown when both are given and the server sent `tat` */
+  status?: Status; tat?: Tat | null;
 }) {
   const { t } = useT();
   const late = sla.fg === C.bad;
   return (
     <FadeIn delay={Math.min(index, 8) * 40}>
-      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${title}. ${where}. ${word ? t(word.key) + '. ' + (word.extra ? t(word.extra) + '. ' : '') : ''}${sla.text}`}
+      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${title}. ${where}. ${word ? t(word.key) + '. ' + (word.extra ? t(word.extra) + '. ' : '') : ''}${sla.text}${status && tat ? '. ' + tatWords(tat, status, t) : ''}`}
         style={({ pressed }) => [s.req, pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] }]}>
         <View style={[s.reqIc, late ? { backgroundColor: C.badBg, borderColor: '#F7CFCB' } : null]}>
           <Icon name={CATEGORY_ICON[category] ?? 'construct-outline'} size={21} color={late ? C.bad : C.acc} />
@@ -216,6 +219,7 @@ export function ReqCard({ category, title, where, word, sla, onPress, index = 0 
               <Txt w={700} style={{ fontSize: 12.5, color: sla.fg }}>{sla.text}</Txt>
             </View>
           )}
+          {!!status && <TatBadge tat={tat} status={status} style={{ marginTop: 5 }} />}
         </View>
         <Icon name="chevron-forward" size={18} color={C.ink3} />
       </Pressable>

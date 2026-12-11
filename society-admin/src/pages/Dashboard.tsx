@@ -37,7 +37,7 @@ export function Dashboard() {
 
   const kpis: Kpi[] = [
     { label: 'Open issues', value: open.length, sub: `${resolved} resolved · 30 days`, to: '/issues?filter=Open', icon: Ticket, bg: '#EFEAFE', fg: '#6D28D9' },
-    { label: 'SLA breached', value: slaOver.length, sub: 'response SLA missed', to: '/issues?filter=SLA breached', hot: slaOver.length > 0, icon: Alarm, bg: '#FDE9E7', fg: '#B42318' },
+    { label: 'Overdue', value: slaOver.length, sub: 'past the response time', to: '/issues?filter=Overdue', hot: slaOver.length > 0, icon: Alarm, bg: '#FDE9E7', fg: '#B42318' },
     { label: 'Moderation queue', value: openMod.length, sub: 'awaiting review', to: '/moderation', hot: openMod.length > 0, icon: ShieldWarning, bg: '#FEF0DC', fg: '#B54708' },
     { label: 'Active polls', value: activePolls.length, sub: `${votes} of ${activePolls.length * flats} possible votes · one per flat`, to: '/events-polls', icon: ChartBar, bg: '#E3F3FC', fg: '#0369A1' },
     { label: 'Event RSVPs', value: going, sub: `${state.events.length} upcoming events · ${state.users.length} residents on the app`, to: '/events-polls', icon: CalendarCheck, bg: '#E4F7EE', fg: '#067647' },
@@ -54,9 +54,9 @@ export function Dashboard() {
   const owners = state.users.filter(u => u.role === 'Owner').length;
   const standing = state.users.filter(u => u.status !== 'Active').length;
 
-  // SLA breaches first, then unacknowledged reports, then the moderation queue, then high-priority work
+  // overdue requests first, then unacknowledged reports, then the moderation queue, then high-priority work
   const attention: { key: string; icon: IconType; tone: string; title: string; sub: string; to: string }[] = [
-    ...slaOver.filter(isOpen).map(i => ({ key: i.id, icon: Alarm, tone: 'bad', title: `${i.id} · SLA breached`, sub: i.title, to: `/issues?open=${i.id}` })),
+    ...slaOver.filter(isOpen).map(i => ({ key: i.id, icon: Alarm, tone: 'bad', title: `${i.id} · overdue`, sub: i.title, to: `/issues?open=${i.id}` })),
     ...open.filter(i => i.status === 'Submitted').map(i => ({ key: i.id, icon: Ticket, tone: 'acc', title: `${i.id} · awaiting acknowledgement`, sub: i.title, to: `/issues?open=${i.id}` })),
     ...openMod.map(m => ({ key: m.id, icon: ShieldWarning, tone: 'warn', title: `${m.id} · ${m.cat}`, sub: `${m.kind} by ${m.by}`, to: '/moderation' })),
     ...open.filter(i => i.pri === 'High' && i.slaState !== 'over' && i.status !== 'Submitted').map(i => ({ key: i.id, icon: Ticket, tone: 'warn', title: `${i.id} · high priority`, sub: i.title, to: `/issues?open=${i.id}` })),
@@ -134,7 +134,7 @@ export function Dashboard() {
         <PanelHead icon={Sparkle} title="This week, in plain words" sub="AI generated · from your own community records — verify anything operational against the ticket before acting" />
         <p style={{ color: 'var(--ink2)', fontSize: 13, maxWidth: '80ch' }}>
           You have <b style={{ color: 'var(--ink)' }} className="num">{open.length} open issue{open.length === 1 ? '' : 's'}</b>
-          {breach && <>, and <b style={{ color: 'var(--bad)' }}>{breach.id} ({breach.title}) has breached its SLA</b>{breach.vendor !== '—' && <> — chase {breach.vendor} today</>}</>}.{' '}
+          {breach && <>, and <b style={{ color: 'var(--bad)' }}>{breach.id} ({breach.title}) is overdue</b>{breach.vendor !== '—' && <> — chase {breach.vendor} today</>}</>}.{' '}
           {openMod.length > 0 && <>The moderation queue has <b style={{ color: 'var(--ink)' }} className="num">{openMod.length}</b> item{openMod.length > 1 ? 's' : ''} — the oldest arrived {openMod[openMod.length - 1].when.toLowerCase()}. </>}
           {fullest && <>{fullest.title} is {fullest.going >= fullest.cap ? `full (${fullest.going} of ${fullest.cap} — further RSVPs join the waitlist)` : `the fullest event so far (${fullest.going} of ${fullest.cap})`}. </>}
           {lead && <>On “{busiest.p.q}”, <b style={{ color: 'var(--ink)' }}>{lead.t}</b> leads with {Math.round((lead.v / busiest.total) * 100)}% of {busiest.total} votes. </>}

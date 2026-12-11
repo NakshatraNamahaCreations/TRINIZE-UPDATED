@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUI } from '@/components/Overlay';
 import { ago, Avatar, CATEGORY_ICON, Option, PageTop, Panel, Sheet, slaLine, statusWord } from '@/components/vpm/Kit';
 import { Chip } from '@/components/Sheets';
+import { TatLadder } from '@/components/vpm/Tat';
 import { VideoClip } from '@/components/VideoClip';
 import { Btn, Card, EmptyState, Icon, Input, Meta, Pill, Row, Sect, Txt } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
@@ -220,6 +221,8 @@ export default function VpmTicket() {
           </View>
         )}
         {!closed && <Meta style={{ fontSize: 12.5, marginHorizontal: 18, marginTop: 2 }}>{t('mgr.respondBy')}: {when(it.slaDueAt)}</Meta>}
+        {/* the complaint TAT ladder: who answers for it while nobody has acted (an older server sends no `tat`) */}
+        <TatLadder tat={it.tat} status={it.status} style={{ marginTop: 12 }} />
         {it.updates.some(u => u.text || u.photoUrl || u.videoUrl) && (
           <Panel style={{ marginTop: 12 }}>
             {it.updates.filter(u => u.text).map((u, i) => <Txt key={i} style={s.body}>“{u.text}”</Txt>)}

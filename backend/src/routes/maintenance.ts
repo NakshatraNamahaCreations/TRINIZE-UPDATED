@@ -15,6 +15,7 @@ import { applyEstimate, maintenanceReport, staffOfSociety, sweep } from '../lib/
 import { gstinOk, tidyGstin } from '../lib/gstin.js';
 import { clip } from '../lib/text.js';
 import { isOwnFile, isOwnVideo } from '../lib/storage.js';
+import { markActioned } from '../lib/tat.js';
 
 const Aid = z.object({ aid: z.uuid() });
 const AidRef = Aid.extend({ ref: z.string() });
@@ -109,6 +110,7 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
     if (i.reporterId !== r.userId) throw forbidden('You can only confirm issues you reported.');
     if (i.status !== 'Resolved') throw conflict('not_resolved', 'Only a resolved issue can be confirmed.');
     await db.update(issues).set({ status: 'Closed', lastActivityAt: new Date() }).where(eq(issues.id, i.id));
+    await markActioned(db, i.id);
     await db.insert(issueEvents).values({ issueId: i.id, status: 'Closed', note: 'Confirmed fixed by the resident', byUserId: r.userId });
     return loadIssue(db, r.associationId, i.number, { viewerId: r.userId });
   });
@@ -264,6 +266,7 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
       if (i.reporterId) await notify(tx, [i.reporterId], { kind: 'issues', title: done ? `${ref(i.number)} resolved — please confirm` : `Update on ${ref(i.number)}`, body: done ? 'Tell us if it’s fixed, and rate the work.' : line, href: '/issues/' + ref(i.number) });
       await audit(tx, aid, s.userId, s.name, `${ref(i.number)} · vendor ${b.state.toLowerCase()}`);
     });
+    await markActioned(db, i.id); // the vendor is on it: the TAT ladder stops
     return loadIssue(db, aid, i.number, { internal: true });
   });
 

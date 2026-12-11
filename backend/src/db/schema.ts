@@ -67,6 +67,7 @@ export * from './schema21.js';
 export * from './schema22.js';
 export * from './schema23.js';
 export * from './schema24.js';
+export * from './schema25.js';
 
 /* ---------- people ---------- */
 export const units = pgTable('units', {

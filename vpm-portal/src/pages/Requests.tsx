@@ -5,12 +5,13 @@ import { useWs } from '../auth/Workspace';
 import { RequestDrawer } from '../components/RequestDrawer';
 import { CatIcon, Empty, Failed, Loading, Pri, StatusChip } from '../components/ui';
 import { NewRequest } from '../components/NewRequest';
+import { TatBadge, tatEscalated, tatText } from '../components/Tat';
 import type { In } from '../lib/cache';
 import { dayOf, downloadCsv, isOpen, pastTarget, shortDay, STATUS_LABEL, timeNote, when } from '../lib/format';
 import { useBoards, usePlanned, useTickets } from '../lib/hooks';
 import { CATEGORIES, type Ticket } from '../lib/vpm';
 
-const TABS = ['All open', 'Past target', 'New', 'In progress', 'With vendor', 'On visit plan', 'Awaiting confirmation', 'Closed'] as const;
+const TABS = ['All open', 'Past target', 'Escalated', 'New', 'In progress', 'With vendor', 'On visit plan', 'Awaiting confirmation', 'Closed'] as const;
 type Tab = (typeof TABS)[number];
 const PRI_ORDER = { Emergency: 0, High: 1, Medium: 2, Low: 3 } as const;
 
@@ -45,6 +46,8 @@ export function Requests() {
     switch (which) {
       case 'All open': return isOpen(t.status);
       case 'Past target': return pastTarget(t);
+      // not actioned and at TAT Level 2 or 3
+      case 'Escalated': return tatEscalated(t);
       case 'New': return t.status === 'Submitted';
       case 'In progress': return ['Acknowledged', 'In Progress', 'On Hold'].includes(t.status);
       case 'With vendor': return t.status === 'Assigned';
@@ -61,15 +64,18 @@ export function Requests() {
     return rows.filter(t => inTab(t, tab) && (!pri || t.priority === pri) && (!cat || t.category === cat)
       && (!needle || `${t.title} ${t.ref} ${t.unit ?? ''} ${t.reporter ?? ''} ${t.vendor ?? ''}`.toLowerCase().includes(needle)))
       // past target first, then by priority, then the oldest
-      .sort((a, b) => Number(pastTarget(b)) - Number(pastTarget(a)) || PRI_ORDER[a.priority] - PRI_ORDER[b.priority] || a.createdAt.localeCompare(b.createdAt));
+      .sort((a, b) => (tab === 'Escalated' ? (b.tat?.level ?? 0) - (a.tat?.level ?? 0) : 0)
+        || Number(pastTarget(b)) - Number(pastTarget(a)) || PRI_ORDER[a.priority] - PRI_ORDER[b.priority] || a.createdAt.localeCompare(b.createdAt));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, tab, pri, cat, q, planned]);
+  // the Escalated tab only once the server sends the TAT ladder
+  const hasTat = rows.some(t => t.tat);
   const opened = open ? rows.find(t => `${t.aid}:${t.ref}` === open) : undefined;
   const [openAid, openRef] = open ? open.split(':') : [];
 
   const csv = () => downloadCsv(`requests-${tab.toLowerCase().replace(/\s+/g, '-')}.csv`, [
-    ['Ref', 'Title', 'Society', 'Flat', 'Resident', 'Category', 'Priority', 'Status', 'Vendor', 'Raised', 'Target'],
-    ...shown.map(t => [t.ref, t.title, t.society, t.unit, t.reporter, t.category, t.priority, STATUS_LABEL[t.status], t.vendor, when(t.createdAt), when(t.slaDueAt)]),
+    ['Ref', 'Title', 'Society', 'Flat', 'Resident', 'Category', 'Priority', 'Status', 'Vendor', 'Raised', 'Target', ...(hasTat ? ['TAT'] : [])],
+    ...shown.map(t => [t.ref, t.title, t.society, t.unit, t.reporter, t.category, t.priority, STATUS_LABEL[t.status], t.vendor, when(t.createdAt), when(t.slaDueAt), ...(hasTat ? [tatText(t)] : [])]),
   ]);
 
   return (
@@ -81,7 +87,7 @@ export function Requests() {
       </div>
       <div className="card card-pad">
         <div className="tabs">
-          {TABS.map(x => <button key={x} className={'tab' + (tab === x ? ' on' : '')} onClick={() => setTab(x)}>{x}{x !== 'Closed' && <span className="n">{counts[x]}</span>}</button>)}
+          {TABS.filter(x => x !== 'Escalated' || hasTat || tab === x).map(x => <button key={x} className={'tab' + (tab === x ? ' on' : '')} title={x === 'Escalated' ? 'Not actioned and at TAT Level 2 or 3' : undefined} onClick={() => setTab(x)}>{x}{x !== 'Closed' && <span className="n">{counts[x]}</span>}</button>)}
         </div>
         <div className="row wrap mt">
           <div className="search" style={{ display: 'block' }}><MagnifyingGlass size={16} /><input className="input" placeholder="Search by title, flat, resident or ref" value={q} onChange={e => setQ(e.target.value)} /></div>
@@ -92,7 +98,7 @@ export function Requests() {
         <div className="mt">
           {list.error && <Failed error={list.error} retry={list.reload} />}
           {list.loading && !list.data && <Loading rows={4} h={56} />}
-          {list.data && !shown.length && <Empty title={tab === 'Past target' ? 'Nothing is past its target' : 'No requests here'}>{tab === 'All open' ? 'Every request is resolved. 🎉' : 'Try another tab or filter.'}</Empty>}
+          {list.data && !shown.length && <Empty title={tab === 'Past target' ? 'Nothing is past its target' : tab === 'Escalated' ? 'Nothing is escalated' : 'No requests here'}>{tab === 'All open' ? 'Every request is resolved. 🎉' : 'Try another tab or filter.'}</Empty>}
           {shown.length > 0 && (
             <table className="table">
               <thead><tr><th>Request</th>{scope.length > 1 && <th>Society</th>}<th>Status</th><th>Priority</th><th>Time</th><th>With</th></tr></thead>
@@ -104,7 +110,7 @@ export function Requests() {
                     <tr key={t.aid + t.ref} className="click" onClick={() => setOpen(`${t.aid}:${t.ref}`)}>
                       <td><div className="row"><CatIcon category={t.category} hot={t.priority === 'Emergency'} /><div style={{ minWidth: 0 }}><div className="title">{t.title}</div><div className="sub">{t.ref}{t.reporter ? ` · ${t.reporter}` : ''}{t.unit ? `, ${t.unit}` : ''}</div></div></div></td>
                       {scope.length > 1 && <td>{t.society}</td>}
-                      <td><StatusChip s={t.status} /></td>
+                      <td><div className="row wrap" style={{ gap: 6 }}><StatusChip s={t.status} /><TatBadge tat={t.tat} status={t.status} /></div></td>
                       <td><Pri p={t.priority} /></td>
                       <td className={tn.tone ? `${tn.tone} strong` : 'muted'} style={{ whiteSpace: 'nowrap' }}>{tn.text}</td>
                       <td className="muted">{t.vendor ? <span className="row" style={{ gap: 6 }}><Truck size={15} />{t.vendor}</span> : plan ? <span className="row" style={{ gap: 6 }}><CalendarBlank size={15} />Visit {shortDay(dayOf(plan))}</span> : '—'}</td>

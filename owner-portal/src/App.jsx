@@ -20,6 +20,7 @@ import { Subscriptions } from './pages/Subscriptions';
 import { Team } from './pages/Team';
 import { AiUsage } from './pages/AiUsage';
 import { Pipeline } from './pages/Pipeline';
+import { ComplaintTat } from './pages/ComplaintTat';
 import { AuthProvider } from './store/AuthProvider';
 import { LIVE } from './lib/api';
 import { useAuth, usePortal } from './store/context';
@@ -118,6 +119,7 @@ export default function App() {
                 <Route path="associations/:id" element={<Association360 />} />
                 <Route path="subscriptions" element={<Subscriptions />} />
                 <Route path="issues" element={<Issues />} />
+                {LIVE && <Route path="complaints-tat" element={<ComplaintTat />} />}
                 <Route path="managers" element={<Managers />} />
                 <Route path="modules" element={<Modules />} />
                 {LIVE && <Route path="team" element={<NoAccess section="team"><Team /></NoAccess>} />}

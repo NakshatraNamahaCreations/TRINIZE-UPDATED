@@ -12,7 +12,7 @@ import { useT, type Key } from '@/i18n';
 import { ApiError } from '@/lib/api';
 import { confirm } from '@/lib/confirm';
 import { addDays, clock, dayMonth, todayIst, weekdayOf } from '@/lib/manager';
-import { createEvent, draftNotice, sendNotice, towers as loadTowers, vpmMe, type Society } from '@/lib/vpm';
+import { createEvent, draftNotice, residentsOf, sendNotice, towers as loadTowers, vpmMe, type Resident, type Society } from '@/lib/vpm';
 import { C } from '@/theme';
 
 type Kind = 'notice' | 'event';
@@ -36,9 +36,13 @@ export default function VpmNotice() {
   const [title, setTitle] = useState(draftTitle ?? '');
   const [body, setBody] = useState(draftBody ?? '');
   const [important, setImportant] = useState<'Normal' | 'High'>('Normal');
-  const [who, setWho] = useState<'all' | 'towers'>('all');
+  const [who, setWho] = useState<'all' | 'towers' | 'people'>('all');
   const [all, setAll] = useState<string[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
+  // one resident, or a few: the society's verified residents, found by name or flat, loaded the first time they're needed
+  const [residents, setResidents] = useState<Resident[] | null>(null);
+  const [people, setPeople] = useState<Resident[]>([]);
+  const [find, setFind] = useState('');
   const [step, setStep] = useState<'write' | 'preview'>('write');
   const [busy, setBusy] = useState(false);
   // every society the manager looks after, for sending to all of them at once
@@ -62,13 +66,31 @@ export default function VpmNotice() {
 
   useEffect(() => { loadTowers(aid).then(setAll).catch(() => {}); }, [aid]);
   useEffect(() => { vpmMe().then(m => setSocieties(m.societies)).catch(() => {}); }, []);
+  const wantPeople = who === 'people';
+  useEffect(() => {
+    if (!wantPeople) return;
+    let live = true;
+    residentsOf(aid).then(r => { if (live) setResidents(r.filter(x => x.memberStatus === 'active')); }).catch(() => { if (live) setResidents([]); });
+    return () => { live = false; };
+  }, [wantPeople, aid]);
   const toggle = (tw: string) => setPicked(p => (p.includes(tw) ? p.filter(x => x !== tw) : [...p, tw]));
+  const addPerson = (r: Resident) => { setPeople(p => (p.some(x => x.userId === r.userId) ? p : [...p, r])); setFind(''); };
+  const dropPerson = (id: string) => setPeople(p => p.filter(x => x.userId !== id));
+  const needle = find.trim().toLowerCase();
+  // one row per person (someone with two flats is listed once), not the ones already picked
+  const matches = needle.length < 1 ? [] : [...new Map((residents ?? [])
+    .filter(r => !people.some(p => p.userId === r.userId) && (r.name.toLowerCase().includes(needle) || r.unit.toLowerCase().includes(needle)))
+    .map(r => [r.userId, r] as const)).values()].slice(0, 8);
   const many = societies.length > 1;
-  // each society has its own towers, so a message to all of them goes to everyone in each
+  // each society has its own towers and residents, so a message to all of them goes to everyone in each
   const toTowers = who === 'towers' && !everywhere && kind === 'notice';
+  const toPeople = who === 'people' && !everywhere && kind === 'notice';
   const all_ = everywhere && many ? societies.map(so => ({ id: so.id, name: so.short })) : [{ id: aid, name: name ?? '' }];
   const targets = only ? all_.filter(x => only.includes(x.id)) : all_;
-  const audience = everywhere && many ? (only ? targets.map(x => x.name).join(', ') : t('pmx.n.allSocieties', { n: societies.length })) : toTowers ? picked.join(', ') : t('notice.everyone');
+  const audience = everywhere && many ? (only ? targets.map(x => x.name).join(', ') : t('pmx.n.allSocieties', { n: societies.length }))
+    : toTowers ? picked.join(', ')
+    : toPeople ? (people.length <= 3 ? people.map(p => `${p.name} (${p.unit})`).join(', ') : t('notice.nPeople', { n: people.length }))
+    : t('notice.everyone');
   const startsAt = `${date}T${time}:00+05:30`;
   const day = (d: string) => `${t(('vpm.dy.' + weekdayOf(d)) as Key)} ${dayMonth(d)}`;
   const length = (m: number) => (m < 60 ? t('pmx.n.min', { n: m }) : m % 60 ? t('pmx.n.hm', { h: Math.floor(m / 60), m: m % 60 }) : t('pmx.n.h', { n: m / 60 }));
@@ -93,6 +115,7 @@ export default function VpmNotice() {
     if (title.trim().length < 3 || (kind === 'notice' && body.trim().length < 3)) { toast(t('mgr.noticeReq'), 'alert-circle'); return; }
     if (drafted && BLANK.test(title + body)) { toast(t('pmx.n.fillBlanks'), 'alert-circle'); return; }
     if (toTowers && !picked.length) { toast(t('notice.pickTower'), 'alert-circle'); return; }
+    if (toPeople && !people.length) { toast(t('notice.pickPerson'), 'alert-circle'); return; }
     if (kind === 'event') {
       if (place.trim().length < 2) { toast(t('pmx.n.placeReq'), 'alert-circle'); return; }
       const cap = Number(capacity);
@@ -105,14 +128,14 @@ export default function VpmNotice() {
   const publish = async () => {
     setBusy(true);
     const failed: { id: string; name: string }[] = [];
-    let people = 0, ref = '';
+    let reached = 0, ref = '';
     for (const so of targets) {
       try {
         if (kind === 'event') {
           await createEvent(so.id, { title: title.trim(), description: body.trim(), location: place.trim(), startsAt, minutes, capacity: Number(capacity) });
         } else {
-          const r = await sendNotice(so.id, { title: title.trim(), body: body.trim(), important: important === 'High', towers: toTowers ? picked : null });
-          people += r.stats.recipients; ref = r.ref;
+          const r = await sendNotice(so.id, { title: title.trim(), body: body.trim(), important: important === 'High', towers: toTowers ? picked : null, people: toPeople ? people.map(p => p.userId) : null });
+          reached += r.stats.recipients; ref = r.ref;
         }
       } catch (e) {
         failed.push(so);
@@ -127,7 +150,7 @@ export default function VpmNotice() {
       toast(ok ? t('pmx.n.someFailed', { names: failed.map(f => f.name).join(', '), n: ok }) : t('pmx.n.allFailed'), 'alert-circle');
       return;
     } else if (kind === 'event') toast(targets.length > 1 ? t('pmx.n.eventSentAll', { n: ok }) : t('pmx.n.eventSent'), 'calendar');
-    else toast(targets.length > 1 ? t('pmx.n.sentAll', { n: ok, people }) : t('notice.sent', { ref, n: people }), 'megaphone');
+    else toast(targets.length > 1 ? t('pmx.n.sentAll', { n: ok, people: reached }) : t('notice.sent', { ref, n: reached }), 'megaphone');
     router.back();
   };
 
@@ -207,13 +230,42 @@ export default function VpmNotice() {
 
             {kind === 'notice' && !(everywhere && many) && <>
               <Txt w={700} style={s.label}>{t('notice.who')}</Txt>
-              <Segmented items={[['all', t('notice.everyone')], ['towers', t('notice.someTowers')]]} value={who} onChange={setWho} />
+              <Segmented items={[['all', t('notice.everyone')], ['towers', t('notice.someTowers')], ['people', t('notice.somePeople')]]} value={who} onChange={setWho} />
               {who === 'towers' && (
                 <View style={s.chips}>
                   {all.map(tw => <Chip key={tw} label={tw} on={picked.includes(tw)} onPress={() => toggle(tw)} />)}
                   {!all.length && <Meta>{t('notice.noTowers')}</Meta>}
                 </View>
               )}
+              {who === 'people' && <>
+                {people.length > 0 && (
+                  <View style={s.chips}>
+                    {people.map(p => (
+                      <Pressable key={p.userId} onPress={() => dropPerson(p.userId)} style={s.person} accessibilityRole="button" accessibilityLabel={`${p.name}, ${p.unit}`} accessibilityHint={t('common.close')}>
+                        <Txt w={700} style={{ fontSize: 12.5, color: C.acc }}>{p.name} · {p.unit}</Txt>
+                        <Icon name="close" size={14} color={C.acc} />
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+                <Input value={find} onChangeText={setFind} placeholder={t('notice.findPerson')} maxLength={60} style={{ marginTop: 10 }} accessibilityLabel={t('notice.findPerson')} />
+                {!!needle && residents && (
+                  <View style={s.found}>
+                    {matches.map((r, i) => (
+                      <Pressable key={r.userId} onPress={() => addPerson(r)} style={({ pressed }) => [s.foundRow, i > 0 && s.foundLine, pressed && { backgroundColor: C.accBg }]} accessibilityRole="button">
+                        <Icon name="person-circle-outline" size={20} color={C.ink2} />
+                        <View style={{ flex: 1 }}>
+                          <Txt w={700} style={{ fontSize: 13.5 }}>{r.name}</Txt>
+                          <Meta>{r.unit} · {r.role}</Meta>
+                        </View>
+                        <Icon name="add-circle-outline" size={20} color={C.acc} />
+                      </Pressable>
+                    ))}
+                    {!matches.length && <Meta style={{ padding: 12 }}>{t('notice.noMatch')}</Meta>}
+                  </View>
+                )}
+                <Meta style={{ marginTop: 6 }}>{t('notice.peopleHint')}</Meta>
+              </>}
             </>}
             {everywhere && many && <Meta style={{ marginTop: 10 }}>{t('pmx.n.everywhereHint')}</Meta>}
             <Btn full icon="eye-outline" label={t('notice.preview')} onPress={preview} style={{ marginTop: 16 }} />
@@ -266,5 +318,9 @@ const s = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
   magic: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, paddingHorizontal: 12, paddingVertical: 11, borderRadius: 12, backgroundColor: C.accBg },
   ask: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: C.accBg },
+  person: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 16, backgroundColor: C.accBg },
+  found: { marginTop: 6, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: '#fff', overflow: 'hidden' },
+  foundRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
+  foundLine: { borderTopWidth: 1, borderTopColor: C.line },
   everywhere: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: C.line },
 });

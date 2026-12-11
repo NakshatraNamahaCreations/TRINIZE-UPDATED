@@ -7,6 +7,7 @@ import { DELIVERY_OVERSTAY_MS } from '../lib/overstay.js';
 import { staffOf, userIdFrom } from '../lib/auth.js';
 import { seen } from '../lib/presence.js';
 import { primaryVpms, takeSocieties } from '../lib/vpm.js';
+import { tatFor } from '../lib/tat.js';
 import { conflict, forbidden, notFound, parse } from '../lib/http.js';
 
 const Phone = z.string().regex(/^[6-9]\d{9}$/, 'Mobile numbers have 10 digits and start with 6, 7, 8 or 9');
@@ -54,7 +55,7 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
     const societies = rows.map(r => ({ ...r, unread: unread ? unread.find(u => u.aid === r.id)?.n ?? 0 : undefined, visitRequests: waiting ? waiting.find(w => w.aid === r.id)?.n ?? 0 : undefined }));
     // emergencies first, then what is past its response time, then what nobody has picked up yet
     const attention = await db.select({
-      aid: issues.associationId, society: associations.short, number: issues.number, title: issues.title, category: issues.category, priority: issues.priority, status: issues.status, slaDueAt: issues.slaDueAt,
+      id: issues.id, aid: issues.associationId, society: associations.short, number: issues.number, title: issues.title, category: issues.category, priority: issues.priority, status: issues.status, slaDueAt: issues.slaDueAt,
       overdue: sql<boolean>`${issues.slaDueAt} < now() and ${issues.status} <> 'On Hold'`,
       // how long it has been open, and the flat it is about (none for a common area)
       createdAt: issues.createdAt, unit: units.code,
@@ -82,7 +83,8 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
       .where(and(inArray(visits.associationId, rows.map(r => r.id)), eq(visits.kind, 'delivery'), eq(visits.status, 'Inside'),
         lt(visits.enteredAt, new Date(now - DELIVERY_OVERSTAY_MS)), gte(visits.enteredAt, new Date(now - 3 * 3600_000))))
       .orderBy(visits.enteredAt).limit(10);
-    return { user, societies, week, band: { min: 9, max: 12 }, attention: attention.map(({ number, ...a }) => ({ ...a, ref: 'ISS-' + number })), gateAlerts: gate };
+    return { user, societies, week, band: { min: 9, max: 12 }, // where each stands on the complaint TAT ladder (none before its migration)
+      attention: await Promise.all(attention.map(async ({ id, number, ...a }) => ({ ...a, ref: 'ISS-' + number, tat: await tatFor(db, { id, createdAt: a.createdAt, status: a.status }) }))), gateAlerts: gate };
   });
 
   /**

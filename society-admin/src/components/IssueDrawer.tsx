@@ -7,6 +7,7 @@ import { priTone } from '../lib/format';
 import { LIVE } from '../lib/api';
 import { liveVendors, liveVendorTrade } from '../lib/live';
 import { Pill } from './ui';
+import { TatBadge, TatLadder } from './Tat';
 import { WorkOrderPanel } from './WorkOrderPanel';
 
 export function IssueDrawer({ issue: i, onClose }: { issue: Issue; onClose: () => void }) {
@@ -54,14 +55,17 @@ export function IssueDrawer({ issue: i, onClose }: { issue: Issue; onClose: () =
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <Pill tone={resolved ? 'good' : 'acc'}>{i.status}</Pill>
           <Pill tone={priTone(i.pri)}>{i.pri}</Pill>
-          {i.slaState === 'over' && <Pill tone="bad">SLA breached</Pill>}
+          {i.slaState === 'over' && <Pill tone="bad">Overdue</Pill>}
+          <TatBadge tat={i.tat} status={i.status} />
         </div>
         <h2>{i.title}</h2>
         <div className="num" style={{ fontSize: 12, color: 'var(--ink3)', marginBottom: 12 }}>{i.id} · {i.cat} · raised {i.when}</div>
         <div className="d-row"><span><User size={16} />Raised by</span><b>{i.by} · {i.unit}</b></div>
         <div className="d-row"><span><MapPin size={16} />Location</span><b>{i.loc}</b></div>
         <div className="d-row"><span><Wrench size={16} />Assigned vendor</span><b>{i.vendor}</b></div>
-        <div className="d-row"><span><Timer size={16} />SLA</span><b style={i.slaState === 'over' ? { color: 'var(--bad)' } : undefined}>{i.sla}</b></div>
+        <div className="d-row"><span><Timer size={16} />Due</span><b style={i.slaState === 'over' ? { color: 'var(--bad)' } : undefined}>{i.sla}</b></div>
+
+        <TatLadder tat={i.tat} status={i.status} />
 
         {!!i.updates?.length && (
           <>

@@ -15,7 +15,22 @@ export type Society = {
   posts?: number;
 };
 /** a request that needs the manager first, from any of their societies */
-export type Attention = { aid: string; society: string; ref: string; title: string; category: string; priority: 'Low' | 'Medium' | 'High' | 'Emergency'; status: Status; slaDueAt: string; overdue: boolean; createdAt?: string; unit?: string | null };
+export type Attention = { aid: string; society: string; ref: string; title: string; category: string; priority: 'Low' | 'Medium' | 'High' | 'Emergency'; status: Status; slaDueAt: string; overdue: boolean; createdAt?: string; unit?: string | null; tat?: Tat };
+/**
+ * Where a complaint stands on the response-TAT ladder (L1 Property Manager → L2 Manager → L3 COO) while nobody acts on it.
+ * `name` is the current level's name as the operator set it; the clock stops once `actioned`. An older server leaves it out.
+ */
+export type Tat = {
+  level: 1 | 2 | 3; name: string;
+  /** reached L3 without action */
+  breached: boolean;
+  actioned: boolean; actionAt: string | null;
+  /** when it climbs next if still not actioned; null once actioned or at L3 */
+  nextAt: string | null;
+  hours: { l1: number; l2: number };
+  /** the three levels' names, Level 1 first (the operator can rename 2 and 3); an older server leaves it out */
+  names?: [string, string, string];
+};
 export type Status = 'Submitted' | 'Acknowledged' | 'Assigned' | 'In Progress' | 'On Hold' | 'Resolved' | 'Closed';
 export type VendorState = 'Assigned' | 'Accepted' | 'Scheduled' | 'Visited' | 'Completed';
 export type Ticket = {
@@ -28,6 +43,8 @@ export type Ticket = {
   slaDueAt: string; slaState: 'ok' | 'over' | 'met'; createdAt: string;
   /** the vendor's id, for the vendors page; an older server leaves it out and the name is matched instead */
   vendorId?: string | null;
+  /** the response-TAT ladder (an older server leaves it out) */
+  tat?: Tat;
   timeline: { status: Status; note: string | null; at: string }[];
   updates: { text: string; photoUrl: string | null; videoUrl?: string | null; at: string }[];
   internalNotes: { text: string; at: string; by: string | null }[];
@@ -282,8 +299,10 @@ export type AuditRow = { actor: string; action: string; at: string };
 export const auditOf = (aid: string) => api<AuditRow[]>('GET', `${A(aid)}/audit`);
 /** a notice on the channels chosen (the app's notice board, its alert, email), to everyone or to some towers */
 export type Channel = 'portal' | 'push' | 'email';
-export const sendNoticeVia = (aid: string, n: { title: string; body: string; important: boolean; towers: string[] | null; channels: Channel[] }) =>
+/** to everyone, to some towers, or to the residents picked (their user ids): only they see it on the board and get the alert */
+export const sendNoticeVia = (aid: string, n: { title: string; body: string; important: boolean; towers: string[] | null; people?: string[] | null; channels: Channel[] }) =>
   api<BroadcastResult>('POST', `${A(aid)}/comms/messages`, {
     type: 'Announcement', title: n.title, body: n.body, priority: n.important ? 'Important' : 'Normal', channels: n.channels,
-    audience: n.towers ? { kind: 'towers', towers: n.towers } : { kind: 'all' }, requiresAck: n.important && n.channels.includes('portal'), action: 'send',
+    audience: n.people?.length ? { kind: 'residents', userIds: n.people } : n.towers ? { kind: 'towers', towers: n.towers } : { kind: 'all' },
+    requiresAck: n.important && n.channels.includes('portal'), action: 'send',
   });

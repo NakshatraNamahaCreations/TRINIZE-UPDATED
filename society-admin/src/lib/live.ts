@@ -1,4 +1,4 @@
-import type { Announcement, AuditEntry, CommunityEvent, Issue, IssueStatus, KnowledgeDoc, ModAction, ModItem, Poll, Priority, ResolvedMod, State, Tone, User } from '../store/data';
+import type { Announcement, AuditEntry, CommunityEvent, Issue, IssueStatus, Tat, KnowledgeDoc, ModAction, ModItem, Poll, Priority, ResolvedMod, State, Tone, User } from '../store/data';
 import { api, ApiError } from './api';
 
 /* The server's records, translated into the shapes the console's pages already draw. The pages keep
@@ -32,6 +32,7 @@ type ApiIssue = {
   reporter: string | null; unit: string | null; vendor: string | null; slaState: 'ok' | 'over' | 'met';
   timeline: { status: IssueStatus; note: string | null; at: string }[]; internalNotes?: { text: string; at: string; by: string | null }[];
   updates?: { text: string; photoUrl: string | null; videoUrl?: string | null; at: string }[];
+  tat?: Tat | null;
 };
 function toIssue(i: ApiIssue): Issue {
   const due = new Date(i.slaDueAt);
@@ -39,10 +40,11 @@ function toIssue(i: ApiIssue): Issue {
   return {
     id: i.ref, title: i.title, cat: i.category, loc: i.location, pri: i.priority, by: i.reporter ?? 'Former resident', unit: i.unit ?? '—',
     when: dm(new Date(i.createdAt)), status: i.status, vendor: i.vendor ?? '—',
-    sla: i.slaState === 'met' ? 'Met' : i.slaState === 'over' ? `${late}h over SLA` : `Due ${dm(due)}, ${time(due)}`, slaState: i.slaState,
+    sla: i.slaState === 'met' ? 'Met' : i.slaState === 'over' ? `${late}h overdue` : `Due ${dm(due)}, ${time(due)}`, slaState: i.slaState,
     tl: i.timeline.map(e => ({ s: e.status, w: stamp(e.at), n: e.note ?? undefined })),
     internal: (i.internalNotes ?? []).map(n => ({ w: stamp(n.at), n: n.text })),
     updates: (i.updates ?? []).map(u => ({ w: stamp(u.at), text: u.text, photo: u.photoUrl ?? undefined, video: u.videoUrl ?? undefined })),
+    tat: i.tat ?? undefined,
   };
 }
 

@@ -11,6 +11,7 @@ import {
 } from '../lib/vpm';
 import { useBoard } from '../lib/hooks';
 import { attempt, Avatar, Chip, Drawer, Failed, Loading, Modal, Pri, StatusChip } from './ui';
+import { TatLadder } from './Tat';
 
 const PRIORITIES: Ticket['priority'][] = ['Low', 'Medium', 'High', 'Emergency'];
 const VENDOR_STEPS: Exclude<VendorState, 'Assigned'>[] = ['Accepted', 'Scheduled', 'Visited', 'Completed'];
@@ -42,7 +43,8 @@ export function RequestDrawer({ aid, refNo, society, onClose }: { aid: string; r
         <StatusChip s={x.status} />
         <Pri p={x.priority} />
         <Chip plain>{x.category}</Chip>
-        {x.escalated && <Chip tone="red" plain>Escalated</Chip>}
+        {/* the priority deadline's escalation to the committee; with the TAT ladder on, "Escalated" belongs to the ladder */}
+        {x.escalated && <Chip tone="red" plain>{x.tat ? 'Committee told' : 'Escalated'}</Chip>}
         {late
           ? <span className="red strong small row" style={{ gap: 4 }}><Alarm size={15} />Past its {target} h target by {span(Date.now() - new Date(x.slaDueAt).getTime())}</span>
           : isOpen(x.status) && x.status !== 'On Hold' && <span className="muted small row" style={{ gap: 4 }}><Alarm size={15} />Target {when(x.slaDueAt)}</span>}
@@ -60,6 +62,8 @@ export function RequestDrawer({ aid, refNo, society, onClose }: { aid: string; r
         {x.status === 'Resolved' && <button className="btn primary" disabled={busy} onClick={() => void go('Closed', {}, 'Closed')}><CheckCircle size={17} />Close</button>}
         {x.status === 'Resolved' && <button className="btn" disabled={busy} onClick={() => void go('Acknowledged', { note: 'Reopened — not fixed yet' }, 'Reopened')}><ArrowCounterClockwise size={17} />Reopen</button>}
       </div>
+
+      <TatLadder tat={x.tat} status={x.status} />
 
       <div className="panel grid g2">
         <div>

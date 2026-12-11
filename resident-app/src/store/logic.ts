@@ -237,14 +237,24 @@ function aiSay(d: Draft<State>, text: string, src: string | null, chips?: string
 
 export const CATEGORIES = ['Electrical', 'Plumbing', 'Lifts', 'Sanitation', 'HVAC', 'General maintenance'];
 
+/** the words that point at each category (General maintenance is what's left when none do) */
+const CAT_WORDS: [string, RegExp][] = [
+  ['Electrical', /light|electric|power|bijli|switch|socket|wiring|fuse|\bmcb\b/],
+  ['Plumbing', /water|leak|seep|\btap|paani|plumb|pipe|drain/],
+  ['Lifts', /lift|elevator/],
+  ['Sanitation', /garbage|dustbin|trash|kachra|sanitation|cleaning/],
+  ['HVAC', /\bac\b|cooling|hvac|air ?condition|ventilat/],
+];
+
 export function guessCategory(t: string) {
   t = t.toLowerCase();
-  if (t.includes('light') || t.includes('electric') || t.includes('power') || t.includes('bijli')) return 'Electrical';
-  if (t.includes('water') || t.includes('leak') || t.includes('seep') || t.includes('tap') || t.includes('paani')) return 'Plumbing';
-  if (t.includes('lift') || t.includes('elevator')) return 'Lifts';
-  if (t.includes('garbage') || t.includes('dustbin') || t.includes('trash') || t.includes('kachra')) return 'Sanitation';
-  if (t.includes('ac ') || t.endsWith(' ac') || t.includes('cooling')) return 'HVAC';
-  return 'General maintenance';
+  return CAT_WORDS.find(([, re]) => re.test(t))?.[0] ?? 'General maintenance';
+}
+
+/** every category the text mentions, in the order it mentions them: "plumbing and electrical" → Plumbing, Electrical */
+export function guessCategories(t: string): string[] {
+  t = t.toLowerCase();
+  return CAT_WORDS.map(([c, re]) => [c, t.search(re)] as const).filter(([, i]) => i >= 0).sort((a, b) => a[1] - b[1]).map(([c]) => c);
 }
 
 /* Residents mix languages ("paani kab band hoga"). Before matching an intent, add the English keyword

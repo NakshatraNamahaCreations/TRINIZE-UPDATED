@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useUI } from '@/components/Overlay';
 import { ago, Avatar, Check, clockOf, Head, kit, Panel, ReqCard, slaLine, TabTop } from '@/components/vpm/Kit';
+import { SosAlerts } from '@/components/vpm/SosAlerts';
 import { sortTasks, TaskMeta } from '@/components/vpm/Tasks';
 import { FadeIn, Icon, Meta, Txt, type IconName } from '@/components/ui';
 import { useT, type Key } from '@/i18n';
@@ -68,6 +69,9 @@ export default function VpmToday() {
           <Txt w={800} style={{ fontSize: 26, letterSpacing: -0.4 }}>{first ? t(greeting(), { name: first }) : t('mgr.title')}</Txt>
           <Meta style={{ fontSize: 14, marginTop: 2 }}>{t(('vpm.day.' + weekdayOf(today)) as Key)} {dayMonth(today)}</Meta>
         </View>
+
+        {/* an SOS from a resident or guard that isn't closed: above everything else, not only in the notifications */}
+        <SosAlerts societies={societies} />
 
         {/* where the manager is: on site now, a visit to start today, or the next one */}
         <FadeIn delay={40}>
@@ -142,7 +146,7 @@ export default function VpmToday() {
         )}
         {(me?.attention ?? []).slice(0, 4).map((i, idx) => (
           <ReqCard key={i.aid + i.ref} index={idx} category={i.category} title={i.title} where={[i.society, i.unit].filter(Boolean).join(' · ')}
-            sla={slaLine(i, t)} onPress={() => router.push({ pathname: '/manage/[aid]/[ref]', params: { aid: i.aid, ref: i.ref } })} />
+            sla={slaLine(i, t)} status={i.status} tat={i.tat} onPress={() => router.push({ pathname: '/manage/[aid]/[ref]', params: { aid: i.aid, ref: i.ref } })} />
         ))}
         {unsent.map(v => (
           <Attn key={'r' + v.aid + v.date} icon="clipboard-outline" tone="warn" title={t('pmx.today.report', { name: v.societyName })}

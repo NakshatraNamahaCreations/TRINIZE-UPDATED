@@ -66,7 +66,7 @@ function useActions(update: (fn: (d: Draft<State>) => void) => void, ref: { curr
         i.status = to;
         i.tl.push({ s: to, w: 'Just now', n: internal ? (to === 'Assigned' ? i.vendor + ' assigned' : '') : note || (to === 'Assigned' ? i.vendor + ' assigned' : '') });
         if (to === 'Resolved') {
-          if (i.slaState === 'over') i.sla = 'Resolved · SLA was breached';
+          if (i.slaState === 'over') i.sla = 'Resolved · was overdue';
           else { i.sla = 'Met'; i.slaState = 'met'; }
           d.trend.resolved[d.trend.resolved.length - 1]++;
         }

@@ -5,6 +5,7 @@ import { liftTrap } from './assistant.js';
 import { audit } from './audit.js';
 import { notify } from './community.js';
 import { badRequest, conflict, notFound } from './http.js';
+import { ACTION_STATUSES, markActioned, tatFor } from './tat.js';
 
 export const CATEGORIES = ['Electrical', 'Plumbing', 'Lifts', 'Sanitation', 'HVAC', 'Pest control', 'Appliance', 'Security', 'General maintenance'] as const;
 /** shared equipment and spaces a request can be about without belonging to any flat */
@@ -111,7 +112,9 @@ export async function loadIssue(db: DB | Tx, associationId: string, number: numb
   const { id: _id, reporterId, reporterPhone, costEstimate, costActual, estimateFile, accessNote, escalatedAt, ...shared } = i;
   // a repair inside the flat waits for the flat's yes: the resident sees that estimate and its bill, nothing else about money
   const forResident = i.ownerApproval !== 'none' ? { estimate: { amount: costEstimate, file: estimateFile, state: i.ownerApproval } } : {};
-  const rest = opts.internal ? { ...shared, reporterPhone, costEstimate, costActual, estimateFile, accessNote, escalated: !!escalatedAt } : { ...shared, ...forResident };
+  // staff see where it stands on the complaint TAT ladder (L1 property manager → L2 manager → L3 COO); residents don't
+  const tat = opts.internal ? await tatFor(db, { id: i.id, createdAt: i.createdAt, status: i.status }) : undefined;
+  const rest = opts.internal ? { ...shared, reporterPhone, costEstimate, costActual, estimateFile, accessNote, escalated: !!escalatedAt, tat } : { ...shared, ...forResident };
   return {
     id: i.id, ref: ref(i.number), ...rest,
     mine: opts.viewerId ? reporterId === opts.viewerId : undefined,
@@ -123,7 +126,7 @@ export async function loadIssue(db: DB | Tx, associationId: string, number: numb
 /** Status changes from the admin console, with the rules in NEXT. */
 /** `reason`: why the vendor is being changed — required when the issue already had a different vendor; staff-only */
 export async function moveIssue(db: DB, o: { associationId: string; number: number; to: IssueStatus; note?: string; vendorId?: string; reason?: string; byUserId: string; byName: string; dueAt?: Date; accessNote?: string }) {
-  return db.transaction(async tx => {
+  const id = await db.transaction(async tx => {
     const [i] = await tx.select().from(issues).where(and(eq(issues.associationId, o.associationId), eq(issues.number, o.number))).for('update');
     if (!i) throw notFound('Issue');
     if (!NEXT[i.status].includes(o.to)) throw conflict('bad_transition', `An issue that is ${i.status} can’t move to ${o.to}.`);
@@ -163,5 +166,8 @@ export async function moveIssue(db: DB, o: { associationId: string; number: numb
         body: o.note ?? (vendorName ? `Assigned to ${vendorName}` : `Now ${o.to}`), href: '/issues/' + ref(i.number),
       });
     }
+    return i.id;
   });
+  // a vendor, work started, on hold, fixed or closed: action is underway, so the TAT ladder stops (lib/tat.ts)
+  if (ACTION_STATUSES.includes(o.to)) await markActioned(db, id);
 }

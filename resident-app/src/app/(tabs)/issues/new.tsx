@@ -11,12 +11,13 @@ import { similarIssues, type SimilarIssue } from '@/lib/live';
 import { dayMonth, managerInfo, requestVisit, weekdayOf, type ManagerInfo } from '@/lib/manager';
 import { ImagePicker } from '@/lib/native';
 import { places, type Priority } from '@/store/data';
-import { CATEGORIES, checkSafety, guessCategory } from '@/store/logic';
+import { CATEGORIES, checkSafety, guessCategories } from '@/store/logic';
 import { useStore } from '@/store/store';
 import { C } from '@/theme';
 
 /** at most this many categories in one go: each becomes a request of its own */
 const MAX_CATS = 3;
+const GENERAL = 'General maintenance';
 /** the server's COMMON_ASSETS; the last is anything shared that isn't listed (pool, gym, stairs…) — then "where" is needed */
 const OTHER_ASSET = 'Something else';
 const ASSETS = ['Lift', 'STP', 'Water motor', 'Generator', 'CCTV', 'Gate / security cabin', 'Parking area', 'Clubhouse', 'Garden', 'Corridor lights', 'Sump / tank', 'Drainage', OTHER_ASSET];
@@ -31,8 +32,9 @@ export default function NewIssue() {
   const { t, tx } = useT();
   const [title, setTitle] = useState('');
   const [desc, setDesc] = useState('');
-  // the categories picked, in the order picked; null = follow the suggestion from the title. Each becomes its own request
-  const [picked, setPicked] = useState<string[] | null>(null);
+  // the categories come from what's typed, plus what the resident tapped on (added) or off (dropped). Each becomes its own request
+  const [added, setAdded] = useState<string[]>([]);
+  const [dropped, setDropped] = useState<string[]>([]);
   // this resident's own flat and tower, read when the form opens: [0] is the flat, the rest are shared places
   const [PLACES] = useState(places);
   // where a shared problem is, if the resident wants to say (optional)
@@ -60,15 +62,25 @@ export default function NewIssue() {
   const [onVisit, setOnVisit] = useState<'any' | 'next'>('any');
   useEffect(() => { managerInfo().then(i => setVisit(i.manager ? i.next : null)).catch(() => {}); }, []);
 
-  const cats = picked ?? [guessCategory(title)];
-  // the first one picked leads: it is the one checked against requests already open
+  // every category the problem and the details mention ("plumbing and electrical" → both), in the order written
+  const typed = [...new Set([...guessCategories(title), ...guessCategories(desc)])];
+  const chosen = [...new Set([...typed, ...added])].filter(c => !dropped.includes(c)).slice(0, MAX_CATS);
+  // nothing mentioned or tapped: there is always one
+  const cats = chosen.length ? chosen : [GENERAL];
+  // the first one leads: it is the one checked against requests already open
   const category = cats[0]!;
   const toggleCat = (c: string) => {
-    const next = cats.includes(c) ? cats.filter(x => x !== c) : [...cats, c];
-    if (next.length > MAX_CATS) { toast(t('form.catMax', { n: MAX_CATS }), 'alert-circle'); return; }
-    // taking off the last one goes back to the suggestion: there is always one
-    setPicked(next.length ? next : null);
+    if (chosen.includes(c)) {
+      setAdded(a => a.filter(x => x !== c));
+      // a typed one stays off even as more is typed
+      if (typed.includes(c)) setDropped(d => [...d, c]);
+      return;
+    }
+    if (chosen.length >= MAX_CATS) { toast(t('form.catMax', { n: MAX_CATS }), 'alert-circle'); return; }
+    setDropped(d => d.filter(x => x !== c));
+    if (!typed.includes(c)) setAdded(a => [...a, c]);
   };
+  const auto = !added.length && !dropped.length;
   // a lift out of service strands people on upper floors: it starts at High
   const pri: Priority = chosenPri ?? (cats.includes('Lifts') || (about === 'common' && asset === 'Lift') ? 'High' : 'Medium');
   const canVisit = !!visit && pri !== 'Emergency';
@@ -166,7 +178,7 @@ export default function NewIssue() {
           <View style={s.chips}>
             {CATEGORIES.map(c => <Chip key={c} label={tx('cat', c)} on={cats.includes(c)} onPress={() => toggleCat(c)} />)}
           </View>
-          {picked === null && !!title.trim() && <Meta>{t('form.catAuto')}</Meta>}
+          {auto && typed.length > 0 && <Meta>{t('form.catAuto')}</Meta>}
           {cats.length > 1 && <Meta style={{ color: C.acc }}>{t('form.catMany', { n: cats.length })}</Meta>}
 
           <View onLayout={at('about')}>

@@ -24,6 +24,13 @@
   --teal: #0f8f8a;
   --teal-soft: #e2f6f4;
   --grey-soft: #f1f1f5;
+  /* the complaint response-TAT ladder: L1 Property Manager, L2 Manager, L3 COO */
+  --tat1: #1b78b4;
+  --tat1-soft: #e6f3fa;
+  --tat2: #d98200;
+  --tat2-soft: #fff4df;
+  --tat3: #d2334e;
+  --tat3-soft: #fde7ec;
   --radius: 14px;
   --shadow: 0 1px 2px rgb(20 16 60 / 4%), 0 2px 10px rgb(20 16 60 / 4%);
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -153,6 +160,12 @@ textarea.input { height: auto; min-height: 84px; padding: 10px 12px; resize: ver
 .chip.blue { background: var(--blue-soft); color: var(--blue); }
 .chip.teal { background: var(--teal-soft); color: var(--teal); }
 .chip.violet { background: var(--accent-soft); color: var(--accent); }
+.chip.tat-l1 { background: var(--tat1-soft); color: var(--tat1); }
+.chip.tat-l2 { background: var(--tat2-soft); color: var(--tat2); }
+.chip.tat-l3 { background: var(--tat3-soft); color: var(--tat3); }
+/* "SLA breached": solid red while nobody has acted; faded once action is underway (kept as history) */
+.chip.sla-breach { background: var(--tat3); color: #fff; }
+.chip.sla-breach.old { background: var(--grey-soft); color: #b5838e; font-weight: 600; }
 .pri { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; font-size: 13px; }
 .pri.Emergency, .pri.High { color: var(--red); }
 .pri.Medium { color: var(--amber); }
@@ -250,6 +263,23 @@ textarea.input { height: auto; min-height: 84px; padding: 10px 12px; resize: ver
 .ev .ico { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
 .ev .ico.note { background: var(--amber-soft); color: var(--amber); }
 .ev .meta { color: var(--ink-3); font-size: 12.5px; margin-top: 2px; }
+
+/* response TAT ladder (request drawer) */
+.tat-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tat-step { --c: var(--tat1); --s: var(--tat1-soft); border: 1px solid var(--line); border-top: 3px solid var(--c); border-radius: 10px; padding: 9px 11px; background: #fff; opacity: .6; }
+.tat-step.l2 { --c: var(--tat2); --s: var(--tat2-soft); }
+.tat-step.l3 { --c: var(--tat3); --s: var(--tat3-soft); }
+.tat-step.reached { background: var(--s); border-color: transparent; border-top-color: var(--c); opacity: 1; }
+.tat-step.now { box-shadow: 0 0 0 2px var(--c); }
+.tat-step .k { font-size: 11px; letter-spacing: .07em; text-transform: uppercase; font-weight: 800; color: var(--c); }
+.tat-step .n { font-weight: 700; margin-top: 1px; }
+.tat-step .h { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.tat-step .d { font-size: 11.5px; color: var(--ink-3); margin-top: 4px; line-height: 1.35; }
+.tat-line { margin-top: 10px; font-weight: 700; font-size: 13.5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tat-line.l1 { color: var(--tat1); }
+.tat-line.l2 { color: var(--tat2); }
+.tat-line.l3 { color: var(--tat3); }
+.tat-line.ok { color: var(--green); }
 
 /* messages */
 .inbox { display: grid; grid-template-columns: 360px 1fr; gap: 16px; align-items: stretch; height: calc(100vh - 200px); min-height: 520px; }
@@ -419,6 +449,7 @@ textarea.input { height: auto; min-height: 84px; padding: 10px 12px; resize: ver
   .hbar { grid-template-columns: 100px 1fr 30px; }
   .dl { grid-template-columns: 84px 1fr; }
   .tl-row { grid-template-columns: 54px 18px 1fr; }
+  .tat-steps { grid-template-columns: minmax(0, 1fr); }
   .modal-f { flex-wrap: wrap; }
   .modal-h, .modal-b, .modal-f { padding-left: 16px; padding-right: 16px; }
 }

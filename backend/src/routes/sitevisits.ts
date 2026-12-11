@@ -15,6 +15,7 @@ import { primaryVpms } from '../lib/vpm.js';
 import { distanceText, Fix, GEOFENCE_M, MAX_ACCURACY_M, metresBetween, SitePoint } from '../lib/geo.js';
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js';
 import { clip } from '../lib/text.js';
+import { markActioned } from '../lib/tat.js';
 
 const Aid = z.object({ aid: z.uuid() });
 const AidId = Aid.extend({ id: z.uuid() });
@@ -453,6 +454,8 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
     const v = await ensureVisit(aid, b.date);
     if (v.status === 'Cancelled') throw cancelled();
     const [made] = await db.insert(siteItems).values({ associationId: aid, visitId: v.id, time: b.time ?? null, title: b.title, location: b.location, kind: b.kind, status: 'Scheduled', issueId, note: b.note }).returning();
+    // a complaint put on a visit has action underway: its TAT ladder stops (lib/tat.ts)
+    if (issueId) await markActioned(db, issueId);
     await audit(db, aid, s.userId, s.name, `Planned “${b.title}” for the on-site visit on ${b.date}`);
     const [out] = await detail([made!]);
     return reply.status(201).send(out);
@@ -478,6 +481,8 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
       visitId, ...(b.status ? { status: b.status as SiteItemStatus } : {}), ...(b.time !== undefined ? { time: b.time } : {}),
       ...(b.title ? { title: b.title } : {}), ...(b.location !== undefined ? { location: b.location } : {}), ...(b.reply !== undefined ? { reply: b.reply } : {}),
     }).where(eq(siteItems.id, id)).returning();
+    // a complaint the manager has now put on a visit has action underway: its TAT ladder stops (lib/tat.ts)
+    if (onVisit && u!.issueId) await markActioned(db, u!.issueId);
     const [out] = await detail([u!]);
     if (b.status && b.status !== it.status) {
       await audit(db, aid, s.userId, s.name, `${b.status === 'Declined' ? 'Declined' : b.status === 'Done' ? 'Completed' : b.status === 'Follow-up' ? 'Marked for a follow-up' : 'Scheduled'} “${it.title}” on the on-site visit`);

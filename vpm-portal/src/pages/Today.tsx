@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router';
 import { useWs } from '../auth/Workspace';
 import { RequestDrawer } from '../components/RequestDrawer';
 import { Avatar, CatIcon, Chip, Empty, Kpi } from '../components/ui';
+import { TatBadge } from '../components/Tat';
 import { across, scopeKey, useData, type In } from '../lib/cache';
 import { ago, clock, dayOf, hello, hhmm, longDay, plural, shortDay, span, todayYmd } from '../lib/format';
 import { useBoards } from '../lib/hooks';
@@ -110,7 +111,8 @@ export function Today() {
                     <div className="body">
                       <div className="title">{a.title}</div>
                       <div className="sub">{a.society}{a.unit ? ` · ${a.unit}` : ''} · <span className={a.overdue || a.priority === 'Emergency' ? 'red strong' : 'amber strong'}>
-                        {a.priority === 'Emergency' ? 'Emergency · ' : ''}{a.status === 'Submitted' ? 'not picked up · ' : ''}{openFor} open{a.overdue ? ', past target' : ''}</span></div>
+                        {a.priority === 'Emergency' ? 'Emergency · ' : ''}{a.status === 'Submitted' ? 'not picked up · ' : ''}{openFor} open{a.overdue ? ', past target' : ''}</span>
+                        <TatBadge tat={a.tat} status={a.status} /></div>
                     </div>
                     <button className="btn sm" onClick={() => setOpen({ aid: a.aid, ref: a.ref, society: socs.find(s => s.id === a.aid)?.name ?? a.society })}>Act</button>
                   </div>

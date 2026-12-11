@@ -5,6 +5,26 @@ export type Priority = 'Low' | 'Medium' | 'High' | 'Emergency';
 export type IssueStatus = 'Submitted' | 'Acknowledged' | 'Assigned' | 'In Progress' | 'On Hold' | 'Resolved' | 'Closed';
 export type ModAction = 'Allowed' | 'Warned author' | 'Rewrite suggested' | 'Hidden';
 
+/**
+ * Complaint response TAT (turnaround) — the escalation ladder the server works out: Level 1 Property Manager,
+ * Level 2 Manager, Level 3 COO. Optional: older servers don't send it, and then nothing about it is drawn.
+ */
+export type Tat = {
+  level: 1 | 2 | 3;
+  /** the reached level's role, as the operator named it */
+  name: string;
+  /** true at level 3 */
+  breached: boolean;
+  /** action is underway (vendor assigned, work started, visit, fixed/closed) — the clock has stopped */
+  actioned: boolean;
+  actionAt: string | null;
+  /** when it climbs next if nobody acts; null once actioned or at level 3 */
+  nextAt: string | null;
+  hours: { l1: number; l2: number };
+  /** all three levels' names, Level 1 first, as the operator named them (newer servers) */
+  names?: [string, string, string];
+};
+
 export type Issue = {
   id: string; title: string; cat: string; loc: string; pri: Priority; by: string; unit: string;
   when: string; status: IssueStatus; vendor: string; sla: string; slaState: 'ok' | 'over' | 'met';
@@ -14,6 +34,8 @@ export type Issue = {
   internal: { w: string; n: string }[];
   /** what the resident sent with the request and after it: words, a photo, a video */
   updates?: { w: string; text: string; photo?: string; video?: string }[];
+  /** response-TAT escalation, when the server sends it */
+  tat?: Tat;
 };
 export type ModItem = {
   id: string; kind: string; by: string; unit: string; when: string; text: string; cat: string;
@@ -77,7 +99,7 @@ export const initialState = () => ({
       internal: [{ w: '22 Aug, 10:02 AM', n: 'Access to T4-1208 arranged with owner.' }] },
     { id: 'ISS-1041', title: 'Gym AC not cooling', cat: 'HVAC', loc: 'Clubhouse · Gym', pri: 'Medium', by: 'Rohit Sharma', unit: 'T2-0704', when: '27 Aug', status: 'Assigned', vendor: 'CoolBreeze HVAC', sla: 'Due 1 Sep', slaState: 'ok',
       tl: [{ s: 'Submitted', w: '27 Aug, 7:55 AM' }, { s: 'Acknowledged', w: '27 Aug, 9:00 AM' }, { s: 'Assigned', w: '27 Aug, 3:10 PM', n: 'CoolBreeze HVAC — gas top-up scheduled' }], internal: [] },
-    { id: 'ISS-1039', title: 'Lift 2 making grinding noise, Tower 1', cat: 'Lifts', pri: 'High', loc: 'Tower 1 · Lift 2', by: 'Arjun Mehta', unit: 'T1-1503', when: '24 Aug', status: 'In Progress', vendor: 'OTIS AMC', sla: '6h over SLA', slaState: 'over',
+    { id: 'ISS-1039', title: 'Lift 2 making grinding noise, Tower 1', cat: 'Lifts', pri: 'High', loc: 'Tower 1 · Lift 2', by: 'Arjun Mehta', unit: 'T1-1503', when: '24 Aug', status: 'In Progress', vendor: 'OTIS AMC', sla: '6h overdue', slaState: 'over',
       tl: [{ s: 'Submitted', w: '24 Aug, 6:20 PM' }, { s: 'Acknowledged', w: '24 Aug, 6:45 PM' }, { s: 'Assigned', w: '25 Aug, 9:00 AM', n: 'OTIS AMC engineer visit' }, { s: 'In Progress', w: '26 Aug, 11:30 AM', n: 'Awaiting replacement bearing from OTIS' }],
       internal: [{ w: '29 Aug, 9:00 AM', n: 'Part delayed at supplier — chase daily. Escalated to AMC manager.' }] },
     { id: 'ISS-1036', title: 'Dustbin overflow near Block A gate', cat: 'Sanitation', pri: 'Low', loc: 'Block A · Gate side', by: 'Neha Iyer', unit: 'T5-0110', when: '19 Aug', status: 'Resolved', vendor: 'GreenLeaf Housekeeping', sla: 'Met', slaState: 'met',
@@ -99,7 +121,7 @@ export const initialState = () => ({
     { n: 'Deepak R', unit: 'T3-0916', role: 'Tenant', status: 'Active', warns: 0 },
   ] as User[],
   audit: [
-    { who: 'System (SLA)', what: 'escalated ISS-1039 — response SLA breached by 6h', when: 'Today, 9:00 AM' },
+    { who: 'System (SLA)', what: 'escalated ISS-1039 — response 6h overdue', when: 'Today, 9:00 AM' },
     { who: 'System', what: 'gratitude sent · Neha Iyer → The whole community · Kindness', when: 'Today, 8:04 AM' },
     { who: 'Sanjana Rao', what: 'published announcement AN-118 to Towers 4 & 5 · priority High', when: 'Yesterday, 6:00 PM' },
     { who: 'System', what: 'gratitude sent · Ananya Iyer → Security team · Help received (note text private to recipient)', when: 'Yesterday, 9:12 AM' },

@@ -7,7 +7,7 @@ import { attempt, Chip, Empty, Failed, Loading, Modal, toast } from '../componen
 import { across, invalidate, scopeKey, useData } from '../lib/cache';
 import { dayOf, shortDay, todayYmd, when } from '../lib/format';
 import { useBoards } from '../lib/hooks';
-import { createEvent, decidePost, draftNotice, eventsOf, pendingPosts, pinNotice, sendNoticeVia, sentNotices, towers, type BroadcastResult, type Channel } from '../lib/vpm';
+import { createEvent, decidePost, draftNotice, eventsOf, pendingPosts, pinNotice, residentsOf, sendNoticeVia, sentNotices, towers, type BroadcastResult, type Channel, type Resident } from '../lib/vpm';
 
 type Feed = { at: string; kind: 'Notice' | 'Event' | 'Visit report'; title: string; body: string; society: string; aid: string; extra?: ReactNode };
 
@@ -109,6 +109,18 @@ function NoticeDialog({ onClose }: { onClose: () => void }) {
   const [body, setBody] = useState('');
   const [important, setImportant] = useState(false);
   const [only, setOnly] = useState<string[]>([]);
+  // everyone, some towers, or the residents picked by name or flat
+  const [who, setWho] = useState<'all' | 'towers' | 'people'>('all');
+  const people = useData(aid && who === 'people' ? `residents:${aid}` : null, () => residentsOf(aid));
+  const [picked, setPicked] = useState<Resident[]>([]);
+  const [find, setFind] = useState('');
+  const needle = find.trim().toLowerCase();
+  // one row per person (someone with two flats is listed once), not the ones already picked
+  const matches = !needle ? [] : [...new Map((people.data ?? [])
+    .filter(r => r.memberStatus === 'active' && !picked.some(p => p.userId === r.userId) && (r.name.toLowerCase().includes(needle) || r.unit.toLowerCase().includes(needle)))
+    .map(r => [r.userId, r] as const)).values()].slice(0, 8);
+  const toTowers = who === 'towers' && only.length > 0;
+  const toPeople = who === 'people';
   const [channels, setChannels] = useState<Channel[]>(['portal', 'push']);
   const [idea, setIdea] = useState('');
   const [busy, setBusy] = useState(false);
@@ -120,7 +132,7 @@ function NoticeDialog({ onClose }: { onClose: () => void }) {
   const send = async () => {
     setBusy(true);
     let res: BroadcastResult | null = null;
-    if (await attempt(async () => { res = await sendNoticeVia(aid, { title: title.trim(), body: body.trim(), important, towers: only.length ? only : null, channels }); })) {
+    if (await attempt(async () => { res = await sendNoticeVia(aid, { title: title.trim(), body: body.trim(), important, towers: toTowers ? only : null, people: toPeople ? picked.map(p => p.userId) : null, channels }); })) {
       const st = (res as BroadcastResult | null)?.stats;
       toast(st ? `Sent to ${st.recipients} residents${st.failed ? ` · ${st.failed} couldn’t be reached` : ''}` : 'Notice sent to residents');
       invalidate('notices');
@@ -129,23 +141,50 @@ function NoticeDialog({ onClose }: { onClose: () => void }) {
     setBusy(false);
   };
   return (
-    <Modal title="New notice" onClose={onClose} wide footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !title.trim() || !body.trim() || !channels.length} onClick={() => void send()}>Send to residents</button></>}>
+    <Modal title="New notice" onClose={onClose} wide footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !title.trim() || !body.trim() || !channels.length || (toPeople && !picked.length) || (who === 'towers' && !only.length)} onClick={() => void send()}>{toPeople && picked.length ? `Send to ${picked.length === 1 ? picked[0]!.name : picked.length + ' residents'}` : 'Send to residents'}</button></>}>
       <div className="form">
-        <SocietyField value={aid} onChange={a => { setAid(a); setOnly([]); }} />
+        <SocietyField value={aid} onChange={a => { setAid(a); setOnly([]); setPicked([]); setFind(''); }} />
         <div className="panel">
           <div className="row"><Sparkle size={17} /><b>Draft it for me</b><span className="muted small">check the result — facts it wasn’t given come back in [brackets]</span></div>
           <div className="row mt-s"><input className="input" value={idea} onChange={e => setIdea(e.target.value)} placeholder="e.g. Water off in Tower 2 on Saturday 10am–2pm for tank cleaning" /><button className="btn" disabled={busy || idea.trim().length < 5} onClick={() => void draft()}>Draft</button></div>
         </div>
         <label className="field"><span>Title</span><input className="input" value={title} onChange={e => setTitle(e.target.value)} maxLength={120} /></label>
         <label className="field"><span>Message</span><textarea className="input" style={{ minHeight: 140 }} value={body} onChange={e => setBody(e.target.value)} maxLength={4000} /></label>
-        {(blocks.data?.length ?? 0) > 1 && (
-          <div className="field"><span>Who gets it</span>
-            <div className="row wrap">
-              <button className={'btn sm' + (!only.length ? ' on' : '')} onClick={() => setOnly([])}>Everyone</button>
+        <div className="field"><span>Who gets it</span>
+          <div className="row wrap">
+            <button className={'btn sm' + (who === 'all' ? ' on' : '')} onClick={() => setWho('all')}>Everyone</button>
+            {(blocks.data?.length ?? 0) > 1 && <button className={'btn sm' + (who === 'towers' ? ' on' : '')} onClick={() => setWho('towers')}>Some towers</button>}
+            <button className={'btn sm' + (who === 'people' ? ' on' : '')} onClick={() => setWho('people')}>Pick residents</button>
+          </div>
+          {who === 'towers' && (
+            <div className="row wrap mt-s">
               {blocks.data!.map(t => <button key={t} className={'btn sm' + (only.includes(t) ? ' on' : '')} onClick={() => setOnly(o => (o.includes(t) ? o.filter(x => x !== t) : [...o, t]))}>{t}</button>)}
             </div>
-          </div>
-        )}
+          )}
+          {who === 'people' && (
+            <div className="mt-s">
+              {picked.length > 0 && (
+                <div className="row wrap" style={{ marginBottom: 8 }}>
+                  {picked.map(p => <button key={p.userId} className="btn sm on" title="Remove" onClick={() => setPicked(l => l.filter(x => x.userId !== p.userId))}>{p.name} · {p.unit}<X size={13} /></button>)}
+                </div>
+              )}
+              <input className="input" value={find} onChange={e => setFind(e.target.value)} placeholder="Search by name or flat, e.g. Neha or T2-0704" maxLength={60} />
+              {people.error && <div className="red small mt-s">Couldn’t load the residents — try again.</div>}
+              {needle && people.data && (
+                <div className="list mt-s" style={{ maxHeight: 240, overflow: 'auto' }}>
+                  {matches.map(r => (
+                    <button key={r.userId} type="button" className="li" style={{ width: '100%', textAlign: 'left', cursor: 'pointer', background: 'none', border: 0 }} onClick={() => { setPicked(l => [...l, r]); setFind(''); }}>
+                      <div className="body"><div className="title">{r.name}</div><div className="sub">{r.unit} · {r.role}</div></div>
+                      <span className="muted small">Add</span>
+                    </button>
+                  ))}
+                  {!matches.length && <div className="muted small">No resident matches that.</div>}
+                </div>
+              )}
+              <div className="muted small mt-s">Only the people you pick get it — on their notice board and by the ways you choose below.</div>
+            </div>
+          )}
+        </div>
         <div className="field"><span>Send it by</span>
           <div className="row wrap">
             {([['portal', 'Notice board in the app'], ['push', 'App alert'], ['email', 'Email']] as const).map(([k, l]) => (

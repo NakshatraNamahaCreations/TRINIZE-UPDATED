@@ -130,7 +130,7 @@ export default function VpmRequests() {
         {shown.map((r, i) => (
           <ReqCard key={r.aid + r.ref} index={i} category={r.category} title={r.title}
             where={`${r.society} · ${r.scope === 'common' ? t('pm.common') : r.unit ?? r.location}`}
-            word={statusWord(r, onVisit.has(r.aid + ' ' + r.ref))} sla={slaLine(r, t)}
+            word={statusWord(r, onVisit.has(r.aid + ' ' + r.ref))} sla={slaLine(r, t)} status={r.status} tat={r.tat}
             onPress={() => router.push({ pathname: '/manage/[aid]/[ref]', params: { aid: r.aid, ref: r.ref } })} />
         ))}
 

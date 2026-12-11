@@ -48,12 +48,14 @@ function useReduceMotion() {
 }
 
 /**
- * A Community-moments cover that scrolls through the album's photos: they sit side by side in a strip that slides
- * left one photo every few seconds. After the last photo the strip shows a copy of the first and quietly jumps back
- * to the real first one, so it never runs backwards, and there it stops. Every photo stays mounted — nothing is swapped, so nothing
- * flickers. Each card starts at its own moment (`delay`) so the row doesn't move all at once. Still while Home isn't
- * showing or when the phone asks for reduced motion.
+ * A Community-moments cover that scrolls through the album's photos: they sit side by side in a strip that glides
+ * left, slowly, one photo every few seconds. After the last photo the strip shows a copy of the first and quietly jumps
+ * back to the real first one, so it never runs backwards, and goes round again. Every photo stays mounted — nothing is
+ * swapped, so nothing flickers. Each card starts at its own moment (`delay`) so the row doesn't move all at once. Still
+ * while Home isn't showing or when the phone asks for reduced motion.
  */
+/** how long a photo glides across, and how long each one rests before the next */
+const SLIDE_MS = 1400, HOLD_MS = 4000;
 function MomentCover({ uris, active, delay }: { uris: string[]; active: boolean; delay: number }) {
   const [w, setW] = useState(0); // the cover's own width, measured — the card's border makes it a little under 148
   const [x] = useState(() => new Animated.Value(0));
@@ -64,16 +66,15 @@ function MomentCover({ uris, active, delay }: { uris: string[]; active: boolean;
     const run = { i: 0, timer: undefined as ReturnType<typeof setTimeout> | undefined, on: true };
     const step = () => {
       run.i += 1;
-      Animated.timing(x, { toValue: -run.i * w, duration: 650, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }).start(({ finished }) => {
+      Animated.timing(x, { toValue: -run.i * w, duration: SLIDE_MS, easing: Easing.inOut(Easing.sin), useNativeDriver: true }).start(({ finished }) => {
         if (!finished || !run.on) return;
-        // the copy of the first photo is showing: move to the real first one — they look the same, so no jump is seen.
-        // One pass through the album, then the cover rests on its first photo: a cover that slides for ever keeps Home
-        // from ever going idle (test report B28)
-        if (run.i === uris.length) { x.setValue(0); return; }
-        run.timer = setTimeout(step, 3000);
+        // the copy of the first photo is showing: move to the real first one — they look the same, so no jump is seen —
+        // and go round again. It only runs while Home is on screen (`active`), so other screens stay idle.
+        if (run.i === uris.length) { x.setValue(0); run.i = 0; }
+        run.timer = setTimeout(step, HOLD_MS);
       });
     };
-    run.timer = setTimeout(step, 2500 + delay);
+    run.timer = setTimeout(step, HOLD_MS + delay);
     return () => { run.on = false; clearTimeout(run.timer); x.stopAnimation(); x.setValue(0); };
   }, [play, uris.length, w, delay, x]);
   const strip = uris.length > 1 ? [...uris, uris[0]!] : uris;
@@ -215,7 +216,8 @@ export default function Home() {
       <Sect title={t('home.announcements')} action={t('common.viewAll')} onAction={() => router.push('/announcements')} />
       {rest.slice(0, 2).map((a, i) => <AnnouncementCard key={a.id} a={a} showAck delay={stagger(i)} />)}
 
-      <Pressable onPress={() => router.push({ pathname: '/profile/guidelines', params: { from: '/' } })} accessibilityRole="button" accessibilityLabel={t('home.guidelines')} style={({ pressed }) => [s.guide, pressed && { opacity: 0.92 }]}>
+      {/* only the arrow opens the guidelines; the card itself is just to read */}
+      <View style={s.guide}>
         <LinearGradient colors={['#F4EFFF', '#FFFFFF']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.guideIn}>
           <Icon name="shield-checkmark" size={96} color="#7C55F7" style={s.guideMark} />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -224,7 +226,10 @@ export default function Home() {
               <Txt w={800} style={{ fontSize: 14.5 }}>{t('home.guidelines')}</Txt>
               <Txt style={{ fontSize: 11.5, color: C.ink2, marginTop: 1 }}>{t('profile.guide.s')}</Txt>
             </View>
-            <View style={s.guideGo}><Icon name="chevron-forward" size={15} color={C.acc} /></View>
+            <Pressable onPress={() => router.push({ pathname: '/profile/guidelines', params: { from: '/' } })} hitSlop={10}
+              accessibilityRole="button" accessibilityLabel={t('home.guidelines')} style={({ pressed }) => [s.guideGo, pressed && { opacity: 0.6 }]}>
+              <Icon name="chevron-forward" size={15} color={C.acc} />
+            </Pressable>
           </View>
           <View style={s.guideGrid}>
             {GUIDELINES.map(g => (
@@ -235,7 +240,7 @@ export default function Home() {
             ))}
           </View>
         </LinearGradient>
-      </Pressable>
+      </View>
 
       {/* an album with no photos yet is a grey box on Home (QA A-19): only albums with something to show */}
       {albums.some(a => a.count > 0) && <>
@@ -247,7 +252,7 @@ export default function Home() {
               <View style={s.moment}>
                 {m.cover ? (
                   <View style={s.momentArt}>
-                    <MomentCover uris={covers.get(m.id) ?? [m.cover]} active={focused} delay={i * 900} />
+                    <MomentCover uris={covers.get(m.id) ?? [m.cover]} active={focused} delay={i * 1300} />
                     <View />
                     <View style={s.momentCount}>
                       <Icon name="images-outline" size={11} color="#fff" />

@@ -163,6 +163,11 @@ export const removeDocument = docId => api('DELETE', `/v1/ops/documents/${docId}
 export const saveEscalation = m => api('PUT', '/v1/ops/escalation', m);
 export const escalateTicket = (uid, reason) => api('POST', `/v1/ops/tickets/${uid}/escalate`, { reason });
 
+/* ---------- the complaints TAT ladder (residents' complaints: L1 property manager → L2 manager → L3 COO) ---------- */
+/** { settings: { hours: { l1, l2 }, levels: [{ level: 2|3, name, userIds }] }, escalated: [...] } */
+export const tat = () => api('GET', '/v1/ops/tat');
+export const saveTat = t => api('PUT', '/v1/ops/tat', t);
+
 /* ---------- team roles ---------- */
 export const setOperatorAccess = (id, b) => api('PUT', `/v1/ops/operators/${id}/access`, b);
 

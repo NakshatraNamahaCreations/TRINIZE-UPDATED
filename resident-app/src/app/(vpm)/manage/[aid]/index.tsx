@@ -4,6 +4,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-n
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUI } from '@/components/Overlay';
 import { Card, EmptyState, Icon, Meta, Pill, Row, Segmented, stagger, Txt } from '@/components/ui';
+import { TatBadge } from '@/components/vpm/Tat';
 import { useT } from '@/i18n';
 import { ApiError } from '@/lib/api';
 import { tickets, when, type Ticket } from '@/lib/vpm';
@@ -67,6 +68,7 @@ export default function VpmQueue() {
               <Pill tone={TONE[i.priority]}>{tx('pri', i.priority)}</Pill>
               {i.slaState === 'over' && <Pill tone="bad">{t('mgr.overdue')}</Pill>}
               {i.approval === 'pending' && <Pill tone="warn">{t('mgr.needsApproval')}</Pill>}
+              <TatBadge tat={i.tat} status={i.status} />
             </Row>
             <Txt w={700} style={{ fontSize: 14, marginTop: 6 }}>{i.title}</Txt>
             <Meta style={{ marginTop: 3 }}>{i.ref} · {i.scope === 'common' ? t('mgr.common') : i.unit ?? ''} · {i.category}</Meta>
