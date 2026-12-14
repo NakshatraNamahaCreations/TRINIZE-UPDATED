@@ -281,6 +281,20 @@
       "when": 1796983971580,
       "tag": "0039_complaint_tat",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797234908018,
+      "tag": "0040_vendor_alt_phone",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797250764003,
+      "tag": "0041_vpm_managers",
+      "breakpoints": true
     }
   ]
 }

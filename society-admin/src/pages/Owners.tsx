@@ -100,7 +100,7 @@ export function Owners() {
   };
   const tick = (label: string, on: boolean, change: (v: boolean) => void, note?: string) => (
     <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13.5, padding: '6px 0' }}>
-      <input type="checkbox" checked={on} onChange={e => change(e.target.checked)} style={{ marginTop: 3 }} /><span>{label}{note && <div style={small}>{note}</div>}</span>
+      <input type="checkbox" checked={on} onChange={async e => { const v = e.target.checked; if (await confirmBox(`${v ? 'Turn on' : 'Turn off'}: ${label}?`, { confirm: v ? 'Turn on' : 'Turn off' })) change(v); }} style={{ marginTop: 3 }} /><span>{label}{note && <div style={small}>{note}</div>}</span>
     </label>
   );
 
@@ -194,7 +194,7 @@ export function Owners() {
                 <tr key={x.id}><td className="sl num">{sl(rowNo)}</td>
                   <td><a href={x.fileUrl} target="_blank" rel="noreferrer" className="cell-t">{x.title}</a></td><td data-l="Kind">{x.kind}</td><td data-l="For">{x.unit ?? 'Every owner'}</td>
                   <td data-l="Added">{when(x.createdAt)}<div style={small}>{x.byName}</div></td>
-                  <td data-l="Owners see it"><input type="checkbox" checked={x.shared} aria-label={`Share ${x.title} with owners`} onChange={e => api('PUT', `${A()}/documents/${x.id}`, { shared: e.target.checked }).then(load).catch(fail)} /></td>
+                  <td data-l="Owners see it"><input type="checkbox" checked={x.shared} aria-label={`Share ${x.title} with owners`} onChange={async e => { const shared = e.target.checked; if (await confirmBox(shared ? `Share “${x.title}” with owners?` : `Stop sharing “${x.title}” with owners?`, { confirm: shared ? 'Share' : 'Stop sharing' })) void api('PUT', `${A()}/documents/${x.id}`, { shared }).then(load).catch(fail); }} /></td>
                   <td><IconBtn icon={Trash} label="Remove" tone="danger" onClick={async () => { if ((await confirmBox(`Remove “${x.title}”?`))) void api('DELETE', `${A()}/documents/${x.id}`).then(load).catch(fail); }} /></td>
                 </tr>
               ))}

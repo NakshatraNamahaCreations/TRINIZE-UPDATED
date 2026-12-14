@@ -1182,3 +1182,66 @@ a.btn:not([href]){opacity:.5;pointer-events:none}
 .units-mix{display:flex;flex-wrap:wrap;gap:6px}
 .units-mix i{font-style:normal;font-weight:600;font-size:11.5px;color:var(--acc-ink);background:var(--acc-bg);border-radius:6px;padding:2px 8px}
 
+
+/* the "are you sure?" box (components/Ask.jsx): above any open modal */
+.ask-veil{z-index:95}
+.modal.ask{z-index:96}
+.modal.ask .mbox{width:min(440px,100%)}
+.ask-h{display:flex;align-items:flex-start;gap:12px}
+.ask-h h2{margin:2px 0 0;font-size:17px}
+.ask-ic{flex:0 0 auto;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--acc-bg);color:var(--acc-ink)}
+.ask-ic.bad{background:var(--bad-bg);color:var(--bad)}
+.ask-b{margin:10px 0 0 46px;color:var(--ink2);font-size:13.5px;line-height:1.55;white-space:pre-line}
+.ask-act{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+
+/* ---------- on-site visits (components/SiteVisits.jsx) ---------- */
+.vis-mgr{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--raise);margin-bottom:10px}
+.vis-mgr b{display:block;font-size:13.5px;color:var(--ink)} .vis-mgr span{display:block;font-size:12px;color:var(--ink3)}
+.vis-assign{display:inline-flex;align-items:center;gap:6px;color:var(--ink2)}
+.vis-assign .in{min-width:200px;padding:5px 8px;font-size:12.5px}
+.vis-plan{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line)}
+.vis-plan-now{flex:1;min-width:200px} .vis-plan-now span{display:block;font-size:12px;color:var(--ink3)} .vis-plan-now b{font-size:13.5px;color:var(--ink)}
+.vis-plan-form,.vis-add{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.vis-plan-form .in,.vis-add .in{width:auto;padding:5px 8px;font-size:12.5px}
+.vis-add{padding:8px 0}
+.vis-add .in:first-child:not([type]){flex:1 1 260px}
+.vis-to{font-size:12px;color:var(--ink3)}
+.vis-sec{margin-top:14px}
+.vis-sec-h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.vis-sec-h b{font-size:13px;color:var(--ink)} .vis-sec-h span{font-size:12px;color:var(--ink3);flex:1}
+.vis-day,.vis-past{border:1px solid var(--line);border-radius:var(--r-sm);padding:9px 12px;margin-bottom:8px;background:#fff}
+.vis-day.off{background:var(--raise)} .vis-day.off .vis-day-h b{text-decoration:line-through;color:var(--ink3)}
+.vis-day.live{border-color:var(--good)}
+.vis-day-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.vis-day-h b{display:block;font-size:13px;color:var(--ink)} .vis-day-h span{display:block;font-size:12px;color:var(--ink3)}
+.vis-items{list-style:none;margin:8px 0 0;padding:0}
+.vis-items li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-top:1px dashed var(--line)}
+.vis-items li b{display:block;font-size:12.5px;color:var(--ink);font-weight:600} .vis-items li i{display:block;font-size:11.5px;color:var(--ink3);font-style:normal}
+.vis-items .in{width:auto;padding:4px 8px;font-size:12px}
+.vis-reqs li:first-child{border-top:none}
+.vis-time{width:62px;font-size:12px;color:var(--ink2)}
+.vis-empty{font-size:12.5px;color:var(--ink3);padding:6px 0}
+.vis-report{margin-top:6px;font-size:12.5px;color:var(--ink2);white-space:pre-wrap;border-left:3px solid var(--line2);padding-left:10px}
+.vis-report em{color:var(--ink3)}
+.vis-pick{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.vis-pick .in{width:auto;min-width:260px}
+.vis-past-h{width:100%;text-align:left;background:none;border:0;padding:0;cursor:pointer;font:inherit;color:inherit}
+.vis-past:hover{border-color:var(--line2)}
+.vis-past.open{border-color:var(--acc)}
+.vis-more{font-size:12px;font-weight:600;color:var(--acc-ink);min-width:44px;text-align:right}
+.vis-clip{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.vis-detail{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
+.vis-detail .kv b{max-width:70%}
+.vis-detail .kv a{color:var(--acc-ink);font-weight:600}
+.vis-detail-h{margin:12px 0 2px;font-size:12px;font-weight:700;color:var(--ink2);text-transform:uppercase;letter-spacing:.04em}
+.vis-detail-h em{font-style:normal;text-transform:none;letter-spacing:0;font-weight:500;color:var(--ink3);margin-left:6px}
+
+/* ---------- property managers' teams (pages/Managers.jsx) ---------- */
+.sm-select{width:auto;min-width:170px;padding:4px 8px;font-size:12.5px}
+.team-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.team-row b{font-size:13.5px;color:var(--ink)} .team-row i{font-style:normal;font-size:12px;color:var(--ink3)}
+.team-pms{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px}
+.team-size{display:flex;flex-direction:column;align-items:flex-end;gap:5px;min-width:90px}
+.team-size b{font-size:12.5px}
+.team-bar{display:block;width:90px;height:6px;border-radius:3px;background:var(--raise);overflow:hidden}
+.team-bar span{display:block;height:100%;border-radius:3px}

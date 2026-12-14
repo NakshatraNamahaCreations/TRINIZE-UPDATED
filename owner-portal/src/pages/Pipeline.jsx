@@ -1,5 +1,6 @@
 import { ArrowLeft, Building2, CalendarClock, Check, ChevronRight, Flame, MessageSquarePlus, Pencil, Plus, RotateCcw, Trash2, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { ask } from '../components/Ask';
 import { Kpi, PageHead, Pill } from '../components/ui';
 import { can, fmtI, fmtL, num } from '../data/portal';
 import * as live from '../lib/live';
@@ -89,7 +90,7 @@ function StepAction({ l, run, busy, vpms }) {
   const [fuText, setFuText] = useState('');
   const [fuNext, setFuNext] = useState(() => ymd(new Date(Date.now() + 3 * 864e5)));
   const noteBox = <input className="in" value={note} onChange={e => setNote(e.target.value)} placeholder="A line for the record (optional)" maxLength={500} />;
-  const go = (label, body) => <button className="btn" onClick={() => run(() => live.advanceLead(l.id, { note: note.trim(), ...body }))} disabled={busy}><Busy busy={busy}>{label}</Busy> <ChevronRight size={14} /></button>;
+  const go = (label, body) => <button className="btn" onClick={async () => { if (await ask(`${label}?\nRecords this step for ${l.society} and moves the lead on.`, { confirm: label })) void run(() => live.advanceLead(l.id, { note: note.trim(), ...body })); }} disabled={busy}><Busy busy={busy}>{label}</Busy> <ChevronRight size={14} /></button>;
 
   if (l.stage === 'approach') return <div className="step-act"><p>Reach the committee or the secretary, introduce Trinize and get a first meeting.</p>{noteBox}{go('First contact made')}</div>;
   if (l.stage === 'status') return (
@@ -188,7 +189,7 @@ function LeadModal({ id, steps, onChange }) {
         <div><span>Looked after by</span><b>{l.ownerName ?? 'Nobody'}</b><i>{l.source ? 'Source: ' + l.source : ''}</i></div>
         <div><span>Next follow-up</span><b className={l.followUpDue ? 'due' : ''}>{l.nextFollowUpAt ? day(l.nextFollowUpAt) : '—'}</b><i>{l.followUpDue ? 'due' : ''}</i></div>
         <div><span>Invoice</span><b>{l.invoiceRef ?? '—'}</b><i>{l.invoiceAmount ? fmtI(l.invoiceAmount) + (l.paidAt ? ' · paid ' + day(l.paidAt) : ' · not paid yet') : ''}</i>
-          {l.invoiceRef && !l.paidAt && <button className="btn sm soft" onClick={() => run(() => live.leadPaid(l.id))} disabled={busy}>Mark paid</button>}</div>
+          {l.invoiceRef && !l.paidAt && <button className="btn sm soft" onClick={async () => { if (await ask(`Mark invoice ${l.invoiceRef} as paid?\n${l.society}${l.invoiceAmount ? ' · ' + fmtI(l.invoiceAmount) : ''} — record this only once the money has arrived.`, { confirm: 'Mark paid' })) void run(() => live.leadPaid(l.id)); }} disabled={busy}>Mark paid</button>}</div>
         <div><span>Welcome kit</span><b>{l.welcomeKitAt ? 'Sent ' + day(l.welcomeKitAt) : '—'}</b></div>
         <div><span>Property manager</span><b>{l.vpmName ?? '—'}</b></div>
       </div>
@@ -205,17 +206,17 @@ function LeadModal({ id, steps, onChange }) {
       </div>
 
       <div className="flow-foot">
-        {!closed && at > 0 && <button className="btn ghost sm" onClick={() => run(() => live.leadBack(l.id))} disabled={busy}><ArrowLeft size={14} /> Back a step</button>}
+        {!closed && at > 0 && <button className="btn ghost sm" onClick={async () => { if (await ask(`Move ${l.society} back a step?\nThe lead returns to the previous stage.`, { confirm: 'Back a step' })) void run(() => live.leadBack(l.id)); }} disabled={busy}><ArrowLeft size={14} /> Back a step</button>}
         <button className="btn ghost sm" onClick={() => openModal(<LeadForm l={l} team={team} onDone={onChange} />)}><Pencil size={13} /> Edit details</button>
         <span className="spacer" />
-        {l.stage === 'lost' && <button className="btn sm soft" onClick={() => run(() => live.leadReopen(l.id))} disabled={busy}><RotateCcw size={13} /> Reopen</button>}
+        {l.stage === 'lost' && <button className="btn sm soft" onClick={async () => { if (await ask(`Reopen the lead for ${l.society}?\nIt goes back into the pipeline.`, { confirm: 'Reopen' })) void run(() => live.leadReopen(l.id)); }} disabled={busy}><RotateCcw size={13} /> Reopen</button>}
         {!closed && (losing ? (
           <span className="esc-now">
             <input className="in" value={reason} onChange={e => setReason(e.target.value)} placeholder="Why was it lost?" maxLength={300} autoFocus />
-            <button className="btn sm danger" disabled={busy || reason.trim().length < 3} onClick={() => run(() => live.leadLost(l.id, reason.trim()), () => setLosing(false))}>Mark lost</button>
+            <button className="btn sm danger" disabled={busy || reason.trim().length < 3} onClick={async () => { if (await ask(`Mark ${l.society} as lost?\nThe lead closes; you can reopen it later.`, { confirm: 'Mark lost', danger: true })) void run(() => live.leadLost(l.id, reason.trim()), () => setLosing(false)); }}>Mark lost</button>
           </span>
         ) : <button className="btn ghost sm danger-txt" onClick={() => setLosing(true)}><XCircle size={13} /> Lost</button>)}
-        {l.stage !== 'won' && <button className="icon-act danger" title="Delete lead" aria-label="Delete lead" onClick={() => run(async () => { await live.removeLead(l.id); closeModal(); toast('Lead deleted', l.society, 'check_mark_button'); }, undefined, true)}><Trash2 size={15} /></button>}
+        {l.stage !== 'won' && <button className="icon-act danger" title="Delete lead" aria-label="Delete lead" onClick={async () => { if (await ask(`Delete the lead for ${l.society}?\nIts history is deleted with it. This cannot be undone.`, { confirm: 'Delete', danger: true })) void run(async () => { await live.removeLead(l.id); closeModal(); toast('Lead deleted', l.society, 'check_mark_button'); }, undefined, true); }}><Trash2 size={15} /></button>}
       </div>
     </div>
   );

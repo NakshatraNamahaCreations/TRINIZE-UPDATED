@@ -72,7 +72,7 @@ export function AIControls() {
               <div key={k} className="setrow">
                 <IconTile icon={Icon} tone={ai[k] ? 'acc' : 'dim'} />
                 <div className="st"><b>{title}</b><span>{sub}</span></div>
-                <Switch on={ai[k]} label={title} onToggle={() => actions.toggleFeature(k)} />
+                <Switch on={ai[k]} label={title} onToggle={async () => { if (await confirmBox(`${ai[k] ? 'Turn off' : 'Turn on'} ${title}?`, { confirm: ai[k] ? 'Turn off' : 'Turn on' })) actions.toggleFeature(k); }} />
               </div>
             ))}
           </div>
@@ -82,7 +82,7 @@ export function AIControls() {
               <div key={t} className="setrow">
                 <IconTile icon={TONE_ICON[t]} tone={ai.tones[t] ? 'good' : 'dim'} />
                 <div className="st"><b>{t}</b><span>{TONE_HINT[t]}</span></div>
-                <Switch on={ai.tones[t]} label={t} onToggle={() => actions.toggleTone(t)} />
+                <Switch on={ai.tones[t]} label={t} onToggle={async () => { if (await confirmBox(`${ai.tones[t] ? 'Stop offering' : 'Offer'} the ${t} tone to residents?`, { confirm: ai.tones[t] ? 'Turn off' : 'Turn on' })) actions.toggleTone(t); }} />
               </div>
             ))}
             <button className="a-btn soft" style={{ marginTop: 12, width: '100%', justifyContent: 'center' }} onClick={() => setTemplatesOpen(true)}>
@@ -96,13 +96,13 @@ export function AIControls() {
             <PanelHead icon={ShieldCheck} title="Safety & moderation" sub="Server-side checks on every post, comment and chat" tone="warn" />
             <div className="setrow">
               <div className="st"><b>Moderation threshold</b><span>How strict the safety check is</span></div>
-              <select className="a-in" value={ai.threshold} onChange={e => actions.setThreshold(e.target.value as State['ai']['threshold'])} aria-label="Moderation threshold">
+              <select className="a-in" value={ai.threshold} onChange={async e => { const v = e.target.value as State['ai']['threshold']; if (await confirmBox(`Set the moderation threshold to ${v}?`, { confirm: 'Change it' })) actions.setThreshold(v); }} aria-label="Moderation threshold">
                 {['Lenient', 'Standard', 'Strict'].map(o => <option key={o}>{o}</option>)}
               </select>
             </div>
             <div className="setrow">
               <div className="st"><b>Auto-hold for review</b><span>Severity that goes straight to the queue</span></div>
-              <select className="a-in" value={ai.autoHold} onChange={e => actions.setAutoHold(e.target.value as State['ai']['autoHold'])} aria-label="Auto-hold severity">
+              <select className="a-in" value={ai.autoHold} onChange={async e => { const v = e.target.value as State['ai']['autoHold']; if (await confirmBox(`Auto-hold ${v.toLowerCase()} posts for review?`, { confirm: 'Change it' })) actions.setAutoHold(v); }} aria-label="Auto-hold severity">
                 {['Medium & above', 'High severity'].map(o => <option key={o}>{o}</option>)}
               </select>
             </div>

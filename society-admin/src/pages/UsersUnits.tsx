@@ -176,9 +176,18 @@ export function UsersUnits({ view }: { view: View }) {
     if (!(await confirmBox(`Remove ${f.code}? Use this only for a flat added by mistake.`))) return;
     removeFlatLive(f.id).then(() => { toast(f.code + ' removed'); setFlatCode(null); load(); }).catch(fail);
   };
-  const verify = (p: Person) => {
+  const verify = async (p: Person) => {
     if (!p.memberId) return;
+    if (!(await confirmBox(`Verify ${p.name} for ${p.unit}?\nThey can sign in to the app straight away.`, { confirm: 'Verify' }))) return;
     verifyMemberLive(p.memberId).then(() => { toast(p.name + ' verified', `They can now sign in to the app for ${p.unit}.`); load(); actions.refresh(); }).catch(fail);
+  };
+
+  /** lifting a block, a suspension or a restriction, and restricting for a day: asked first like every other change */
+  const reactivate = async (name: string, blocked: boolean) => {
+    if (await confirmBox(blocked ? `Unblock ${name}? They can sign in and use the app again.` : `Reactivate ${name}? They can post, comment, vote and RSVP again.`, { confirm: blocked ? 'Unblock' : 'Reactivate' })) actions.reactivateUser(name);
+  };
+  const restrict = async (name: string) => {
+    if (await confirmBox(`Restrict ${name} for 24 hours?\nThey can’t post, comment or reply until it lifts.`, { confirm: 'Restrict' })) actions.restrictUser(name);
   };
 
   return (
@@ -257,11 +266,11 @@ export function UsersUnits({ view }: { view: View }) {
                     <td data-l="" style={{ textAlign: 'right' }} onClick={e => e.stopPropagation()}>
                       <span style={{ display: 'inline-flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                         {blocked
-                          ? <IconBtn icon={ArrowCounterClockwise} label="Unblock" tone="good" onClick={() => actions.reactivateUser(p.name)} />
+                          ? <IconBtn icon={ArrowCounterClockwise} label="Unblock" tone="good" onClick={() => void reactivate(p.name, true)} />
                           : <>
                             {limited
-                              ? <IconBtn icon={ArrowCounterClockwise} label="Reactivate" tone="good" onClick={() => actions.reactivateUser(p.name)} />
-                              : <IconBtn icon={ClockCountdown} label="Restrict 24h" onClick={() => actions.restrictUser(p.name)} />}
+                              ? <IconBtn icon={ArrowCounterClockwise} label="Reactivate" tone="good" onClick={() => void reactivate(p.name, false)} />
+                              : <IconBtn icon={ClockCountdown} label="Restrict 24h" onClick={() => void restrict(p.name)} />}
                             <IconBtn icon={Prohibit} label="Block" tone="danger" onClick={() => block(p)} />
                           </>}
                         {LIVE && p.userId && <IconBtn icon={Trash} label="Delete permanently" tone="danger" onClick={() => deleteForever(p)} />}
@@ -412,11 +421,11 @@ export function UsersUnits({ view }: { view: View }) {
             <h3 className="d-h"><IdentificationCard size={17} />Standing</h3>
             <div className="d-actions">
               {LIVE && f && person.memberId && <button className="a-btn ghost" style={{ color: 'var(--bad)' }} onClick={() => { const m = f.members.find(x => x.memberId === person.memberId); if (m) { removeResident(f, m); closePerson(); } }}><UserMinus size={14} />Remove from {person.unit}</button>}
-              {person.pending && <button className="a-btn" onClick={() => { verify(person); closePerson(); }}><SealCheck size={14} />Verify member</button>}
+              {person.pending && <button className="a-btn" onClick={async () => { await verify(person); closePerson(); }}><SealCheck size={14} />Verify member</button>}
               {limited
-                ? <button className="a-btn" onClick={() => actions.reactivateUser(person.name)}>{person.status === 'Blocked' ? 'Unblock' : 'Reactivate'}</button>
+                ? <button className="a-btn" onClick={() => void reactivate(person.name, person.status === 'Blocked')}>{person.status === 'Blocked' ? 'Unblock' : 'Reactivate'}</button>
                 : <>
-                  <button className="a-btn ghost" onClick={() => actions.restrictUser(person.name)}>Restrict posting for 24h</button>
+                  <button className="a-btn ghost" onClick={() => void restrict(person.name)}>Restrict posting for 24h</button>
                   <button className="a-btn ghost" style={{ color: 'var(--bad)' }} onClick={async () => { if ((await confirmBox(`Suspend ${person.name}? They will not be able to post, comment, vote or RSVP until reactivated.`))) actions.suspendUser(person.name); }}>Suspend</button>
                 </>}
               {person.status !== 'Blocked' && <button className="a-btn ghost" style={{ color: 'var(--bad)' }} onClick={() => block(person)}><Prohibit size={14} />Block from the app</button>}

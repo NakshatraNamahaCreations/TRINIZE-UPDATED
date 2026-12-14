@@ -1,5 +1,6 @@
 import { ArrowUpRight, Pencil } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { ask } from '../components/Ask';
 import { Pill } from '../components/ui';
 import { can, ESCALATION, initials } from '../data/portal';
 import * as live from '../lib/live';
@@ -154,6 +155,7 @@ export function TicketLevel({ i }) {
   const lvl = ESCALATION.levels?.find(l => l.level === i.level);
   const next = i.nextStepIn;
   const go = async () => {
+    if (!(await ask(`Escalate ${i.id ?? 'this request'} to level ${i.level + 1} now?\nThe next level is notified straight away instead of waiting for the timer.`, { confirm: 'Escalate', danger: true }))) return;
     setBusy(true);
     try {
       const t = await live.escalateTicket(i.uid, reason.trim());

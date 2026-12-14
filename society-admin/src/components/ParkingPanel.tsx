@@ -52,7 +52,7 @@ export function ParkingPanel() {
     if (!(await confirmBox(`Remove ${showPlate(c.number)} from flat ${c.unit}? The guards stop seeing it under the flat; its past entries stay in the log.${c.inside ? ' It is inside now — the guard can still mark it OUT from the list of cars inside.' : ''}`, { confirm: 'Remove', danger: true }))) return;
     saveCar(c.id, { active: false }).then(() => { toast('Car removed', showPlate(c.number)); load(); }).catch(fail);
   };
-  const restore = (c: Removed) => saveCar(c.id, { active: true }).then(() => { toast('Car restored', showPlate(c.number)); load(); }).catch(fail);
+  const restore = async (c: Removed) => (await confirmBox(`Restore ${showPlate(c.number)}? It goes back on the flat’s car list.`, { confirm: 'Restore' })) && saveCar(c.id, { active: true }).then(() => { toast('Car restored', showPlate(c.number)); load(); }).catch(fail);
 
   return (
     <>

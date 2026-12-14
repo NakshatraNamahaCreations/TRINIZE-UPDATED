@@ -60,7 +60,7 @@ export default function VpmList() {
         </Pressable>
         <View style={{ flex: 1 }}>
           <Txt w={800} style={{ fontSize: 16 }} numberOfLines={1}>{t(rule.title)}{rows ? ` · ${rows.length}` : ''}</Txt>
-          {societies > 0 && <Meta numberOfLines={1}>{t('mgr.listAcross', { n: societies })}</Meta>}
+          {societies > 0 && <Meta numberOfLines={1}>{societies === 1 ? t('mgr.listAcross1') : t('mgr.listAcross', { n: societies })}</Meta>}
         </View>
       </View>
       <ScrollView contentContainerStyle={{ paddingBottom: 24 + insets.bottom }} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={C.acc} />}>

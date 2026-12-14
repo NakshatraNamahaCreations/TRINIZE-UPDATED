@@ -61,6 +61,18 @@ describe('a repair, from request to paid invoice', () => {
     expect((await t.call('GET', `${A()}/vendor-list`, { token: admin })).body.find((x: { name: string }) => x.name === 'PestAway Services').active).toBe(false);
   });
 
+  it('keeps the person, the company, both numbers and the email', async () => {
+    const v = await t.call('POST', `${A()}/vendor-list`, { token: admin, body: {
+      name: 'AquaPure Solutions', contact: 'Ramesh Kumar', category: 'Plumbing', phone: '9822200004', altPhone: '9822200005', email: 'ramesh@aquapure.in', gstin: '27AAPFU0939F1ZV',
+    } });
+    expect(v.status).toBe(201);
+    const row = (await t.call('GET', `${A()}/vendor-list`, { token: admin })).body.find((x: { name: string }) => x.name === 'AquaPure Solutions');
+    expect(row).toMatchObject({ contact: 'Ramesh Kumar', phone: '9822200004', altPhone: '9822200005', email: 'ramesh@aquapure.in', gstin: '27AAPFU0939F1ZV' });
+    // the alternate number can be changed later
+    expect((await t.call('PUT', `${A()}/vendor-list/${v.body.id}`, { token: admin, body: { altPhone: '9822200006' } })).body.altPhone).toBe('9822200006');
+    expect((await t.call('POST', `${A()}/vendor-list`, { token: admin, body: { name: 'Bad Mail', category: 'Plumbing', phone: '9822200007', email: 'not-an-email' } })).status).toBe(400);
+  });
+
   it('keeps a vendor’s GST number, checked and tidied', async () => {
     const bad = await t.call('POST', `${A()}/vendor-list`, { token: admin, body: { name: 'Typo Traders', category: 'Plumbing', phone: '9822200003', gstin: '27AAPFU0939F1ZW' } });
     expect(bad.status).toBe(400);

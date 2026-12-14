@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useWs } from '../auth/Workspace';
 import { SocietyField, useDefaultAid } from '../components/NewRequest';
-import { attempt, Chip, Empty, Failed, Loading, Modal } from '../components/ui';
+import { attempt, Chip, confirmBox, Empty, Failed, Loading, Modal } from '../components/ui';
 import { across, invalidate, scopeKey, useData, type In } from '../lib/cache';
 import { dayOf, isOpen, shortDay, todayYmd } from '../lib/format';
 import { useTickets } from '../lib/hooks';
@@ -52,7 +52,7 @@ function TaskRow({ n, many, today }: { n: In<Note>; many: boolean; today: string
   const due = n.due?.slice(0, 10);
   return (
     <div className={'task' + (n.done ? ' done' : '')}>
-      <input type="checkbox" checked={n.done} disabled={busy} onChange={e => void run(() => editNote(n.aid, n.id, { done: e.target.checked }), e.target.checked ? 'Done' : undefined)} aria-label="Done" />
+      <input type="checkbox" checked={n.done} disabled={busy} onChange={async e => { const done = e.target.checked; if (await confirmBox(done ? 'Mark this task as done?' : 'Mark this task as not done?', { confirm: done ? 'Done' : 'Not done' })) void run(() => editNote(n.aid, n.id, { done }), done ? 'Done' : undefined); }} aria-label="Done" />
       <div>
         <div className="ttl strong">{n.text}</div>
         <div className="small muted row wrap" style={{ gap: 8, marginTop: 3 }}>
@@ -63,7 +63,7 @@ function TaskRow({ n, many, today }: { n: In<Note>; many: boolean; today: string
           {n.priority === 'Low' && <Chip plain>Low</Chip>}
         </div>
       </div>
-      <button className="x" disabled={busy} title="Delete" onClick={() => { if (confirm('Delete this task?')) void run(() => removeNote(n.aid, n.id), 'Deleted'); }}><Trash size={17} /></button>
+      <button className="x" disabled={busy} title="Delete" onClick={async () => { if (await confirmBox('Delete this task?', { confirm: 'Delete', danger: true })) void run(() => removeNote(n.aid, n.id), 'Deleted'); }}><Trash size={17} /></button>
     </div>
   );
 }

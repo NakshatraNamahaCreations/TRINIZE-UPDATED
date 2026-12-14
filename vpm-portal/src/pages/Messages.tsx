@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useWs } from '../auth/Workspace';
 import { NewRequest } from '../components/NewRequest';
-import { attempt, Avatar, Empty, Failed, Loading, Modal } from '../components/ui';
+import { attempt, Avatar, confirmBox, Empty, Failed, Loading, Modal } from '../components/ui';
 import { API_URL } from '../lib/api';
 import { across, invalidate, scopeKey, useData } from '../lib/cache';
 import { ago, fileUrl, span, when } from '../lib/format';
@@ -93,8 +93,8 @@ function Thread({ aid, id, society }: { aid: string; id: string; society: string
         {x.phone && <a className="btn sm" href={`tel:+91${x.phone}`}><Phone size={15} />Call</a>}
         <button className="btn sm" onClick={() => setLogging(true)}><Tray size={15} />Log as request</button>
         {x.status === 'Open'
-          ? <button className="btn sm" disabled={busy} onClick={() => void (async () => { setBusy(true); if (await attempt(() => setConvoStatus(aid, id, 'Closed'), 'Marked done')) after(); setBusy(false); })()}><Check size={15} />Mark done</button>
-          : <button className="btn sm" disabled={busy} onClick={() => void (async () => { setBusy(true); if (await attempt(() => setConvoStatus(aid, id, 'Open'), 'Reopened')) after(); setBusy(false); })()}><ArrowCounterClockwise size={15} />Reopen</button>}
+          ? <button className="btn sm" disabled={busy} onClick={() => void (async () => { if (!(await confirmBox('Mark this conversation as done?', { confirm: 'Mark done' }))) return; setBusy(true); if (await attempt(() => setConvoStatus(aid, id, 'Closed'), 'Marked done')) after(); setBusy(false); })()}><Check size={15} />Mark done</button>
+          : <button className="btn sm" disabled={busy} onClick={() => void (async () => { if (!(await confirmBox('Reopen this conversation?', { confirm: 'Reopen' }))) return; setBusy(true); if (await attempt(() => setConvoStatus(aid, id, 'Open'), 'Reopened')) after(); setBusy(false); })()}><ArrowCounterClockwise size={15} />Reopen</button>}
       </div>
       <div className="thread-b">
         {x.messages.map(m => (

@@ -17,7 +17,7 @@ const isOpen = (s: IssueStatus): s is Open => (OPEN as readonly IssueStatus[]).i
 /**
  * Home's issue card, only when the resident has raised something:
  * - the office marked one fixed → ask whether it really is (yes closes it, no reopens it with a reason);
- * - otherwise one still open → where it stands, and if it is past its target, why it is taking longer;
+ * - otherwise one still open → where it stands; one past its target comes first, with a calm "we're working on it";
  * - nothing raised → no card at all (reporting a problem stays in the quick actions).
  */
 export function FixCheck() {
@@ -32,7 +32,7 @@ export function FixCheck() {
   return <Progress issue={show} more={open.length - 1} />;
 }
 
-/** an open request: its state, the office's latest note, and — when it is past its target — the reason it's slow */
+/** an open request: its state and the office's latest note; past its target it says "we're working on your request" */
 function Progress({ issue, more }: { issue: Issue; more: number }) {
   const router = useRouter();
   const { t } = useT();
@@ -42,18 +42,19 @@ function Progress({ issue, more }: { issue: Issue; more: number }) {
   const note = [...issue.tl].reverse().find(x => x.s !== 'Submitted' && x.n?.trim())?.n?.trim();
   const vendor = issue.vendor && issue.vendor !== '—' ? issue.vendor : '';
   const fallback = issue.status === 'Assigned' && vendor ? t('home.prog.s.AssignedTo', { vendor }) : t(`home.prog.s.${issue.status as Open}`);
-  const line = note ? t(late ? 'home.prog.why' : 'home.prog.latest', { note }) : late ? t('home.prog.lateNone') : fallback;
+  // past its target: reassure the resident that it's being worked on — no red, no "late" wording
+  const line = note ? t('home.prog.latest', { note }) : late ? t('home.prog.lateNone') : fallback;
   return (
     <FadeIn>
       <Pressable onPress={() => router.navigate({ pathname: '/issues/[id]', params: { id: issue.id, from: '/' } })} accessibilityRole="button"
-        style={({ pressed }) => [s.card, late && s.lateCard, pressed && { opacity: 0.92 }]}>
+        style={({ pressed }) => [s.card, pressed && { opacity: 0.92 }]}>
         <View style={s.kicker}>
-          <Icon name={late ? 'time-outline' : 'construct-outline'} size={15} color={late ? C.bad : C.acc} />
-          <Txt w={800} style={[s.kickerT, late && { color: C.bad }]}>{t(late ? 'home.prog.late' : 'home.prog.kicker')}</Txt>
-          <View style={{ marginLeft: 'auto' }}><Pill tone={issue.status === 'On Hold' ? 'warn' : late ? 'bad' : 'acc'}>{t(`status.${issue.status}`)}</Pill></View>
+          <Icon name="construct-outline" size={15} color={C.acc} />
+          <Txt w={800} style={s.kickerT}>{t(late ? 'home.prog.late' : 'home.prog.kicker')}</Txt>
+          <View style={{ marginLeft: 'auto' }}><Pill tone={issue.status === 'On Hold' ? 'warn' : 'acc'}>{t(`status.${issue.status}`)}</Pill></View>
         </View>
         <Txt w={800} style={{ fontSize: 16, lineHeight: 22, marginTop: 6 }} numberOfLines={2}>{issue.title}</Txt>
-        <Meta style={{ marginTop: 3, color: late ? C.ink : undefined }} numberOfLines={3}>{line}</Meta>
+        <Meta style={{ marginTop: 3 }} numberOfLines={3}>{line}</Meta>
         <View style={[s.row, { marginTop: 8 }]}>
           {last?.w ? <Meta style={{ flex: 1 }}>{t('home.prog.since', { when: last.w })}</Meta> : <View style={{ flex: 1 }} />}
           {more > 0 && (
@@ -102,7 +103,6 @@ function AskFixed({ ask }: { ask: Issue }) {
 
 const s = StyleSheet.create({
   card: { marginTop: 12, marginHorizontal: 14, padding: 16, borderRadius: 18, backgroundColor: '#fff', borderWidth: 1, borderColor: C.accBorder },
-  lateCard: { borderColor: C.badBg, backgroundColor: '#FFFBFA' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   kicker: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   kickerT: { fontSize: 12, letterSpacing: 0.8, color: C.acc, textTransform: 'uppercase' },

@@ -91,8 +91,11 @@ export function Gate() {
     );
   }
 
-  const answer = (v: Visit, d: 'approve' | 'reject' | 'gate') =>
-    decide(v.id, d).then(() => { toast(d === 'approve' ? 'Approved — the guard can let them in' : d === 'reject' ? 'Turned away' : 'To be kept at the gate', `${v.partner || v.name} · ${v.unit ?? ''}`); load(); }).catch(fail);
+  const answer = async (v: Visit, d: 'approve' | 'reject' | 'gate') => {
+    const who = `${v.partner || v.name}${v.unit ? ` for ${v.unit}` : ''}`;
+    if (!(await confirmBox(d === 'approve' ? `Let ${who} in?` : d === 'reject' ? `Turn away ${who}?` : `Keep ${who}’s delivery at the gate?`, { confirm: d === 'approve' ? 'Let in' : d === 'reject' ? 'Turn away' : 'Keep at gate', danger: d === 'reject' }))) return;
+    return decide(v.id, d).then(() => { toast(d === 'approve' ? 'Approved — the guard can let them in' : d === 'reject' ? 'Turned away' : 'To be kept at the gate', `${v.partner || v.name} · ${v.unit ?? ''}`); load(); }).catch(fail);
+  };
 
   const submitGuard = (e: FormEvent) => {
     e.preventDefault();
@@ -131,7 +134,7 @@ export function Gate() {
   };
 
   const openAlerts = alerts.filter(i => i.status !== 'Resolved').length;
-  const onIt = (i: Incident) => ackIncident(i.id).then(() => { toast('Marked as being handled', i.kind); load(); }).catch(fail);
+  const onIt = async (i: Incident) => (await confirmBox(`Tell ${i.by} you’re on it?\nThe ${i.kind.toLowerCase()} alert is marked as being handled.`, { confirm: 'We’re on it' })) && ackIncident(i.id).then(() => { toast('Marked as being handled', i.kind); load(); }).catch(fail);
   const closeAlert = async (i: Incident) => {
     const r = (await promptBox(`Close the ${i.kind.toLowerCase()} alert from ${i.by}`, '', { body: 'Say what happened and what was done. It goes on the incident log, and the person who raised it is told.', type: 'textarea', confirm: 'Close alert', required: true }))?.trim();
     if (r) resolveIncident(i.id, r).then(() => { toast('Alert closed', i.kind); load(); }).catch(fail);
@@ -261,7 +264,7 @@ export function Gate() {
                       <td data-l="Why">{x.reason}</td>
                       <td data-l="Rule"><Pill tone={x.level === 'block' ? 'bad' : 'warn'}>{x.level === 'block' ? 'Blocked' : 'Watch'}</Pill></td>
                       <td data-l="Added">{x.addedBy || '—'}<div style={{ fontSize: 12, color: 'var(--ink3)' }}>{time(x.createdAt)}</div></td>
-                      <td><IconBtn icon={Trash} label="Remove" tone="danger" onClick={() => removeWatch(x.id).then(() => { toast('Removed from the list', x.name); load(); }).catch(fail)} /></td>
+                      <td><IconBtn icon={Trash} label="Remove" tone="danger" onClick={async () => (await confirmBox(`Remove ${x.name} from the ${x.level === 'block' ? 'blocked' : 'watch'} list? The gate stops flagging them.`)) && removeWatch(x.id).then(() => { toast('Removed from the list', x.name); load(); }).catch(fail)} /></td>
                     </tr>
                   ))}
                 </tbody>

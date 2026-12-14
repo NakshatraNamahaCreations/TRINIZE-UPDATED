@@ -169,11 +169,11 @@ function Detail({ id, fail, changed }: { id: string; fail: Fail; changed: () => 
       <p style={{ whiteSpace: 'pre-wrap', margin: '10px 0', fontSize: 13.5 }}>{m.body}</p>
       {m.attachmentUrl && <div style={{ fontSize: 13 }}><a href={m.attachmentUrl} target="_blank" rel="noreferrer">{m.attachmentName || 'Attachment'}</a></div>}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
-        {(m.status === 'Draft' || m.status === 'Scheduled') && <button className="a-btn" onClick={() => act(sendNow(m.id), 'Sent')}>Send now</button>}
-        {(m.status === 'Draft' || m.status === 'Scheduled') && <button className="a-btn ghost" onClick={() => act(cancel(m.id), m.status === 'Draft' ? 'Draft discarded' : 'Cancelled')}>{m.status === 'Draft' ? 'Discard' : 'Cancel sending'}</button>}
+        {(m.status === 'Draft' || m.status === 'Scheduled') && <button className="a-btn" onClick={async () => { if (await confirmBox(`Send “${m.title}” now?\nIt goes to ${m.audienceLabel} straight away.`, { confirm: 'Send now' })) void act(sendNow(m.id), 'Sent'); }}>Send now</button>}
+        {(m.status === 'Draft' || m.status === 'Scheduled') && <button className="a-btn ghost" onClick={async () => { if (await confirmBox(m.status === 'Draft' ? `Discard the draft “${m.title}”?` : `Cancel sending “${m.title}”? It won’t go out.`, { confirm: m.status === 'Draft' ? 'Discard' : 'Yes, cancel it', cancel: 'Keep it', danger: true })) void act(cancel(m.id), m.status === 'Draft' ? 'Draft discarded' : 'Cancelled'); }}>{m.status === 'Draft' ? 'Discard' : 'Cancel sending'}</button>}
         {m.status === 'Sent' && m.announcementId && !m.expired && <>
-          <button className="a-btn ghost" onClick={() => act(board(m.id, { pinned: !m.pinned }), m.pinned ? 'Unpinned' : 'Pinned to the top')}>{m.pinned ? 'Unpin' : 'Pin to the top'}</button>
-          <button className="a-btn ghost" onClick={() => act(board(m.id, { expireNow: true }), 'Taken off the notice board')}>Take off the board</button>
+          <button className="a-btn ghost" onClick={async () => { if (await confirmBox(m.pinned ? `Unpin “${m.title}”? It moves back among the other notices.` : `Pin “${m.title}” to the top of the residents’ notice board?`, { confirm: m.pinned ? 'Unpin' : 'Pin' })) void act(board(m.id, { pinned: !m.pinned }), m.pinned ? 'Unpinned' : 'Pinned to the top'); }}>{m.pinned ? 'Unpin' : 'Pin to the top'}</button>
+          <button className="a-btn ghost" onClick={async () => { if (await confirmBox(`Take “${m.title}” off the notice board? Residents no longer see it.`, { confirm: 'Take it off', danger: true })) void act(board(m.id, { expireNow: true }), 'Taken off the notice board'); }}>Take off the board</button>
         </>}
       </div>
       {m.status === 'Sent' && (

@@ -1,5 +1,6 @@
 import { ExternalLink, FilePlus2, Heart, Pencil, Phone, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { ask } from '../components/Ask';
 import { useParams } from 'react-router';
 import { UsageChart } from '../components/charts/Charts';
 import { DataList } from '../components/DataList';
@@ -14,6 +15,7 @@ import { DocumentsPanel } from './Documents';
 import { ManageSubscription } from './Subscriptions';
 import { SetUpUnits } from './SetUpUnits';
 import { SocietyLocation } from './SocietyLocation';
+import { SiteVisits } from '../components/SiteVisits';
 
 /** The account's subscription at a glance; changing it is its own guided flow. */
 function Subscription({ a }) {
@@ -23,6 +25,8 @@ function Subscription({ a }) {
   useEffect(() => { operators().then(setTeam).catch(() => {}); }, []);
   const setOwner = async e => {
     const ownerId = e.target.value || null;
+    const name = ownerId ? team.find(o => o.id === ownerId)?.name ?? 'them' : '';
+    if (!(await ask(ownerId ? `Make ${name} the account owner for ${a.n}?\nThey receive this society’s visit reports and renewal reminders.` : `Remove the account owner for ${a.n}?\nNobody at Trinize is named as looking after it.`, { confirm: ownerId ? 'Make owner' : 'Remove', danger: !ownerId }))) return;
     setSaving(true);
     await updateSubscription(a.id, { ownerId }, ownerId ? 'Account owner: ' + (team.find(o => o.id === ownerId)?.name ?? '') : 'No account owner');
     setSaving(false);
@@ -191,6 +195,7 @@ export function Association360() {
       </div>
 
       {LIVE && a.detail && <SocietyLocation a={a} onDone={reload} />}
+      {LIVE && a.detail && <SiteVisits key={a.id} a={a} compact />}
 
       {LIVE && a.detail && (
         <div id="plots" style={{ marginBottom: 14, scrollMarginTop: 90 }}>

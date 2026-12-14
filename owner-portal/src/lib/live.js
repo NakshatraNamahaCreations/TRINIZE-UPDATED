@@ -128,6 +128,8 @@ export const changePassword = (current, next) => api('POST', '/v1/auth/staff/pas
 export const createVpm = v => api('POST', '/v1/ops/vpms', v);
 export const setVpmSocieties = (id, associationIds) => api('PUT', `/v1/ops/vpms/${id}/societies`, { associationIds });
 export const removeVpm = id => api('DELETE', `/v1/ops/vpms/${id}`);
+/** who a property manager reports to (a Trinize team member, at most 12 each); null takes it away */
+export const setVpmManager = (id, managerId) => api('PUT', `/v1/ops/vpms/${id}/manager`, { managerId });
 /** the manager residents of a society see, when several manage it */
 /** AI tokens and cost over the last `days`, every society */
 export const aiUsage = days => api('GET', `/v1/ops/ai-usage?days=${days}`);
@@ -187,3 +189,15 @@ export const removeLead = id => api('DELETE', `/v1/ops/leads/${id}`);
 /* ---------- the society's location: the point the property manager's visit check-ins are measured against ---------- */
 export const setSiteLocation = (id, lat, lng) => api('PUT', `/v1/admin/${id}/site-location`, { lat, lng });
 export const clearSiteLocation = id => api('DELETE', `/v1/admin/${id}/site-location`);
+
+/* ---------- the property manager's on-site visits (the same routes the manager's app uses; Trinize may change them too) ---------- */
+const SV = id => `/v1/admin/${id}/site-visits`;
+/** visit days from `from` for `days` days (at most 62), with each day's agenda, and residents' requests still waiting */
+export const siteBoard = (id, from, days = 56) => api('GET', `${SV(id)}?days=${days}${from ? '&from=' + from : ''}`);
+export const setSitePlan = (id, p) => api('PUT', `${SV(id)}/plan`, p);
+export const clearSitePlan = id => api('DELETE', `${SV(id)}/plan`);
+/** add a visit day, change its hours, or cancel / put it back on */
+export const setSiteDay = (id, date, o) => api('PUT', `${SV(id)}/days/${date}`, o);
+export const addSiteItem = (id, o) => api('POST', `${SV(id)}/items`, o);
+export const updateSiteItem = (id, itemId, o) => api('PUT', `${SV(id)}/items/${itemId}`, o);
+export const removeSiteItem = (id, itemId) => api('DELETE', `${SV(id)}/items/${itemId}`);

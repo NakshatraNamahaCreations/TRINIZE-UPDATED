@@ -171,7 +171,7 @@ export function PortalProvider({ children }) {
   };
   const createManager = useCallback(async v => {
     if (LIVE) {
-      try { await live.createVpm({ name: v.name, phone: v.phone, email: v.email || undefined, associationIds: v.associationIds }); await reload(); }
+      try { await live.createVpm({ name: v.name, phone: v.phone, email: v.email || undefined, associationIds: v.associationIds, ...(v.managerId ? { managerId: v.managerId } : {}) }); await reload(); }
       catch (e) { return e?.message ?? 'Something went wrong.'; }
     } else {
       if (VPMS.some(x => x.phone === v.phone)) return 'That number already belongs to a property manager.';
@@ -218,6 +218,23 @@ export function PortalProvider({ children }) {
     return null;
   }, [reload, toast, log]);
 
+  /** who a property manager reports to: a Trinize team member, at most 12 each; null takes it away */
+  const setReportsTo = useCallback(async (id, boss) => {
+    const m = VPMS.find(x => x.id === id);
+    if (LIVE) {
+      try { await live.setVpmManager(id, boss?.id ?? null); await reload(); }
+      catch (e) { return e?.message ?? 'Something went wrong.'; }
+    } else {
+      if (boss && VPMS.filter(v => v.id !== id && v.manager?.id === boss.id).length >= 12) return `${boss.name} already looks after 12 property managers, the most one manager can have.`;
+      m.manager = boss ? { id: boss.id, name: boss.name } : null;
+      setVpms([...VPMS]);
+      log(boss ? `${m.name} now reports to ${boss.name}` : `${m.name} no longer reports to a manager`);
+    }
+    toast(boss ? `${m.name} now reports to ${boss.name}` : `${m.name} no longer reports to a manager`,
+      boss ? 'Their visit reports and Level 2 complaints go to ' + boss.name + '.' : 'Their visit reports and Level 2 complaints go to the Complaints TAT list.', 'check_mark_button');
+    return null;
+  }, [reload, toast, log]);
+
   /** make this manager the one residents of a society see and call, when several manage it */
 
   /* ---- copilot ---- */
@@ -246,12 +263,12 @@ export function PortalProvider({ children }) {
   const value = useMemo(() => ({
     done, feed, issues, vpms, view, patchView, ready, loadError, version, reload,
     go, doAct, chase, recordPayment, assignIssue, updateSubscription, onboardAssociation, awaiting,
-    createManager, assignManager, removeManager, toast,
+    createManager, assignManager, removeManager, setReportsTo, toast,
     toastMsg, modal, openModal, closeModal,
     cmdkOpen, setCmdkOpen, tip, showTip, hideTip,
     cop, openCop, closeCop, copAsk,
   }), [done, feed, issues, vpms, view, patchView, ready, loadError, version, reload, go, doAct, chase, recordPayment, assignIssue, updateSubscription, onboardAssociation, awaiting,
-    createManager, assignManager, removeManager, toast, toastMsg, modal, openModal, closeModal, cmdkOpen, tip, showTip, hideTip, cop, openCop, closeCop, copAsk]);
+    createManager, assignManager, removeManager, setReportsTo, toast, toastMsg, modal, openModal, closeModal, cmdkOpen, tip, showTip, hideTip, cop, openCop, closeCop, copAsk]);
 
   return <PortalCtx.Provider value={value}>{children}</PortalCtx.Provider>;
 }

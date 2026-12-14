@@ -29,7 +29,7 @@ export default function MyIssues() {
           <Row>
             <Txt w={700} style={{ fontSize: 12, color: C.ink3 }}>{i.id}</Txt>
             <Pill tone={i.status === 'Resolved' ? 'good' : i.status === 'Submitted' ? 'dim' : 'acc'}>{tx('status', i.status)}</Pill>
-            {i.slaState === 'over' && <Pill tone="bad">{t('issues.breached')}</Pill>}
+            {i.slaState === 'over' && <Pill tone="acc">{t('issues.breached')}</Pill>}
           </Row>
           <Txt w={700} style={{ fontSize: 13.5, marginTop: 4 }}>{i.title}</Txt>
           <Meta style={{ marginTop: 5 }}>{i.cat} · {i.loc} · {t('issues.raised', { when: i.at ? ago(i.at) : i.when })}</Meta>

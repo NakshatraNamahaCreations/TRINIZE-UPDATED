@@ -58,7 +58,7 @@ export function Directory() {
     removeContactLive(c.id).then(() => { toast(`${c.name} removed`); if (editId === c.id) clear(); load(); }).catch(fail);
   };
   const move = (c: DirContact, dir: 'up' | 'down') => moveContactLive(c.id, dir).then(setList).catch(fail);
-  const pullVendors = () => importVendorsLive().then(r => { setList(r.contacts); toast(r.added ? `${r.added} vendor${r.added === 1 ? '' : 's'} added` : 'Nothing new to add', r.added ? 'Copied from your Maintenance vendor list.' : 'Every active vendor with a phone number is already listed.'); }).catch(fail);
+  const pullVendors = async () => (await confirmBox('Add your Maintenance vendors to the Directory?\nEvery active vendor with a phone number is listed for residents.', { confirm: 'Add vendors' })) && importVendorsLive().then(r => { setList(r.contacts); toast(r.added ? `${r.added} vendor${r.added === 1 ? '' : 's'} added` : 'Nothing new to add', r.added ? 'Copied from your Maintenance vendor list.' : 'Every active vendor with a phone number is already listed.'); }).catch(fail);
 
   const hasSecurity = all.some(c => c.group === 'emergency' && !/^1\d\d$/.test(c.phone.trim()));
   return (

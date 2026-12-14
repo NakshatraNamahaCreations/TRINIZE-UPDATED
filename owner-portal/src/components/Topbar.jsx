@@ -1,5 +1,6 @@
 import { Activity, Bell, ChevronDown, Keyboard, LogOut, Menu, Search, Sparkles } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
+import { ask } from './Ask';
 import { useNavigate } from 'react-router';
 import { FEED, initials, OPERATOR } from '../data/portal';
 import { LIVE } from '../lib/api';
@@ -115,7 +116,7 @@ function UserMenu() {
           <button className="dd-btn" onClick={() => { close(); openModal(<Shortcuts />); }}><Keyboard size={15} /> Keyboard shortcuts</button>
           {!LIVE && <button className="dd-btn" onClick={() => { close(); openModal(<WhatsNew />); }}><Sparkles size={15} /> What's new</button>}
           <div className="dd-sep" />
-          <button className="dd-btn danger" onClick={() => { close(); signOut(); navigate('/login', { replace: true }); }}><LogOut size={15} /> Sign out</button>
+          <button className="dd-btn danger" onClick={async () => { close(); if (await ask('Sign out of the console?\nYou’ll need to sign in again to come back.', { confirm: 'Sign out' })) { signOut(); navigate('/login', { replace: true }); } }}><LogOut size={15} /> Sign out</button>
         </div>
       )}
     </div>

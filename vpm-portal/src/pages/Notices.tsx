@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useWs } from '../auth/Workspace';
 import { SocietyField, useDefaultAid } from '../components/NewRequest';
-import { attempt, Chip, Empty, Failed, Loading, Modal, toast } from '../components/ui';
+import { attempt, Chip, confirmBox, Empty, Failed, Loading, Modal, toast } from '../components/ui';
 import { across, invalidate, scopeKey, useData } from '../lib/cache';
 import { dayOf, shortDay, todayYmd, when } from '../lib/format';
 import { useBoards } from '../lib/hooks';
@@ -31,7 +31,7 @@ export function Notices() {
         {n.priority === 'Important' && <Chip tone="red" plain>Important</Chip>}
         {n.source && n.source !== 'manual' && <Chip plain>Automatic</Chip>}
         <span className="muted small">{n.audienceLabel} · read by {n.stats.read} of {n.stats.recipients}</span>
-        {!n.expired && n.announcementId && <button className={'btn sm' + (n.pinned ? ' on' : '')} style={{ marginLeft: 'auto' }} onClick={() => void attempt(() => pinNotice(n.aid, n.id, !n.pinned), n.pinned ? 'Unpinned' : 'Pinned to the top of the board').then(ok => ok && invalidate('notices'))}><PushPin size={15} />{n.pinned ? 'Pinned' : 'Pin'}</button>}
+        {!n.expired && n.announcementId && <button className={'btn sm' + (n.pinned ? ' on' : '')} style={{ marginLeft: 'auto' }} onClick={async () => (await confirmBox(n.pinned ? `Unpin “${n.title}”?` : `Pin “${n.title}” to the top of the residents’ board?`, { confirm: n.pinned ? 'Unpin' : 'Pin' })) && void attempt(() => pinNotice(n.aid, n.id, !n.pinned), n.pinned ? 'Unpinned' : 'Pinned to the top of the board').then(ok => ok && invalidate('notices'))}><PushPin size={15} />{n.pinned ? 'Pinned' : 'Pin'}</button>}
       </>,
     });
     for (const e of events.data ?? []) out.push({
@@ -65,8 +65,8 @@ export function Notices() {
                   <div style={{ whiteSpace: 'pre-wrap' }}>{p.text}</div>
                   <div className="sub">{p.by}{p.unit ? `, ${p.unit}` : ''}{many ? ` · ${p.society}` : ''} · {when(p.createdAt)}{p.reason && p.reason !== 'Needs approval' ? <span className="red"> · {p.reason}</span> : ''}</div>
                 </div>
-                <button className="btn sm" onClick={() => void attempt(() => decidePost(p.aid, p.id, true), 'Approved — residents can see it').then(ok => ok && invalidate('posts', 'me'))}><Check size={15} />Approve</button>
-                <button className="btn sm danger" onClick={() => { const why = prompt('Tell the resident why (optional):') ?? undefined; void attempt(() => decidePost(p.aid, p.id, false, why || undefined), 'Turned down — the resident is told').then(ok => ok && invalidate('posts', 'me')); }}><X size={15} />Turn down</button>
+                <button className="btn sm" onClick={async () => (await confirmBox('Approve this post?\nResidents can see it straight away.', { confirm: 'Approve' })) && void attempt(() => decidePost(p.aid, p.id, true), 'Approved — residents can see it').then(ok => ok && invalidate('posts', 'me'))}><Check size={15} />Approve</button>
+                <button className="btn sm danger" onClick={async () => { if (!(await confirmBox('Turn down this post?\nResidents won’t see it, and the author is told.', { confirm: 'Turn down', danger: true }))) return; const why = prompt('Tell the resident why (optional):') ?? undefined; void attempt(() => decidePost(p.aid, p.id, false, why || undefined), 'Turned down — the resident is told').then(ok => ok && invalidate('posts', 'me')); }}><X size={15} />Turn down</button>
               </div>
             ))}
           </div>

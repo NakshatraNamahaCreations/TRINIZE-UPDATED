@@ -112,7 +112,7 @@ export type SiteDay = {
   id: string | null; date: string; start: string; end: string; status: 'Planned' | 'Done' | 'Cancelled'; note: string; startsAt: string; items: SiteItem[];
   /** the visit cycle: when the manager arrived and left, and what they reported */
   checkedInAt?: string | null; checkedOutAt?: string | null; report?: string;
-  /** when the report went to residents; null while it is a draft. Left out by a server from before drafts (then it went with check-out). */
+  /** when the report went to the manager; null while it is a draft. Left out by a server from before drafts (then it went with check-out). */
   reportPublishedAt?: string | null;
   /** where the phone was at check-in / check-out — the distance from the society in metres */
   checkInPlace?: SitePlace | null; checkOutPlace?: SitePlace | null;
@@ -133,12 +133,12 @@ export const setDay = (aid: string, date: string, o: { status?: 'Planned' | 'Don
 export const addSiteItem = (aid: string, o: { date: string; time?: string; title: string; location?: string; kind: Exclude<SiteKind, 'Request'>; issueRef?: string; note?: string }) => api<SiteItem>('POST', `${SV(aid)}/items`, o);
 export const updateSiteItem = (aid: string, id: string, o: { status?: 'Scheduled' | 'Done' | 'Follow-up' | 'Declined'; date?: string; time?: string | null; reply?: string }) => api<SiteItem>('PUT', `${SV(aid)}/items/${id}`, o);
 export const removeSiteItem = (aid: string, id: string) => api('DELETE', `${SV(aid)}/items/${id}`);
-/** arrive on site (only on the day, within 100 m of the society), and leave with a report residents see */
+/** arrive on site (only on the day, within 100 m of the society), and leave with a report for your manager */
 export const checkIn = (aid: string, date: string, fix: Fix) => api('POST', `${SV(aid)}/days/${date}/check-in`, fix);
 /** the fix is required on the visit day (within 100 m); a visit closed on a later day sends it when it has one */
 export const checkOut = (aid: string, date: string, report: string, publish = true, fix?: Fix | null) =>
   api<{ returned: number; reportPublishedAt?: string | null }>('POST', `${SV(aid)}/days/${date}/check-out`, { report, publish, ...(fix ?? {}) });
-/** a finished visit's report: save the draft, or send it to residents (and the notice board) */
+/** a finished visit's report: save the draft, or send it to the manager above you */
 export const saveReport = (aid: string, date: string, report: string, publish: boolean) =>
   api<{ report: string; reportPublishedAt: string | null }>('POST', `${SV(aid)}/days/${date}/report`, { report, publish });
 

@@ -207,7 +207,7 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
   app.get('/admin/:aid/vendor-list', async req => {
     const { aid } = await staff(req);
     return db.select({
-      id: vendors.id, name: vendors.name, category: vendors.category, contact: vendors.contact, phone: vendors.phone, email: vendors.email, serviceArea: vendors.serviceArea,
+      id: vendors.id, name: vendors.name, category: vendors.category, contact: vendors.contact, phone: vendors.phone, altPhone: vendors.altPhone, email: vendors.email, serviceArea: vendors.serviceArea,
       gstin: vendors.gstin, active: vendors.active,
       // "vendors.id" written out: Drizzle prints ${vendors.id} as a bare "id" here, which the subquery reads as the issue's own id
       openJobs: sql<number>`(select count(*)::int from issues i where i.vendor_id = vendors.id and i.status not in ('Resolved','Closed'))`,
@@ -220,11 +220,12 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
     const { aid, s } = await staff(req, ['admin', 'operator']);
     const b = parse(z.object({
       name: z.string().trim().min(2).max(80), category: z.string().trim().min(2).max(40), contact: z.string().trim().max(80).default(''),
-      phone: z.string().trim().max(20).default(''), email: z.email().optional(), serviceArea: z.string().trim().max(80).default(''),
+      phone: z.string().trim().max(20).default(''), altPhone: z.string().trim().max(20).default(''),
+      email: z.email('That email doesn’t look right.').optional(), serviceArea: z.string().trim().max(80).default(''),
       gstin: Gstin.default(''),
     }), req.body);
     checkGstin(b.gstin);
-    const [row] = await db.insert(vendors).values({ associationId: aid, name: b.name, category: b.category, contact: b.contact, phone: b.phone, email: b.email ?? '', serviceArea: b.serviceArea, gstin: b.gstin }).returning();
+    const [row] = await db.insert(vendors).values({ associationId: aid, name: b.name, category: b.category, contact: b.contact, phone: b.phone, altPhone: b.altPhone, email: b.email ?? '', serviceArea: b.serviceArea, gstin: b.gstin }).returning();
     await audit(db, aid, s.userId, s.name, `vendor added · ${b.name} (${b.category})${b.gstin ? ' · GSTIN ' + b.gstin : ''}`);
     return reply.status(201).send(row);
   });
@@ -232,7 +233,7 @@ export const maintenanceRoutes = ({ config, db }: Deps): FastifyPluginAsync => a
   app.put('/admin/:aid/vendor-list/:id', async req => {
     const { aid, s } = await staff(req, ['admin', 'operator']);
     const { id } = parse(Aid.extend({ id: z.uuid() }), req.params);
-    const b = parse(z.object({ name: z.string().trim().min(2).max(80), category: z.string().trim().min(2).max(40), contact: z.string().trim().max(80), phone: z.string().trim().max(20), email: z.email(), serviceArea: z.string().trim().max(80), gstin: Gstin, active: z.boolean() }).partial(), req.body);
+    const b = parse(z.object({ name: z.string().trim().min(2).max(80), category: z.string().trim().min(2).max(40), contact: z.string().trim().max(80), phone: z.string().trim().max(20), altPhone: z.string().trim().max(20), email: z.email(), serviceArea: z.string().trim().max(80), gstin: Gstin, active: z.boolean() }).partial(), req.body);
     checkGstin(b.gstin);
     const [v] = await db.update(vendors).set(changes(b)).where(and(eq(vendors.id, id), eq(vendors.associationId, aid))).returning();
     if (!v) throw notFound('Vendor');

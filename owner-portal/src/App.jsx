@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AskHost } from './components/Ask';
 import { NoAccess, NotFound } from './pages/NotFound';
 import { ArrowLeft } from 'lucide-react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router';
@@ -14,6 +15,7 @@ import { CommandCentre } from './pages/CommandCentre';
 import { Issues } from './pages/Issues';
 import { Login } from './pages/Login';
 import { Managers } from './pages/Managers';
+import { Visits } from './pages/Visits';
 import { Modules } from './pages/Modules';
 import { Renewals } from './pages/Renewals';
 import { Subscriptions } from './pages/Subscriptions';
@@ -98,6 +100,7 @@ function Shell() {
       <Copilot />
       <CommandPalette />
       <Modal />
+      <AskHost />
       <ChartTip />
     </div>
   );
@@ -121,6 +124,7 @@ export default function App() {
                 <Route path="issues" element={<Issues />} />
                 {LIVE && <Route path="complaints-tat" element={<ComplaintTat />} />}
                 <Route path="managers" element={<Managers />} />
+                {LIVE && <Route path="visits" element={<Visits />} />}
                 <Route path="modules" element={<Modules />} />
                 {LIVE && <Route path="team" element={<NoAccess section="team"><Team /></NoAccess>} />}
                 {LIVE && <Route path="ai-usage" element={<NoAccess section="aiusage"><AiUsage /></NoAccess>} />}

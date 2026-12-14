@@ -1,9 +1,21 @@
 import { ArrowRight, CircleAlert, LoaderCircle, Pencil, Trash2, UserPlus } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { ask } from '../components/Ask';
 import { DataList } from '../components/DataList';
 import { Kpi, PageHead, Pill } from '../components/ui';
 import { ASSOC, initials } from '../data/portal';
 import { usePortal } from '../store/context';
+import { LIVE } from '../lib/api';
+import { operators } from '../lib/live';
+
+/** how many property managers one Trinize manager looks after, at most (the server holds to the same) */
+const TEAM_MAX = 12;
+/** the Trinize team, who can be named as a property manager's manager — connected mode only */
+function useTeam() {
+  const [team, setTeam] = useState([]);
+  useEffect(() => { if (LIVE) operators().then(setTeam).catch(() => {}); }, []);
+  return team;
+}
 
 const PHONE_RE = /^[6-9]\d{9}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -46,8 +58,10 @@ function AddManager() {
   const { createManager, closeModal, vpms } = usePortal();
   const [f, setF] = useState({ name: '', phone: '', email: '' });
   const [soc, setSoc] = useState([]);
+  const [boss, setBoss] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const team = useTeam();
 
   const submit = async e => {
     e.preventDefault();
@@ -59,7 +73,7 @@ function AddManager() {
     setError(err);
     if (err || busy) return;
     setBusy(true);
-    const failed = await createManager({ name, phone: f.phone, email, associationIds: soc });
+    const failed = await createManager({ name, phone: f.phone, email, associationIds: soc, managerId: boss || undefined });
     if (failed) { setError(failed); setBusy(false); }
   };
 
@@ -72,6 +86,14 @@ function AddManager() {
         <label className="fl">Full name<input className="in" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} maxLength={80} autoFocus /></label>
         <label className="fl">Mobile number<input className="in num" inputMode="numeric" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} placeholder="10 digits" /></label>
         <label className="fl wide">Email <i>(optional)</i><input className="in" type="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} maxLength={120} /></label>
+        {team.length > 0 && (
+          <label className="fl wide">Reports to <i>(optional — gets their visit reports and Level 2 complaints)</i>
+            <select className="in" value={boss} onChange={e => setBoss(e.target.value)}>
+              <option value="">Nobody yet</option>
+              {team.map(o => { const n = vpms.filter(v => v.manager?.id === o.id).length; return <option key={o.id} value={o.id} disabled={n >= TEAM_MAX}>{o.name}{o.title ? ' · ' + o.title : ''} · {n} of {TEAM_MAX}</option>; })}
+            </select>
+          </label>
+        )}
       </div>
       <div className="fl" style={{ marginTop: 12 }}>Societies they manage</div>
       <SocietyPicker value={soc} onChange={setSoc} vpms={vpms} />
@@ -141,8 +163,63 @@ function RemoveManager({ id }) {
   );
 }
 
+/** who this property manager reports to, changed in place */
+function ReportsTo({ v, team, vpms }) {
+  const { setReportsTo } = usePortal();
+  const [busy, setBusy] = useState(false);
+  const size = id => vpms.filter(x => x.manager?.id === id).length;
+  const change = async e => {
+    const id = e.target.value, boss = team.find(o => o.id === id) ?? null;
+    if (!(await ask(boss ? `Make ${v.name} report to ${boss.name}?\n${boss.name} gets their visit reports and the complaints in their societies that reach Level 2.${v.manager ? ` ${v.manager.name} stops getting them.` : ''}`
+      : `${v.name} reports to nobody?\nTheir visit reports and Level 2 complaints go back to the Complaints TAT list.`, { confirm: boss ? 'Save' : 'Remove', danger: !boss }))) return;
+    setBusy(true);
+    await setReportsTo(v.id, boss);
+    setBusy(false);
+  };
+  if (!team.length) return v.manager ? v.manager.name : <span style={{ color: 'var(--ink3)' }}>—</span>;
+  return (
+    <select className="in sm-select" value={v.manager?.id ?? ''} onChange={change} disabled={busy} aria-label={'Who ' + v.name + ' reports to'}>
+      <option value="">Nobody yet</option>
+      {team.map(o => { const n = size(o.id), full = n >= TEAM_MAX && v.manager?.id !== o.id; return <option key={o.id} value={o.id} disabled={full}>{o.name} · {n}/{TEAM_MAX}{full ? ' (full)' : ''}</option>; })}
+      {v.manager && !team.some(o => o.id === v.manager.id) && <option value={v.manager.id}>{v.manager.name}</option>}
+    </select>
+  );
+}
+
+/** each Trinize manager and the property managers who report to them, up to TEAM_MAX each */
+function Teams({ team, vpms }) {
+  const teams = team.map(o => ({ o, pms: vpms.filter(v => v.manager?.id === o.id) })).filter(x => x.pms.length);
+  const loose = vpms.filter(v => !v.manager);
+  return (
+    <div className="panel" style={{ marginTop: 14 }}>
+      <h3>Managers and their teams</h3>
+      <div className="p-sub">One Trinize manager looks after up to {TEAM_MAX} property managers: they get their visit reports and the complaints that reach Level 2. Change it with <b>Reports to</b> in the list above.</div>
+      {teams.map(({ o, pms }) => (
+        <div key={o.id} className="team-row">
+          <span className="mgr-av">{initials(o.name)}</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <b>{o.name}</b>{o.title && <i> · {o.title}</i>}
+            <div className="team-pms">{pms.map(v => <Pill key={v.id} tone="sky">{v.name}</Pill>)}</div>
+          </div>
+          <div className="team-size">
+            <b className="num">{pms.length} of {TEAM_MAX}</b>
+            <span className="team-bar"><span style={{ width: `${(pms.length / TEAM_MAX) * 100}%`, background: pms.length >= TEAM_MAX ? 'var(--warn)' : 'var(--acc)' }} /></span>
+          </div>
+        </div>
+      ))}
+      {!teams.length && <div className="vis-empty">Nobody has a team yet.</div>}
+      {loose.length > 0 && (
+        <div className="callout warn" style={{ marginTop: 10 }}><CircleAlert size={16} /><div>
+          <b>{loose.length} property manager{loose.length === 1 ? '' : 's'} report{loose.length === 1 ? 's' : ''} to nobody</b> — {loose.map(v => v.name).join(', ')}. Their visit reports and Level 2 complaints go to the Complaints TAT list.
+        </div></div>
+      )}
+    </div>
+  );
+}
+
 export function Managers() {
   const { vpms, openModal, go } = usePortal();
+  const team = useTeam();
   // both figures count the same societies: every one on the books, covered or not
   const assigned = new Set(vpms.flatMap(v => v.societies.map(s => s.id)));
   const covered = new Set(ASSOC.filter(a => assigned.has(a.id)).map(a => a.id));
@@ -153,7 +230,7 @@ export function Managers() {
     <>
       <PageHead crumb="Delivery" title="Property managers" icon="busts_in_silhouette">
         Virtual property managers run the day-to-day for the societies you assign them: resident requests, vendors, bills and notices. <b>You create them here; they work only in the mobile app</b>, signing in with their mobile number.
-        Each society has one manager, the one its residents see and call; giving a society to another manager moves it.
+        Each society has one manager, the one its residents see and call; giving a society to another manager moves it. Each property manager <b>reports to</b> a Trinize manager, who looks after up to 12 of them.
       </PageHead>
 
       <div className="kpis">
@@ -164,14 +241,15 @@ export function Managers() {
       </div>
 
       <DataList
-        rows={vpms} rowKey={v => v.id} noun="manager" minWidth={820}
-        search={v => [v.name, v.phone, v.email, ...v.societies.map(s => s.name)]} searchPlaceholder="Search by name, mobile number, email or society"
+        rows={vpms} rowKey={v => v.id} noun="manager" minWidth={LIVE ? 980 : 820}
+        search={v => [v.name, v.phone, v.email, v.manager?.name, ...v.societies.map(s => s.name)]} searchPlaceholder="Search by name, mobile number, email or society"
         defaultSort={{ key: 'name', dir: 'asc' }} emptyAll="No property managers yet. Add one and assign the societies they will run."
         filters={[
+          ...(LIVE ? [{ key: 'boss', label: 'Reports to', get: v => v.manager?.name ?? 'Nobody yet' }] : []),
           { key: 'load', label: 'Workload', get: v => (v.openIssues === 0 ? 'No open requests' : v.openIssues <= 5 ? '1–5 open' : 'More than 5 open'), options: ['No open requests', '1–5 open', 'More than 5 open'] },
           { key: 'cover', label: 'Societies', get: v => (v.societies.length === 0 ? 'None assigned' : v.societies.length === 1 ? 'One' : 'More than one'), options: ['None assigned', 'One', 'More than one'] },
         ]}
-        csv={{ name: 'property-managers', head: ['Manager', 'Mobile', 'Email', 'Societies', 'Open requests'], row: v => [v.name, v.phone, v.email ?? '', v.societies.map(s => s.name).join('; '), v.openIssues] }}
+        csv={{ name: 'property-managers', head: ['Manager', 'Mobile', 'Email', 'Societies', 'Reports to', 'Open requests'], row: v => [v.name, v.phone, v.email ?? '', v.societies.map(s => s.name).join('; '), v.manager?.name ?? '', v.openIssues] }}
         actions={<button className="btn sm" onClick={add}><UserPlus size={14} /> Add property manager</button>}
         columns={[
           { key: 'name', label: 'Manager', sort: v => v.name.toLowerCase(), cell: v => (
@@ -179,6 +257,7 @@ export function Managers() {
           ) },
           { key: 'phone', label: 'Signs in with', cell: v => <span className="num">+91 {v.phone.slice(0, 5)} {v.phone.slice(5)}<i className="a-sub">one-time code on the mobile app</i></span> },
           { key: 'soc', label: 'Societies', dir: 'desc', sort: v => v.societies.length, cell: v => (v.societies.length ? <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>{v.societies.map(s => <Pill key={s.id} tone="sky">{s.name}</Pill>)}</div> : <Pill tone="warn">None assigned</Pill>) },
+          ...(LIVE ? [{ key: 'boss', label: 'Reports to', sort: v => (v.manager?.name ?? '~').toLowerCase(), cell: v => <ReportsTo v={v} team={team} vpms={vpms} /> }] : []),
           { key: 'open', label: 'Open requests', right: true, dir: 'desc', sort: v => v.openIssues, cell: v => <b className="num" style={{ color: 'var(--ink)' }}>{v.openIssues}</b> },
           { key: 'act', label: 'Actions', right: true, cell: v => (
             <div className="row-acts">
@@ -188,6 +267,8 @@ export function Managers() {
           ) },
         ]}
       />
+
+      {LIVE && team.length > 0 && <Teams team={team} vpms={vpms} />}
 
       {uncovered.length > 0 && (
         <div className="panel" style={{ marginTop: 14 }}>

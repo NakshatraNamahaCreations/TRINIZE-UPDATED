@@ -205,8 +205,8 @@ function Billing({ fail, done, version, bump }: P) {
       <div className="toolbar" style={{ marginTop: 14, gap: 6 }}>
         {['Open', 'Overdue', 'Paid', 'Cancelled'].map(s => <button key={s} className={'a-btn' + (status === s ? '' : ' ghost')} onClick={() => setStatus(s)}>{s === 'Open' ? 'Unpaid bills' : s}</button>)}
         <span style={{ flex: 1 }} />
-        <button className="a-btn ghost" onClick={() => fin.lateFees().then(r => { done(r.charged ? `Late fee charged on ${r.charged} bills` : 'No bill is past its grace period', r.charged ? rupees(r.total) : undefined); bump(); }).catch(fail)}>Charge late fees</button>
-        <button className="a-btn ghost" onClick={() => fin.remind().then(r => done(r.flats ? `Reminder sent to ${r.flats} flats` : 'Nothing is overdue', r.flats ? `${r.residents} residents` : undefined)).catch(fail)}>Remind overdue flats</button>
+        <button className="a-btn ghost" onClick={async () => (await confirmBox('Charge late fees now?\nEvery bill past its grace period gets the late fee added. Residents see it on their dues.', { confirm: 'Charge late fees' })) && fin.lateFees().then(r => { done(r.charged ? `Late fee charged on ${r.charged} bills` : 'No bill is past its grace period', r.charged ? rupees(r.total) : undefined); bump(); }).catch(fail)}>Charge late fees</button>
+        <button className="a-btn ghost" onClick={async () => (await confirmBox('Send a reminder to every overdue flat?\nResidents with dues past the due date get a notification.', { confirm: 'Send reminders' })) && fin.remind().then(r => done(r.flats ? `Reminder sent to ${r.flats} flats` : 'Nothing is overdue', r.flats ? `${r.residents} residents` : undefined)).catch(fail)}>Remind overdue flats</button>
       </div>
       {list.length ? (
         <TableCard rows={list} noun="bill" search={b => [b.number, b.unit, b.chargeType, b.description, b.period]} placeholder="Search by bill number, flat or charge"
@@ -295,7 +295,7 @@ function Payments({ fail, done, version, bump }: P) {
             <td data-l="Mode">{p.mode}<div style={small}>{p.chequeNo ? `Cheque ${p.chequeNo} · ${p.chequeStatus}` : p.reference}</div></td>
             <td data-l="Date" className="num">{dmy(p.receivedOn)}</td><td data-l="By">{p.source === 'resident' ? 'Resident, in the app' : p.byName}</td>
             <td>{!p.reversed && <div style={{ display: 'flex', gap: 6 }}>
-              {p.chequeStatus === 'Pending' && <><IconBtn icon={CheckCircle} label="Cleared" tone="good" onClick={() => after(fin.cheque(p.id, 'Cleared'), 'Cheque cleared')} /><IconBtn icon={XCircle} label="Bounced" tone="danger" onClick={() => after(fin.cheque(p.id, 'Bounced'), 'Cheque bounced — receipt reversed')} /></>}
+              {p.chequeStatus === 'Pending' && <><IconBtn icon={CheckCircle} label="Cleared" tone="good" onClick={async () => { if (await confirmBox(`Mark cheque ${p.chequeNo ?? ''} as cleared?\n${p.unit} · ${rupees(p.amount)}`, { confirm: 'Cleared' })) void after(fin.cheque(p.id, 'Cleared'), 'Cheque cleared'); }} /><IconBtn icon={XCircle} label="Bounced" tone="danger" onClick={async () => { if (await confirmBox(`Mark cheque ${p.chequeNo ?? ''} as bounced?\n${p.unit} · ${rupees(p.amount)} — the receipt is reversed and the amount is due again.`, { confirm: 'Bounced', danger: true })) void after(fin.cheque(p.id, 'Bounced'), 'Cheque bounced — receipt reversed'); }} /></>}
               {p.chequeStatus !== 'Pending' && <IconBtn icon={ArrowUUpLeft} label="Reverse" tone="danger" onClick={async () => { const r = (await ask(`Reverse ${p.number}? Give the reason.`)); if (r) void after(fin.reversePayment(p.id, r), 'Payment reversed'); }} />}
             </div>}</td>
           </tr>
@@ -394,7 +394,7 @@ function Expenses({ fail, done, version, bump }: P) {
             <td data-l="Paid to">{x.payee}</td><td data-l="Head">{x.head}</td><td data-l="Amount" className="num"><b>{rupees(x.amount)}</b></td><td data-l="Date" className="num">{dmy(x.date)}</td>
             <td data-l="Status"><Pill tone={EXP_TONE[x.status]}>{x.status}</Pill>{x.paidOn && <div style={small}>{dmy(x.paidOn)} · {x.paymentMode}</div>}</td>
             <td><div style={{ display: 'flex', gap: 6 }}>
-              {x.status === 'Pending approval' && <><IconBtn icon={Check} label="Approve" tone="good" primary onClick={() => act(fin.decideExpense(x.id, 'approve'), 'Approved')} /><IconBtn icon={X} label="Reject" tone="danger" onClick={() => act(fin.decideExpense(x.id, 'reject'), 'Rejected')} /></>}
+              {x.status === 'Pending approval' && <><IconBtn icon={Check} label="Approve" tone="good" primary onClick={async () => { if (await confirmBox(`Approve ${x.number}?\n${rupees(x.amount)} to ${x.payee}.`, { confirm: 'Approve' })) void act(fin.decideExpense(x.id, 'approve'), 'Approved'); }} /><IconBtn icon={X} label="Reject" tone="danger" onClick={async () => { if (await confirmBox(`Reject ${x.number}?\n${rupees(x.amount)} to ${x.payee}.`, { confirm: 'Reject', danger: true })) void act(fin.decideExpense(x.id, 'reject'), 'Rejected'); }} /></>}
               {x.status === 'Approved' && <IconBtn icon={CheckCircle} label="Mark paid" tone="good" primary onClick={async () => { const v = await formBox({ title: `Mark ${x.number} as paid`, body: `${rupees(x.amount)} to ${x.payee}.`, confirm: 'Mark paid', fields: [{ key: 'mode', label: 'Paid by', options: ['Bank transfer', 'UPI', 'Cash', 'Cheque'] }, { key: 'reference', label: 'Reference or cheque number', hint: 'Optional.' }] }); const mode = PAYMENT_MODES.find(p => p === v?.mode); if (v && mode) void act(fin.payExpense(x.id, mode, v.reference?.trim() || undefined), 'Marked paid'); }} />}
             </div></td>
           </tr>
@@ -431,15 +431,15 @@ function BankTab({ fail, done, version, bump }: P) {
               <td className="num">{dmy(l.date)}</td><td>{l.description}<div style={small}>{l.reference}</div></td>
               <td data-l="Money out" className="num">{l.moneyOut ? rupees(l.moneyOut) : ''}</td><td data-l="Money in" className="num">{l.moneyIn ? rupees(l.moneyIn) : ''}</td>
               <td data-l="In the books">
-                {l.status === 'Matched' && <><Pill tone="good">Matched</Pill> <span style={{ fontSize: 13 }}>{l.matchedTo}</span><div style={small}>{l.matchedHow === 'auto' ? 'matched automatically' : 'matched by hand'}{l.matchedTo !== 'Journal entry' && <> · <button onClick={() => act(fin.unmatchLine(l.id), 'Unmatched')} style={{ color: 'var(--acc)' }}>undo</button></>}</div></>}
-                {l.status === 'Ignored' && <><Pill tone="dim">Ignored</Pill> <button onClick={() => act(fin.ignoreLine(l.id), 'Back in the list')} style={{ color: 'var(--acc)', fontSize: 12 }}>undo</button></>}
+                {l.status === 'Matched' && <><Pill tone="good">Matched</Pill> <span style={{ fontSize: 13 }}>{l.matchedTo}</span><div style={small}>{l.matchedHow === 'auto' ? 'matched automatically' : 'matched by hand'}{l.matchedTo !== 'Journal entry' && <> · <button onClick={async () => { if (await confirmBox(`Undo the match for this bank line?\n${l.description} — it goes back to the unmatched list.`, { confirm: 'Undo match' })) void act(fin.unmatchLine(l.id), 'Unmatched'); }} style={{ color: 'var(--acc)' }}>undo</button></>}</div></>}
+                {l.status === 'Ignored' && <><Pill tone="dim">Ignored</Pill> <button onClick={async () => { if (await confirmBox(`Put this bank line back in the list?\n${l.description}`, { confirm: 'Put back' })) void act(fin.ignoreLine(l.id), 'Back in the list'); }} style={{ color: 'var(--acc)', fontSize: 12 }}>undo</button></>}
                 {l.status === 'Unmatched' && (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                    {l.suggestions.map(s => <button key={s.id} className="a-btn ghost" onClick={() => act(fin.matchLine(l.id, s.type, s.id), 'Matched')}>Match {s.label}</button>)}
-                    <select className="a-in" style={{ width: 190 }} value="" onChange={e => { if (e.target.value) void act(fin.categorize(l.id, e.target.value), 'Posted to the books'); }} aria-label="Post to a head">
+                    {l.suggestions.map(s => <button key={s.id} className="a-btn ghost" onClick={async () => { if (await confirmBox(`Match this bank line to ${s.label}?\n${l.description}`, { confirm: 'Match' })) void act(fin.matchLine(l.id, s.type, s.id), 'Matched'); }}>Match {s.label}</button>)}
+                    <select className="a-in" style={{ width: 190 }} value="" onChange={async e => { const head = e.target.value; if (head && await confirmBox(`Post this bank line to ${heads.find(h => h.id === head)?.name ?? 'that head'}?\n${l.description} — an entry is added to the books.`, { confirm: 'Post it' })) void act(fin.categorize(l.id, head), 'Posted to the books'); }} aria-label="Post to a head">
                       <option value="">Not in the books — post to…</option>{heads.filter(h => (l.moneyIn ? h.kind === 'income' : h.kind === 'expense')).map(h => <option key={h.id} value={h.id}>{h.name}</option>)}
                     </select>
-                    <IconBtn icon={EyeSlash} label="Ignore" onClick={() => act(fin.ignoreLine(l.id), 'Ignored')} />
+                    <IconBtn icon={EyeSlash} label="Ignore" onClick={async () => { if (await confirmBox(`Ignore this bank line?\n${l.description} — it won’t need matching. You can undo this.`, { confirm: 'Ignore' })) void act(fin.ignoreLine(l.id), 'Ignored'); }} />
                   </div>
                 )}
               </td>
@@ -453,7 +453,7 @@ function BankTab({ fail, done, version, bump }: P) {
           {months.map(m => (
             <tr key={m.period}><td>{m.name}</td><td className="num">{m.entries}</td><td className="num">{m.unmatched}</td>
               <td>{m.locked ? <><Pill tone="dim">Closed by {m.lockedBy}</Pill> <IconBtn icon={LockOpen} label="Reopen" onClick={async () => { if ((await confirmBox(`Reopen ${m.name}? Entries in it can be changed again.`))) void act(fin.unlockMonth(m.period), `${m.name} reopened`); }} /></>
-                : m.period < thisMonth() ? <IconBtn icon={Lock} label="Close month" onClick={() => act(fin.lockMonth(m.period), `${m.name} closed`)} /> : <span style={small}>In progress</span>}</td></tr>
+                : m.period < thisMonth() ? <IconBtn icon={Lock} label="Close month" onClick={async () => { if (await confirmBox(`Close ${m.name}?\nEntries in a closed month can’t be changed until it is reopened.`, { confirm: 'Close month' })) void act(fin.lockMonth(m.period), `${m.name} closed`); }} /> : <span style={small}>In progress</span>}</td></tr>
           ))}
           {!months.length && <tr><td colSpan={4} style={small}>No entries yet.</td></tr>}
         </tbody></table>
@@ -520,8 +520,8 @@ function Setup({ fail, done, version, bump }: P) {
       {s && (
         <div className="card"><b>Rules for dues</b>
           <div className="form-grid" style={{ ...grid, marginTop: 8 }}>
-            <label>Part payments<select className="a-in" value={s.allowPartial ? 'y' : 'n'} onChange={e => save({ allowPartial: e.target.value === 'y' })}><option value="y">Accepted</option><option value="n">Full amount only</option></select></label>
-            <label>Late fee<select className="a-in" value={s.lateFee.kind} onChange={e => save({ lateFee: { ...s.lateFee, kind: e.target.value as fin.Settings['lateFee']['kind'] } })}><option value="none">None</option><option value="flat">Fixed amount</option><option value="percent">Percent of what is due</option></select></label>
+            <label>Part payments<select className="a-in" value={s.allowPartial ? 'y' : 'n'} onChange={async e => { const y = e.target.value === 'y'; if (await confirmBox(y ? 'Accept part payments of dues?' : 'Accept only the full amount of dues?', { confirm: 'Change it' })) save({ allowPartial: y }); }}><option value="y">Accepted</option><option value="n">Full amount only</option></select></label>
+            <label>Late fee<select className="a-in" value={s.lateFee.kind} onChange={async e => { const kind = e.target.value as fin.Settings['lateFee']['kind']; if (await confirmBox(kind === 'none' ? 'Stop charging late fees?' : kind === 'flat' ? 'Charge late fees as a fixed amount?' : 'Charge late fees as a percent of what is due?', { confirm: 'Change it' })) save({ lateFee: { ...s.lateFee, kind } }); }}><option value="none">None</option><option value="flat">Fixed amount</option><option value="percent">Percent of what is due</option></select></label>
             {s.lateFee.kind !== 'none' && <label>{s.lateFee.kind === 'flat' ? 'Fee (₹)' : 'Fee (%)'}<input className="a-in" defaultValue={s.lateFee.value} onBlur={e => save({ lateFee: { ...s.lateFee, value: Number(e.target.value) || 0 } })} /></label>}
             {s.lateFee.kind !== 'none' && <label>Grace period (days)<input className="a-in" defaultValue={s.lateFee.graceDays} onBlur={e => save({ lateFee: { ...s.lateFee, graceDays: num(e.target.value) } })} /></label>}
             <label>Expenses need approval above (₹)<input className="a-in" defaultValue={s.approvalAbove} onBlur={e => save({ approvalAbove: num(e.target.value) })} /><span style={small}>0 = every expense</span></label>
@@ -562,7 +562,7 @@ function Setup({ fail, done, version, bump }: P) {
         </tbody></table></div>
       </div>
       <div className="card"><b>Auditor access</b><div style={small}>A read-only login to the books. An auditor sees accounting and nothing else.</div>
-        {aud.map(x => <div key={x.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '6px 0', fontSize: 13 }}><span>{x.name} · {x.email}</span><button className="a-btn ghost" onClick={() => act(fin.removeAuditor(x.id), 'Access removed')}>Remove</button></div>)}
+        {aud.map(x => <div key={x.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '6px 0', fontSize: 13 }}><span>{x.name} · {x.email}</span><button className="a-btn ghost" onClick={async () => { if (await confirmBox(`Remove ${x.name}’s auditor access? They can no longer sign in to the books.`)) void act(fin.removeAuditor(x.id), 'Access removed'); }}>Remove</button></div>)}
         <form onSubmit={e => { e.preventDefault(); void act(fin.addAuditor(u).then(() => setU({ name: '', email: '', password: '' })), 'Auditor login created'); }} className="form-grid" style={{ ...grid, marginTop: 8 }}>
           <label>Name<input className="a-in" value={u.name} onChange={e => setU({ ...u, name: e.target.value })} /></label>
           <label>Email<input className="a-in" type="email" value={u.email} onChange={e => setU({ ...u, email: e.target.value })} /></label>

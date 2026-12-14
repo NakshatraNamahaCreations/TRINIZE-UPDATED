@@ -128,6 +128,7 @@ a.kpi.go:active { transform: none; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.primary:hover:not(:disabled) { background: #4c31cf; }
 .btn.danger { color: var(--red); }
+.btn.danger-solid { background: var(--red); border-color: var(--red); color: #fff; }
 .btn.ghost { border-color: transparent; background: transparent; }
 .btn.ghost:hover:not(:disabled) { background: var(--grey-soft); }
 .btn.sm { height: 32px; padding: 0 11px; font-size: 13px; border-radius: 8px; }
@@ -236,6 +237,7 @@ textarea.input { height: auto; min-height: 84px; padding: 10px 12px; resize: ver
 
 /* drawer + modal */
 .scrim { position: fixed; inset: 0; background: rgb(18 14 44 / 45%); z-index: 50; display: flex; justify-content: flex-end; animation: fade .15s ease; }
+.ask-layer > .scrim { z-index: 80; }
 .scrim.center { justify-content: center; align-items: flex-start; padding: 8vh 16px; overflow-y: auto; }
 @keyframes fade { from { opacity: 0; } }
 .drawer { width: min(760px, 100%); height: 100%; background: #fff; display: flex; flex-direction: column; animation: slide .2s ease; }

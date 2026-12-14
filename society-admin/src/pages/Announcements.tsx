@@ -33,7 +33,8 @@ export function Announcements() {
 
   const editing = list.find(a => a.id === editId);
   const clear = () => { setTitle(''); setBody(''); setPri('Normal'); setAud(AUDIENCES[0]); setEditId(null); };
-  const publish = () => {
+  const publish = async () => {
+    if (title.trim() && body.trim() && !(await confirmBox(editing ? `Save the changes to “${title.trim()}”?\nResidents see the new text straight away.` : `Publish “${title.trim()}” to ${aud}?\nResidents are notified straight away.`, { confirm: editing ? 'Save changes' : 'Publish' }))) return;
     const ok = editing
       ? actions.editAnnouncement(editing.id, { title: title.trim(), body: body.trim(), pri })
       : actions.publishAnnouncement({ title: title.trim(), body: body.trim(), aud, pri });

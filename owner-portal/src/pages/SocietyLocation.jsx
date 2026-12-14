@@ -1,5 +1,6 @@
 import { ExternalLink, LoaderCircle, MapPin, Search, X } from 'lucide-react';
 import { useState } from 'react';
+import { ask } from '../components/Ask';
 import { searchPlaces } from '../lib/geo';
 import { clearSiteLocation, setSiteLocation } from '../lib/live';
 import { parseLatLng } from '../lib/suggest';
@@ -26,6 +27,7 @@ export function SocietyLocation({ a, onDone }) {
     setFinding(false);
   };
   const save = async (lat, lng, label) => {
+    if (!(await ask(`Set the society’s location${label ? ' to ' + label : ''}?\nThe property manager can only check in to visits within 100 m of it.`, { confirm: 'Set location' }))) return;
     setBusy(true); setMsg(null);
     try {
       await setSiteLocation(a.id, lat, lng);
@@ -37,7 +39,7 @@ export function SocietyLocation({ a, onDone }) {
     setBusy(false);
   };
   const remove = async () => {
-    if (!window.confirm('Remove the society’s location? The property manager can’t check in to visits until it is set again.')) return;
+    if (!(await ask('Remove the society’s location?\nThe property manager can’t check in to visits until it is set again.', { confirm: 'Remove', danger: true }))) return;
     setBusy(true); setMsg(null);
     try {
       await clearSiteLocation(a.id);

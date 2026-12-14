@@ -8,7 +8,7 @@ import { useWs } from '../auth/Workspace';
 import { across, cached, invalidate, scopeKey, useData } from '../lib/cache';
 import { ago, todayYmd } from '../lib/format';
 import { alerts, groupAlerts, notes, readAlert, readAllAlerts, searchSociety, type SearchHit } from '../lib/vpm';
-import { Avatar, Failed } from './ui';
+import { Avatar, confirmBox, Failed } from './ui';
 
 const TITLES: Record<string, string> = {
   '': 'Today', societies: 'Societies', visits: 'Visits', requests: 'Requests', tasks: 'Tasks', messages: 'Messages',
@@ -65,7 +65,7 @@ export function Shell() {
         <div className="rail-me">
           <Avatar name={user?.name} />
           <div style={{ minWidth: 0 }}><b className="ellipsis">{user?.name}</b><span>Property manager{societies.length ? ` · ${societies.length}` : ''}</span></div>
-          <button onClick={() => signOut()} title="Sign out" aria-label="Sign out"><SignOut size={18} /></button>
+          <button onClick={async () => { if (await confirmBox('Sign out?\nYou’ll need a one-time code to sign in again.', { confirm: 'Sign out' })) signOut(); }} title="Sign out" aria-label="Sign out"><SignOut size={18} /></button>
         </div>
       </aside>
       <div className="main">
@@ -186,7 +186,7 @@ function Alerts() {
         <div className="menu alerts">
           <div className="row" style={{ padding: '6px 10px' }}>
             <b>Alerts</b>
-            {unread > 0 && <button className="btn sm ghost" style={{ marginLeft: 'auto', width: 'auto' }} onClick={async () => { await readAllAlerts().catch(() => {}); invalidate('alerts'); }}>Mark all read</button>}
+            {unread > 0 && <button className="btn sm ghost" style={{ marginLeft: 'auto', width: 'auto' }} onClick={async () => { if (!(await confirmBox(`Mark all ${unread} alerts as read?`, { confirm: 'Mark all read' }))) return; await readAllAlerts().catch(() => {}); invalidate('alerts'); }}>Mark all read</button>}
           </div>
           {list.error && <div className="muted small" style={{ padding: 10 }}>{list.error}</div>}
           {!grouped.length && !list.error && <div className="muted small" style={{ padding: 10 }}>Nothing new.</div>}

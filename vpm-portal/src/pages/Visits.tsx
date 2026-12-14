@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useWs } from '../auth/Workspace';
 import { SocietyField, useDefaultAid } from '../components/NewRequest';
-import { attempt, Chip, Empty, Failed, Kpi, Loading, Modal } from '../components/ui';
+import { attempt, Chip, confirmBox, Empty, Failed, Kpi, Loading, Modal } from '../components/ui';
 import { invalidate, type In } from '../lib/cache';
 import { clock, dayOf, hhmm, longDay, plural, shortDay, todayYmd, when, ymd } from '../lib/format';
 import { useBoard, useBoards } from '../lib/hooks';
@@ -43,7 +43,7 @@ export function Visits() {
   return (
     <>
       <div className="page-head">
-        <div className="t"><h1>Visits</h1><p>Your on-site visits to {scope.length === 1 ? scope[0]!.name : 'each society'}: the plan, the checklist, and the report residents get.</p></div>
+        <div className="t"><h1>Visits</h1><p>Your on-site visits to {scope.length === 1 ? scope[0]!.name : 'each society'}: the plan, the checklist, and the report your manager gets.</p></div>
         <button className="btn" onClick={() => setDialog('extra')}><CalendarPlus size={17} />Schedule an extra visit</button>
         <button className="btn primary" onClick={() => setDialog('item')}><Plus size={16} weight="bold" />Add to a visit</button>
       </div>
@@ -149,8 +149,8 @@ function VisitRequest({ b, r }: { b: In<SiteBoard>; r: SiteItem }) {
             <select className="select" style={{ width: 200, height: 32 }} value={date} onChange={e => setDate(e.target.value)}>{days.map(d => <option key={d.date} value={d.date}>{shortDay(dayOf(d.date))}, {hhmm(d.start)}</option>)}</select>
           ) : <span className="small muted">No visit planned yet</span>}
           <input className="input" style={{ height: 32, flex: 1, minWidth: 160 }} placeholder="Reply to the resident (optional)" value={reply} onChange={e => setReply(e.target.value)} maxLength={300} />
-          <button className="btn sm primary" disabled={busy || !date} onClick={() => void act({ status: 'Scheduled', date, reply: reply || undefined }, 'Put on the visit — the resident is told')}>Put on visit</button>
-          <button className="btn sm danger" disabled={busy} onClick={() => void act({ status: 'Declined', reply: reply || undefined }, 'Declined — the resident is told')}>Decline</button>
+          <button className="btn sm primary" disabled={busy || !date} onClick={async () => { if (await confirmBox('Put this request on the visit?\nThe resident is told when you’ll come.', { confirm: 'Put on visit' })) void act({ status: 'Scheduled', date, reply: reply || undefined }, 'Put on the visit — the resident is told'); }}>Put on visit</button>
+          <button className="btn sm danger" disabled={busy} onClick={async () => { if (await confirmBox('Decline this visit request?\nThe resident is told.', { confirm: 'Decline', danger: true })) void act({ status: 'Declined', reply: reply || undefined }, 'Declined — the resident is told'); }}>Decline</button>
         </div>
       </div>
     </div>
@@ -272,8 +272,8 @@ export function VisitPage() {
         {live && <Chip tone="teal"><MapPin size={13} />On site now</Chip>}
         {d.status === 'Cancelled' && <Chip tone="red">Cancelled</Chip>}
         {d.reportPublishedAt && <Chip tone="green">Report sent</Chip>}
-        {editable && !d.checkedInAt && <button className="btn danger" disabled={busy} onClick={() => { if (confirm('Cancel this visit? Residents’ requests on it go back to your list.')) void run(() => setDay(aid, date, { status: 'Cancelled' }), 'Visit cancelled'); }}><X size={16} />Cancel visit</button>}
-        {d.status === 'Cancelled' && <button className="btn" disabled={busy} onClick={() => void run(() => setDay(aid, date, { status: 'Planned' }), 'Visit back on')}><ArrowUUpLeft size={16} />Put it back on</button>}
+        {editable && !d.checkedInAt && <button className="btn danger" disabled={busy} onClick={async () => { if (await confirmBox('Cancel this visit?\nResidents’ requests on it go back to your list.', { confirm: 'Yes, cancel it', danger: true })) void run(() => setDay(aid, date, { status: 'Cancelled' }), 'Visit cancelled'); }}><X size={16} />Cancel visit</button>}
+        {d.status === 'Cancelled' && <button className="btn" disabled={busy} onClick={async () => { if (await confirmBox('Put this visit back on?', { confirm: 'Put it back on' })) void run(() => setDay(aid, date, { status: 'Planned' }), 'Visit back on'); }}><ArrowUUpLeft size={16} />Put it back on</button>}
       </div>
 
       {(d.checkedInAt || d.date === b.today) && (
@@ -317,7 +317,7 @@ function CheckItem({ aid, it, editable }: { aid: string; it: SiteItem; editable:
     <div className={'check' + (state ? ' isdone' : '')}>
       <span className={'tick ' + state}>{state === 'done' ? <Check size={14} weight="bold" /> : state === 'fu' ? <ArrowBendDownRight size={13} weight="bold" /> : null}</span>
       <div>
-        <div className="row"><span className="strong ttl">{it.title}</span>{editable && !state && <button className="x" style={{ marginLeft: 'auto' }} title="Take off the visit" onClick={() => { if (confirm('Take this off the visit?')) void (async () => { setBusy(true); if (await attempt(() => removeSiteItem(aid, it.id), 'Taken off the visit')) changed(); setBusy(false); })(); }}><Trash size={16} /></button>}</div>
+        <div className="row"><span className="strong ttl">{it.title}</span>{editable && !state && <button className="x" style={{ marginLeft: 'auto' }} title="Take off the visit" onClick={async () => { if (await confirmBox(`Take “${it.title}” off the visit?`, { confirm: 'Take it off', danger: true })) void (async () => { setBusy(true); if (await attempt(() => removeSiteItem(aid, it.id), 'Taken off the visit')) changed(); setBusy(false); })(); }}><Trash size={16} /></button>}</div>
         <div className="small muted row wrap" style={{ gap: 8, marginTop: 2 }}>
           {it.time && <span>{hhmm(it.time)}</span>}<b>{it.kind}</b>{it.ref && <Link to={`/requests?open=${aid}:${it.ref}`}>{it.ref}</Link>}{it.location && <span>· {it.location}</span>}
           {it.resident && <span>· asked by {it.resident.name}{it.resident.unit ? ', ' + it.resident.unit : ''}</span>}
@@ -325,9 +325,9 @@ function CheckItem({ aid, it, editable }: { aid: string; it: SiteItem; editable:
         {it.note && <div className="small mt-s">“{it.note}”</div>}
         {editable && (
           <div className="row wrap mt-s">
-            <button className={'btn sm' + (it.status === 'Done' ? ' ok-on' : '')} disabled={busy} onClick={() => void set({ status: 'Done', reply }, 'Marked done')}>{isRequest ? <><Wrench size={15} />Fixed on the spot</> : <><Check size={15} />Done</>}</button>
-            <button className={'btn sm' + (it.status === 'Follow-up' ? ' warn-on' : '')} disabled={busy} onClick={() => void set({ status: 'Follow-up', reply }, 'Needs follow-up')}><ArrowBendDownRight size={15} />Needs follow-up</button>
-            {state && <button className="btn sm ghost" disabled={busy} onClick={() => void set({ status: 'Scheduled' }, 'Undone')}>Undo</button>}
+            <button className={'btn sm' + (it.status === 'Done' ? ' ok-on' : '')} disabled={busy} onClick={async () => { if (await confirmBox(isRequest ? `Mark “${it.title}” as fixed on the spot?\nThe resident is told.` : `Mark “${it.title}” as done?`, { confirm: isRequest ? 'Fixed' : 'Done' })) void set({ status: 'Done', reply }, 'Marked done'); }}>{isRequest ? <><Wrench size={15} />Fixed on the spot</> : <><Check size={15} />Done</>}</button>
+            <button className={'btn sm' + (it.status === 'Follow-up' ? ' warn-on' : '')} disabled={busy} onClick={async () => { if (await confirmBox(`Mark “${it.title}” as needing follow-up?`, { confirm: 'Needs follow-up' })) void set({ status: 'Follow-up', reply }, 'Needs follow-up'); }}><ArrowBendDownRight size={15} />Needs follow-up</button>
+            {state && <button className="btn sm ghost" disabled={busy} onClick={async () => { if (await confirmBox(`Undo the mark on “${it.title}”?`, { confirm: 'Undo' })) void set({ status: 'Scheduled' }, 'Undone'); }}>Undo</button>}
           </div>
         )}
         <input className="input mt-s" value={reply} disabled={!editable} onChange={e => setReply(e.target.value)} onBlur={() => { if (reply !== it.reply && state) void set({ status: it.status as 'Done' | 'Follow-up', reply }); }}
@@ -337,7 +337,7 @@ function CheckItem({ aid, it, editable }: { aid: string; it: SiteItem; editable:
   );
 }
 
-/** the visit report: drafted after check-out, then sent to residents (and the notice board) */
+/** the visit report: drafted after check-out, then sent to the manager above you (residents don't see it) */
 function Report({ aid, d, isPast }: { aid: string; d: SiteDay; isPast: boolean }) {
   const summary = useMemo(() => {
     const lines = d.items.map(i => `• ${i.title}${i.ref ? ` (${i.ref})` : ''} — ${i.status === 'Done' ? 'done' : i.status === 'Follow-up' ? 'needs follow-up' : 'not reached'}${i.reply ? `: ${i.reply}` : ''}`);
@@ -352,7 +352,7 @@ function Report({ aid, d, isPast }: { aid: string; d: SiteDay; isPast: boolean }
   if (d.status === 'Cancelled' || (!d.checkedInAt && !d.checkedOutAt)) return null;
   return (
     <div className="card card-pad mt">
-      <div className="card-h"><h2>Visit report</h2><span className="aside">{sent ? `Sent to residents ${when(d.reportPublishedAt)}` : 'residents see it once you send it'}</span></div>
+      <div className="card-h"><h2>Visit report</h2><span className="aside">{sent ? `Sent to your manager ${when(d.reportPublishedAt)}` : 'your manager reads it once you send it'}</span></div>
       {sent ? <div style={{ whiteSpace: 'pre-wrap' }}>{d.report}</div> : !d.checkedOutAt && !isPast ? (
         <div className="notice"><Flag size={18} /><span>You’re on site. Check out from the app when you leave; the report is written at check-out, and a draft can be finished here afterwards.</span></div>
       ) : (
@@ -363,10 +363,10 @@ function Report({ aid, d, isPast }: { aid: string; d: SiteDay; isPast: boolean }
             <div style={{ marginLeft: 'auto' }} className="row">
               {d.checkedOutAt && <>
                 <button className="btn" disabled={busy || !text.trim()} onClick={() => void act(() => saveReport(aid, d.date, text.trim(), false), 'Draft saved')}>Save draft</button>
-                <button className="btn primary" disabled={busy || !text.trim()} onClick={() => { if (confirm('Send this report to every resident?')) void act(() => saveReport(aid, d.date, text.trim(), true), 'Report sent to residents'); }}>Send to residents</button>
+                <button className="btn primary" disabled={busy || !text.trim()} onClick={async () => { if (await confirmBox('Send this report to your manager?\nYour manager reads it; residents don’t see it.', { confirm: 'Send report' })) void act(() => saveReport(aid, d.date, text.trim(), true), 'Report sent to your manager'); }}>Send to my manager</button>
               </>}
               {!d.checkedOutAt && isPast && (
-                <button className="btn primary" disabled={busy || !text.trim()} onClick={() => { if (confirm('Finish this visit and send the report to residents?')) void act(() => checkOut(aid, d.date, text.trim(), true, null), 'Visit finished and report sent'); }}>Finish visit and send report</button>
+                <button className="btn primary" disabled={busy || !text.trim()} onClick={async () => { if (await confirmBox('Finish this visit and send the report to your manager?', { confirm: 'Finish and send' })) void act(() => checkOut(aid, d.date, text.trim(), true, null), 'Visit finished and report sent to your manager'); }}>Finish visit and send report</button>
               )}
             </div>
           </div>

@@ -154,8 +154,10 @@ export function EventsPolls() {
   const fixed = !!editedPoll && editedPoll.opts.some(o => o.v > 0);
   const closePoll = async (p: Poll) => { if ((await confirmBox(`Close “${p.q}”? Voting stops and the result becomes final.`))) actions.closePoll(p.id); };
   const setOption = (i: number, v: string) => setPoll(c => ({ ...c, options: c.options.map((o, k) => (k === i ? v : o)) }));
-  const decide = (i: Idea, decision: 'approved' | 'declined') =>
-    decideIdeaLive(i.id, decision).then(() => { toast(decision === 'approved' ? 'Idea approved' : 'Idea declined', `${i.by ?? 'The resident'} has been told.`); loadIdeas(); actions.refresh(); }).catch(fail);
+  const decide = async (i: Idea, decision: 'approved' | 'declined') => {
+    if (!(await confirmBox(decision === 'approved' ? `Approve the idea “${i.title}”? ${i.by ?? 'The resident'} is told.` : `Decline the idea “${i.title}”? ${i.by ?? 'The resident'} is told.`, { confirm: decision === 'approved' ? 'Approve' : 'Decline', danger: decision === 'declined' }))) return;
+    return decideIdeaLive(i.id, decision).then(() => { toast(decision === 'approved' ? 'Idea approved' : 'Idea declined', `${i.by ?? 'The resident'} has been told.`); loadIdeas(); actions.refresh(); }).catch(fail);
+  };
   /** an approved idea becomes the starting point of a new event */
   const draftFrom = (i: Idea) => { setEv(c => ({ ...c, title: i.title, location: i.where, description: i.note })); setTab('events'); toast('Copied into the new event form', 'Set the date, time and capacity, then publish.'); };
 

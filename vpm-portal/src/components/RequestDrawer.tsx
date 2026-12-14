@@ -10,7 +10,7 @@ import {
   type Status, type Ticket, type VendorState,
 } from '../lib/vpm';
 import { useBoard } from '../lib/hooks';
-import { attempt, Avatar, Chip, Drawer, Failed, Loading, Modal, Pri, StatusChip } from './ui';
+import { attempt, Avatar, confirmBox, Chip, Drawer, Failed, Loading, Modal, Pri, StatusChip } from './ui';
 import { TatLadder } from './Tat';
 
 const PRIORITIES: Ticket['priority'][] = ['Low', 'Medium', 'High', 'Emergency'];
@@ -52,15 +52,15 @@ export function RequestDrawer({ aid, refNo, society, onClose }: { aid: string; r
 
       {/* what can happen next, from where it is now */}
       <div className="row wrap">
-        {x.status === 'Submitted' && <button className="btn primary" disabled={busy} onClick={() => void go('Acknowledged', {}, 'Picked up — the resident is told')}><Eye size={17} />Pick it up</button>}
+        {x.status === 'Submitted' && <button className="btn primary" disabled={busy} onClick={async () => { if (await confirmBox(`Pick up ${refNo}?\nThe resident is told you’re on it.`, { confirm: 'Pick it up' })) void go('Acknowledged', {}, 'Picked up — the resident is told'); }}><Eye size={17} />Pick it up</button>}
         {(x.status === 'Acknowledged' || x.status === 'On Hold') && <button className="btn primary" disabled={busy} onClick={() => setDialog('vendor')}><Truck size={17} />{x.vendor ? 'Send back to a vendor' : 'Assign a vendor'}</button>}
-        {(x.status === 'Assigned' || x.status === 'On Hold') && x.vendor && <button className="btn" disabled={busy} onClick={() => void go('In Progress', {}, 'Work started')}><Play size={17} />Work started</button>}
+        {(x.status === 'Assigned' || x.status === 'On Hold') && x.vendor && <button className="btn" disabled={busy} onClick={async () => { if (await confirmBox(`Mark ${refNo} as work started?\nThe resident sees that work has begun.`, { confirm: 'Work started' })) void go('In Progress', {}, 'Work started'); }}><Play size={17} />Work started</button>}
         {['Acknowledged', 'Assigned', 'In Progress', 'On Hold'].includes(x.status) && <button className={x.status === 'Acknowledged' || x.status === 'On Hold' ? 'btn' : 'btn primary'} disabled={busy} onClick={() => setDialog('fixed')}><CheckCircle size={17} />Mark as fixed</button>}
         {(x.status === 'Assigned' || x.status === 'In Progress') && <button className="btn" disabled={busy} onClick={() => setDialog('vendor')}><ArrowsClockwise size={17} />Change vendor</button>}
         {['Acknowledged', 'Assigned', 'In Progress'].includes(x.status) && <button className="btn" disabled={busy} onClick={() => setDialog('hold')}><HandPalm size={17} />On hold</button>}
         {isOpen(x.status) && <button className="btn" disabled={busy} onClick={() => setDialog('visit')}><CalendarPlus size={17} />Add to a visit</button>}
-        {x.status === 'Resolved' && <button className="btn primary" disabled={busy} onClick={() => void go('Closed', {}, 'Closed')}><CheckCircle size={17} />Close</button>}
-        {x.status === 'Resolved' && <button className="btn" disabled={busy} onClick={() => void go('Acknowledged', { note: 'Reopened — not fixed yet' }, 'Reopened')}><ArrowCounterClockwise size={17} />Reopen</button>}
+        {x.status === 'Resolved' && <button className="btn primary" disabled={busy} onClick={async () => { if (await confirmBox(`Close ${refNo}?\nIt leaves your open list.`, { confirm: 'Close' })) void go('Closed', {}, 'Closed'); }}><CheckCircle size={17} />Close</button>}
+        {x.status === 'Resolved' && <button className="btn" disabled={busy} onClick={async () => { if (await confirmBox(`Reopen ${refNo}?\nIt goes back on your open list as not fixed yet.`, { confirm: 'Reopen' })) void go('Acknowledged', { note: 'Reopened — not fixed yet' }, 'Reopened'); }}><ArrowCounterClockwise size={17} />Reopen</button>}
       </div>
 
       <TatLadder tat={x.tat} status={x.status} />
@@ -84,7 +84,7 @@ export function RequestDrawer({ aid, refNo, society, onClose }: { aid: string; r
             {x.asset && <><dt>Asset</dt><dd>{x.asset}</dd></>}
             <dt>Vendor</dt><dd>{x.vendor ? <>{x.vendor}{x.vendorState ? ` · ${x.vendorState}` : ''}{x.scheduledAt ? ` · ${when(x.scheduledAt)}` : ''}</> : <span className="muted">Not assigned</span>}</dd>
             <dt>Priority</dt>
-            <dd><select className="select" style={{ height: 30, width: 150 }} value={x.priority} disabled={busy || !isOpen(x.status)} onChange={e => void run(() => setPriority(aid, refNo, e.target.value as Ticket['priority']), 'Priority changed')}>
+            <dd><select className="select" style={{ height: 30, width: 150 }} value={x.priority} disabled={busy || !isOpen(x.status)} onChange={async e => { const p = e.target.value as Ticket['priority']; if (await confirmBox(`Change ${refNo}’s priority to ${p}?\nIts response target changes with it.`, { confirm: 'Change it' })) void run(() => setPriority(aid, refNo, p), 'Priority changed'); }}>
               {PRIORITIES.map(p => <option key={p}>{p}</option>)}
             </select></dd>
           </dl>
@@ -98,7 +98,7 @@ export function RequestDrawer({ aid, refNo, society, onClose }: { aid: string; r
           <div className="row wrap">
             <Wrench size={18} /><b>Vendor’s progress</b><span className="muted small">— what {x.vendor} told you</span>
             <div className="seg" style={{ marginLeft: 'auto' }}>
-              {VENDOR_STEPS.map(s => <button key={s} className={x.vendorState === s ? 'on' : ''} disabled={busy} onClick={() => void run(() => vendorProgress(aid, refNo, s), `Vendor: ${s}`)}>{s}</button>)}
+              {VENDOR_STEPS.map(s => <button key={s} className={x.vendorState === s ? 'on' : ''} disabled={busy} onClick={async () => { if (await confirmBox(`Record the vendor as “${s}”?`, { confirm: 'Record it' })) void run(() => vendorProgress(aid, refNo, s), `Vendor: ${s}`); }}>{s}</button>)}
             </div>
           </div>
         </div>
@@ -115,8 +115,8 @@ export function RequestDrawer({ aid, refNo, society, onClose }: { aid: string; r
           {x.estimateFile && <a className="small" href={fileUrl(API_URL, x.estimateFile)} target="_blank" rel="noreferrer">Quote</a>}
           <div style={{ marginLeft: 'auto' }} className="row">
             {x.approval === 'pending' && <>
-              <button className="btn sm" disabled={busy} onClick={() => void run(() => decideEstimate(aid, refNo, 'approved'), 'Estimate approved')}>Approve</button>
-              <button className="btn sm danger" disabled={busy} onClick={() => void run(() => decideEstimate(aid, refNo, 'rejected'), 'Estimate rejected')}>Reject</button>
+              <button className="btn sm" disabled={busy} onClick={async () => { if (await confirmBox(`Approve the estimate of ${rupees(x.costEstimate)}?\nThe vendor can go ahead with the work.`, { confirm: 'Approve' })) void run(() => decideEstimate(aid, refNo, 'approved'), 'Estimate approved'); }}>Approve</button>
+              <button className="btn sm danger" disabled={busy} onClick={async () => { if (await confirmBox(`Reject the estimate of ${rupees(x.costEstimate)}?\nThe vendor will need to send a new one.`, { confirm: 'Reject', danger: true })) void run(() => decideEstimate(aid, refNo, 'rejected'), 'Estimate rejected'); }}>Reject</button>
             </>}
             {isOpen(x.status) && <button className="btn sm" disabled={busy} onClick={() => setDialog('estimate')}>{x.costEstimate != null ? 'Change estimate' : 'Add estimate'}</button>}
           </div>
@@ -330,8 +330,8 @@ function Bills({ aid, refNo, onDone }: { aid: string; refNo: string; onDone: () 
             {b.fileUrl && <a className="small" href={fileUrl(API_URL, b.fileUrl)} target="_blank" rel="noreferrer">Bill</a>}
             <Chip tone={TONE[b.status]}>{b.status}</Chip>
             <div className="row" style={{ marginLeft: 'auto' }}>
-              {b.status === 'Pending' && <><button className="btn sm" disabled={busy} onClick={() => void set(b.id, 'Approved')}>Approve</button><button className="btn sm danger" disabled={busy} onClick={() => void set(b.id, 'Rejected')}>Reject</button></>}
-              {b.status === 'Approved' && <button className="btn sm" disabled={busy} onClick={() => void set(b.id, 'Paid')}>Mark paid</button>}
+              {b.status === 'Pending' && <><button className="btn sm" disabled={busy} onClick={async () => { if (await confirmBox(`Approve this bill?\n${b.vendor} · ${rupees(b.amount)} — it moves on to be paid.`, { confirm: 'Approve' })) void set(b.id, 'Approved'); }}>Approve</button><button className="btn sm danger" disabled={busy} onClick={async () => { if (await confirmBox(`Reject this bill?\n${b.vendor} · ${rupees(b.amount)} — the vendor will need to send a new one.`, { confirm: 'Reject', danger: true })) void set(b.id, 'Rejected'); }}>Reject</button></>}
+              {b.status === 'Approved' && <button className="btn sm" disabled={busy} onClick={async () => { if (await confirmBox(`Mark this bill as paid?\n${b.vendor} · ${rupees(b.amount)} — only once the money has gone to the vendor.`, { confirm: 'Mark paid' })) void set(b.id, 'Paid'); }}>Mark paid</button>}
             </div>
           </div>
         ))}

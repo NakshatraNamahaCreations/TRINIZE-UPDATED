@@ -39,8 +39,10 @@ export default function VpmVendors() {
   const [vName, setVName] = useState('');
   const [vCat, setVCat] = useState<string | null>(null);
   const [vPhone, setVPhone] = useState('');
-  const [vContact, setVContact] = useState('');
   const [vGst, setVGst] = useState('');
+  const [vAlt, setVAlt] = useState('');
+  const [vEmail, setVEmail] = useState('');
+  const [vCompany, setVCompany] = useState('');
   const [vSoc, setVSoc] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const msg = useCallback((e: unknown) => (e instanceof ApiError ? e.message : t('live.failed')), [t]);
@@ -88,20 +90,26 @@ export default function VpmVendors() {
   useFocusEffect(useCallback(() => { void load(); }, [load]));
   const back = () => (router.canGoBack() ? router.back() : router.navigate('/manage'));
 
-  const openAdd = () => { setVName(''); setVCat(null); setVPhone(''); setVContact(''); setVGst(''); setVSoc(societies.length === 1 ? societies[0]!.id : null); setAdding(true); };
+  const openAdd = () => { setVName(''); setVCat(null); setVPhone(''); setVGst(''); setVAlt(''); setVEmail(''); setVCompany(''); setVSoc(societies.length === 1 ? societies[0]!.id : null); setAdding(true); };
   const save = async () => {
-    const phone = digits(vPhone);
-    if (vName.trim().length < 2) { toast(t('pmx.ven.nameReq'), 'alert-circle'); return; }
+    const phone = digits(vPhone), alt = digits(vAlt), email = vEmail.trim();
+    // the person is who the manager calls; the company is the firm (a vendor working on their own has none, and goes by their name)
+    const person = vName.trim(), company = vCompany.trim();
+    if (person.length < 2) { toast(t('pmx.ven.personReq'), 'alert-circle'); return; }
     if (!vCat) { toast(t('pmx.ven.catReq'), 'alert-circle'); return; }
+    if (company && company.length < 2) { toast(t('pmx.ven.nameReq'), 'alert-circle'); return; }
     if (phone.length < 10 || phone.length > 12) { toast(t('pmx.ven.phoneReq'), 'alert-circle'); return; }
+    if (alt && (alt.length < 10 || alt.length > 12)) { toast(t('pmx.ven.altBad'), 'alert-circle'); return; }
+    if (alt && alt === phone) { toast(t('pmx.ven.altSame'), 'alert-circle'); return; }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { toast(t('pmx.ven.emailBad'), 'alert-circle'); return; }
     const gstin = tidyGstin(vGst);
     if (gstin && !gstinOk(gstin)) { toast(t('pmx.ven.gstBad'), 'alert-circle'); return; }
     if (!vSoc) { toast(t('pmx.ven.socReq'), 'alert-circle'); return; }
     setBusy(true);
     try {
-      await addVendor(vSoc, { name: vName.trim(), category: vCat, phone, contact: vContact.trim() || undefined, gstin: gstin || undefined });
+      await addVendor(vSoc, { name: company || person, contact: person, category: vCat, phone, altPhone: alt || undefined, email: email || undefined, gstin: gstin || undefined });
       setAdding(false);
-      toast(t('pmx.ven.added', { name: vName.trim() }), 'checkmark-circle');
+      toast(t('pmx.ven.added', { name: company || person }), 'checkmark-circle');
       void load();
     } catch (e) { toast(msg(e), 'alert-circle'); } finally { setBusy(false); }
   };
@@ -122,7 +130,7 @@ export default function VpmVendors() {
                 <View style={{ flex: 1 }}>
                   <Txt w={800} style={{ fontSize: 16 }} numberOfLines={1}>{v.name}</Txt>
                   <Meta numberOfLines={1}>{tx('cat', v.category)}{societies.length > 1 ? ' · ' + v.societies.join(', ') : ''}</Meta>
-                  {!!(v.contact || v.gstin) && <Meta numberOfLines={1} style={{ fontSize: 12.5 }}>{[v.contact, v.gstin && t('pmx.ven.gstin', { g: v.gstin })].filter(Boolean).join(' · ')}</Meta>}
+                  {!!((v.contact && v.contact !== v.name) || v.gstin) && <Meta numberOfLines={1} style={{ fontSize: 12.5 }}>{[v.contact !== v.name && v.contact, v.gstin && t('pmx.ven.gstin', { g: v.gstin })].filter(Boolean).join(' · ')}</Meta>}
                 </View>
               </View>
               <View style={s.stats}>
@@ -166,18 +174,23 @@ export default function VpmVendors() {
       </Sheet>
 
       <Sheet visible={adding} onClose={() => setAdding(false)} title={t('pmx.ven.add')}>
-        <Label>{t('pmx.ven.name')}</Label>
-        <Input value={vName} onChangeText={setVName} maxLength={80} placeholder={t('pmx.ven.namePh')} accessibilityLabel={t('pmx.ven.name')} />
+        <Label>{t('pmx.ven.person')}</Label>
+        <Input value={vName} onChangeText={setVName} maxLength={80} placeholder={t('pmx.ven.personPh')} accessibilityLabel={t('pmx.ven.person')} />
         <Label>{t('pmx.ven.trade')}</Label>
         <Chips items={CATEGORIES.map(c => [c, tx('cat', c)] as const)} value={vCat} onChange={setVCat} />
-        <Label>{t('pmx.ven.phone')}</Label>
-        <Input value={vPhone} onChangeText={setVPhone} keyboardType="phone-pad" maxLength={16} placeholder={t('pmx.ven.phonePh')} accessibilityLabel={t('pmx.ven.phone')} />
-        <Label>{t('pmx.ven.contact')}</Label>
-        <Input value={vContact} onChangeText={setVContact} maxLength={80} placeholder={t('pmx.ven.contactPh')} accessibilityLabel={t('pmx.ven.contact')} />
+        <Label>{t('pmx.ven.name')}</Label>
+        <Input value={vCompany} onChangeText={setVCompany} maxLength={80} placeholder={t('pmx.ven.namePh')} accessibilityLabel={t('pmx.ven.name')} />
         <Label>{t('pmx.ven.gst')}</Label>
         <Input value={vGst} onChangeText={g => setVGst(g.toUpperCase())} maxLength={17} autoCapitalize="characters" autoCorrect={false}
           placeholder={t('pmx.ven.gstPh')} accessibilityLabel={t('pmx.ven.gst')} />
         <Meta style={{ fontSize: 12, marginTop: 6 }}>{t('pmx.ven.gstHint')}</Meta>
+        <Label>{t('pmx.ven.phone')}</Label>
+        <Input value={vPhone} onChangeText={setVPhone} keyboardType="phone-pad" maxLength={16} placeholder={t('pmx.ven.phonePh')} accessibilityLabel={t('pmx.ven.phone')} />
+        <Label>{t('pmx.ven.alt')}</Label>
+        <Input value={vAlt} onChangeText={setVAlt} keyboardType="phone-pad" maxLength={16} placeholder={t('pmx.ven.altPh')} accessibilityLabel={t('pmx.ven.alt')} />
+        <Label>{t('pmx.ven.email')}</Label>
+        <Input value={vEmail} onChangeText={setVEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} maxLength={120}
+          placeholder={t('pmx.ven.emailPh')} accessibilityLabel={t('pmx.ven.email')} />
         {societies.length > 1 && <>
           <Label>{t('pm.log.society')}</Label>
           <Chips items={societies.map(so => [so.id, so.short] as const)} value={vSoc} onChange={setVSoc} />

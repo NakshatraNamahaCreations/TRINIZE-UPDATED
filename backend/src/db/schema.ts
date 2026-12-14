@@ -252,6 +252,8 @@ export const vendors = pgTable('vendors', {
   userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
   contact: text('contact').notNull().default(''),
   phone: text('phone').notNull().default(''),
+  /** a second number to try when the first doesn't answer */
+  altPhone: text('alt_phone').notNull().default(''),
   email: text('email').notNull().default(''),
   serviceArea: text('service_area').notNull().default(''),
   /** the firm's GST number (GSTIN, 15 characters) — empty for a vendor not registered for GST */
@@ -341,3 +343,4 @@ export const auditLog = pgTable('audit_log', {
   action: text('action').notNull(),
   createdAt: at(),
 }, t => [index().on(t.associationId, t.createdAt)]);
+export * from './schema26.js';

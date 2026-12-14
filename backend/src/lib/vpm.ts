@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import type { DB } from '../db/client.js';
-import { associations, primaryVpms as chosenVpms, staffRoles, users } from '../db/schema.js';
+import { associations, primaryVpms as chosenVpms, staffRoles, users, vpmManagers } from '../db/schema.js';
 import { conflict } from './http.js';
 
 type Reader = Pick<DB, 'select'>;
@@ -56,4 +56,26 @@ export async function takeSocieties(tx: Tx, userId: string, want: string[]): Pro
   // residents now see the one manager left there
   try { await tx.delete(chosenVpms).where(and(inArray(chosenVpms.associationId, want), ne(chosenVpms.userId, userId))); } catch { /* not migrated yet */ }
   return moving.map(m => ({ society: m.society, from: m.name }));
+}
+
+/* ---------- who a property manager reports to (db/schema26.ts) ---------- */
+/** how many property managers one Trinize manager looks after, at most */
+export const TEAM_MAX = 12;
+type Boss = { id: string; name: string; email: string | null };
+
+/** each property manager's manager, when one is named and is still on the Trinize team; {} before the migration */
+export async function vpmManagersOf(db: Reader, vpmIds?: string[]): Promise<Map<string, Boss>> {
+  if (vpmIds && !vpmIds.length) return new Map();
+  try {
+    const rows = await db.select({ vpmId: vpmManagers.vpmId, id: users.id, name: users.name, email: users.email }).from(vpmManagers)
+      .innerJoin(users, eq(users.id, vpmManagers.managerId))
+      .innerJoin(staffRoles, and(eq(staffRoles.userId, users.id), eq(staffRoles.role, 'operator')))
+      .where(and(isNull(users.deletedAt), vpmIds ? inArray(vpmManagers.vpmId, vpmIds) : undefined));
+    return new Map(rows.map(r => [r.vpmId, { id: r.id, name: r.name, email: r.email }]));
+  } catch { return new Map(); /* not migrated yet */ }
+}
+/** the manager of the property manager who runs this society, or null (no property manager, or nobody named above them) */
+export async function societyBoss(db: Reader, associationId: string): Promise<Boss | null> {
+  const vpm = (await primaryVpms(db, [associationId])).get(associationId);
+  return vpm ? (await vpmManagersOf(db, [vpm])).get(vpm) ?? null : null;
 }

@@ -36,7 +36,7 @@ function toIssue(i: ApiIssue): Issue {
   return {
     id: i.ref, title: i.title, cat: i.category, loc: i.location, pri: i.priority, by: i.reporter ?? '—', unit: i.unit ?? '—', mine: i.mine ?? true,
     when: ago(i.createdAt), at: i.createdAt, status: i.status, vendor: i.vendor ?? '—', vendorContact: i.vendorContact || undefined, vendorPhone: i.vendorPhone || undefined,
-    sla: i.slaState === 'met' ? 'Resolved' : i.slaState === 'over' ? 'Past the response time' : `Response due ${dm(due)}, ${time(due)}`,
+    sla: i.slaState === 'met' ? 'Resolved' : i.slaState === 'over' ? 'We’re working on it' : `Response due ${dm(due)}, ${time(due)}`,
     slaState: i.slaState,
     tl: (i.timeline ?? []).map(e => ({ s: e.status, w: stamp(e.at), n: e.note ?? undefined })),
     internal: [],

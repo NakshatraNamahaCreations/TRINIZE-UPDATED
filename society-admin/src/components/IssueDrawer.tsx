@@ -1,5 +1,6 @@
 import { ChatText, Lightning, ListChecks, LockSimple, MapPin, Timer, User, Wrench, X } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
+import { confirmBox } from '../lib/dialog';
 import { mergeTimeline } from '../lib/timeline';
 import { NEXT_LABEL, VENDOR_TRADE, VENDORS, type Issue } from '../store/data';
 import { useStore } from '../store/context';
@@ -39,7 +40,8 @@ export function IssueDrawer({ issue: i, onClose }: { issue: Issue; onClose: () =
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = ''; };
   }, [onClose]);
 
-  const advance = () => {
+  const advance = async () => {
+    if (!(await confirmBox(`${next} — ${i.id}?\nThe status changes and the resident is told.`, { confirm: next ?? 'Confirm' }))) return;
     actions.advanceIssue(i.id, { note: note.trim(), internal, vendor, reason: changing ? why.trim() : undefined });
     onClose();
   };

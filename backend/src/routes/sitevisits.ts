@@ -10,7 +10,7 @@ import { audit } from '../lib/audit.js';
 import { residentOf, staffOf, userIdFrom } from '../lib/auth.js';
 import { notify } from '../lib/community.js';
 import { isOnline } from '../lib/presence.js';
-import { primaryVpms } from '../lib/vpm.js';
+import { primaryVpms, societyBoss } from '../lib/vpm.js';
 import { distanceText, Fix, GEOFENCE_M, MAX_ACCURACY_M, metresBetween, SitePoint } from '../lib/geo.js';
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js';
 import { clip } from '../lib/text.js';
@@ -329,12 +329,14 @@ export const siteVisitRoutes = ({ config, db, messenger }: Deps): FastifyPluginA
   const Report = z.string().trim().min(10, 'Write a line or two on what was done — your manager reads it.').max(3000);
   /**
    * Who reads a visit's report: the people above the property manager, never residents. That is the Trinize team
-   * member who owns the society's account, and the Level 2 "Manager" on the complaint ladder (Operator Console →
-   * Complaints TAT). With neither named, every Trinize operator gets it, so a report is never sent to nobody.
+   * member who owns the society's account, and the property manager's own manager (Operator Console → Property
+   * managers → Reports to) — or, with nobody named there, the Level 2 "Manager" on the complaint ladder (Complaints
+   * TAT). With none of them named, every Trinize operator gets it, so a report is never sent to nobody.
    */
   const reportReaders = async (aid: string) => {
     const [acct] = await db.select({ ownerId: subscriptions.ownerId }).from(subscriptions).where(eq(subscriptions.associationId, aid));
-    const l2 = (await tatSettings(db)).levels.find(l => l.level === 2)?.userIds ?? [];
+    const boss = await societyBoss(db, aid);
+    const l2 = boss ? [boss.id] : (await tatSettings(db)).levels.find(l => l.level === 2)?.userIds ?? [];
     const named = [...new Set([acct?.ownerId, ...l2].filter((x): x is string => !!x))];
     const operators = (ids?: string[]) => db.selectDistinct({ id: users.id, name: users.name, email: users.email }).from(users)
       .innerJoin(staffRoles, eq(staffRoles.userId, users.id))

@@ -187,9 +187,9 @@ export const draftReply = (aid: string, details: string) => api<{ title: string;
 export const draftNotice = (aid: string, details: string, kind: 'Maintenance notice' | 'Meeting invitation' = 'Maintenance notice') =>
   api<{ title: string; body: string }>('POST', `${A(aid)}/assistant/draft`, { kind, details });
 
-export const addVendor = (aid: string, v: { name: string; category: string; phone: string; contact?: string; gstin?: string }) => api<Vendor>('POST', `${A(aid)}/vendor-list`, v);
+export const addVendor = (aid: string, v: { name: string; category: string; phone: string; altPhone?: string; email?: string; contact?: string; gstin?: string }) => api<Vendor>('POST', `${A(aid)}/vendor-list`, v);
 /** every vendor the society has on its books, with the jobs still open and residents' average stars */
-export type VendorRow = Vendor & { openJobs: number; rating: number | null; contact?: string; gstin?: string };
+export type VendorRow = Vendor & { openJobs: number; rating: number | null; contact?: string; gstin?: string; altPhone?: string; email?: string };
 export const vendorList = (aid: string) => api<VendorRow[]>('GET', `${A(aid)}/vendor-list`);
 
 /** a few letters → the society's flats (with who lives there), vendors and requests that match */

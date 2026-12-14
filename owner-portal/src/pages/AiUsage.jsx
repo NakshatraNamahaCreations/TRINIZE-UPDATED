@@ -1,5 +1,6 @@
 import { CircleAlert } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { ask } from '../components/Ask';
 import { DataList } from '../components/DataList';
 import { usePortal } from '../store/context';
 import { Kpi, PageHead, Pill } from '../components/ui';
@@ -43,7 +44,7 @@ function CapForm({ society, onSaved }) {
       {society.budget && <div className="msub" style={{ marginTop: 8 }}>Spent so far this month: <b>{usd2(society.budget.spentThisMonth)}</b></div>}
       <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
         <button className="btn" type="submit" disabled={busy}>Save cap</button>
-        {society.budget?.monthlyUsd != null && <button className="btn ghost" type="button" disabled={busy} onClick={() => void save(null)}>Remove cap</button>}
+        {society.budget?.monthlyUsd != null && <button className="btn ghost" type="button" disabled={busy} onClick={async () => { if (await ask(`Remove the AI cap for ${society.name}?\nIts AI features run without a monthly limit.`, { confirm: 'Remove cap', danger: true })) void save(null); }}>Remove cap</button>}
         <button className="btn ghost" type="button" onClick={closeModal}>Cancel</button>
       </div>
     </form>
@@ -77,7 +78,7 @@ function EveryoneLimit({ current, onSaved }) {
       <div className="msub" style={{ marginTop: 6 }}>A typical assistant answer uses 1,000–3,000 tokens.</div>
       <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
         <button className="btn" type="submit" disabled={busy}>Save limit</button>
-        {current != null && <button className="btn ghost" type="button" disabled={busy} onClick={() => void save(null)}>Remove limit</button>}
+        {current != null && <button className="btn ghost" type="button" disabled={busy} onClick={async () => { if (await ask('Remove the monthly AI token limit for everyone?\nPeople can use AI features without a per-person limit.', { confirm: 'Remove limit', danger: true })) void save(null); }}>Remove limit</button>}
         <button className="btn ghost" type="button" onClick={closeModal}>Cancel</button>
       </div>
     </form>
@@ -107,7 +108,7 @@ function PersonLimit({ person, everyone, onSaved }) {
       <label className="fl">Their own limit, tokens a month<input className="in num" inputMode="numeric" value={v} onChange={e => setV(digitsOnly(e.target.value))} placeholder={everyone == null ? 'e.g. 50000' : 'Empty: the usual ' + whole(everyone)} autoFocus /></label>
       <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
         <button className="btn" type="submit" disabled={busy}>{v === '' ? (everyone == null ? 'Follow everyone’s (none set)' : 'Use the usual limit') : 'Save'}</button>
-        <button className="btn ghost" type="button" disabled={busy} onClick={() => void save(null)}>No limit for them</button>
+        <button className="btn ghost" type="button" disabled={busy} onClick={async () => { if (await ask(`Remove the AI token limit for ${person.name}?\nThey can use AI features without a personal limit.`, { confirm: 'No limit', danger: true })) void save(null); }}>No limit for them</button>
         <button className="btn ghost" type="button" onClick={closeModal}>Cancel</button>
       </div>
     </form>

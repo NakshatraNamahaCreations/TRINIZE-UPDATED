@@ -2,7 +2,7 @@ import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
-import { associations, opsActivity, refreshTokens, staffRoles, subscriptions, supportTickets, ticketReplies, users } from '../db/schema.js';
+import { associations, opsActivity, refreshTokens, staffRoles, subscriptions, supportTickets, ticketReplies, users, vpmManagers } from '../db/schema.js';
 import { hold } from '../lib/confirm.js';
 import { slaDue } from '../lib/escalation.js';
 import { forgetOpsAccess, OPS_SECTION_KEYS, roleName } from '../lib/opsaccess.js';
@@ -161,6 +161,8 @@ export const platformRoutes = ({ config, db, messenger }: Deps): FastifyPluginAs
     if (all.length <= 1) throw conflict('last_one', 'This is the only super admin. Add another before removing this one.');
     if (target.sections === null && all.filter(o => o.sections === null).length <= 1) throw conflict('last_super_admin', 'This is the only super admin with full access. Make someone else a super admin first.');
     await db.delete(staffRoles).where(and(eq(staffRoles.userId, id), eq(staffRoles.role, 'operator')));
+    // the property managers they looked after are left without a manager (Level 2 goes back to the Complaints TAT list)
+    try { await db.delete(vpmManagers).where(eq(vpmManagers.managerId, id)); } catch { /* not migrated yet */ }
     forgetOpsAccess(db);
     await db.update(refreshTokens).set({ revokedAt: new Date() }).where(and(eq(refreshTokens.userId, id), isNull(refreshTokens.revokedAt)));
     await log(op.name, `removed ${target.name} as a super admin`);

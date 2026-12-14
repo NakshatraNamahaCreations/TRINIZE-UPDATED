@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { useWs } from '../auth/Workspace';
 import { Donut, HBars, LineChart } from '../components/Charts';
 import { RequestDrawer } from '../components/RequestDrawer';
-import { attempt, CatIcon, Chip, Empty, Failed, Kpi, Loading, Pri, StatusChip } from '../components/ui';
+import { attempt, CatIcon, Chip, confirmBox, Empty, Failed, Kpi, Loading, Pri, StatusChip } from '../components/ui';
 import { TatBadge } from '../components/Tat';
 import { invalidate, useData } from '../lib/cache';
 import { clock, dayOf, hhmm, isOpen, pastTarget, shortDay, timeNote, todayYmd, when } from '../lib/format';
@@ -203,7 +203,7 @@ function SocietyNotes({ aid }: { aid: string }) {
       {mine.map(n => (
         <div key={n.id} className="panel row" style={{ marginBottom: 8, background: '#fffbea', borderColor: '#f3e3a8' }}>
           <div style={{ flex: 1 }}><div>{n.text}</div><div className="small muted">{when(n.createdAt)}</div></div>
-          <button className="x" title="Remove" onClick={() => void attempt(() => editNote(aid, n.id, { done: true })).then(ok => ok && invalidate('notes'))}><X size={16} /></button>
+          <button className="x" title="Remove" onClick={async () => (await confirmBox(`Remove the note “${n.text.length > 60 ? n.text.slice(0, 57) + '…' : n.text}”?`, { confirm: 'Remove', danger: true })) && void attempt(() => editNote(aid, n.id, { done: true })).then(ok => ok && invalidate('notes'))}><X size={16} /></button>
         </div>
       ))}
       {list.data && !mine.length && <div className="muted small" style={{ marginBottom: 8 }}>No notes yet.</div>}

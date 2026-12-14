@@ -4,7 +4,7 @@ import { TableCard } from '../components/TableCard';
 import { TemplatePicker, TemplatesDrawer, useTemplates } from '../components/Templates';
 import { postsLive, postVisibilityLive, type FeedPost, type ModTemplate } from '../lib/live';
 import { ApiError, LIVE } from '../lib/api';
-import { promptBox } from '../lib/dialog';
+import { confirmBox, promptBox } from '../lib/dialog';
 import { useToast } from '../components/toast-context';
 import { Avatar, Empty, IconTile, PageHead, Pill, Stat } from '../components/ui';
 import { sevTone, userTone } from '../lib/format';
@@ -24,7 +24,9 @@ function ModCard({ m, templates }: { m: ModItem; templates: ModTemplate[] }) {
   const [guidance, setGuidance] = useState(GUIDANCE[m.rec] ?? GUIDANCE.default);
   const reasonRef = useRef<HTMLInputElement>(null);
 
-  const act = (a: ModAction) => {
+  const act = async (a: ModAction) => {
+    const label = ACTIONS.find(([x]) => x === a)?.[1] ?? a;
+    if (!(await confirmBox(`${label} — this ${m.kind.toLowerCase()} by ${m.by}?\nThe decision is recorded and the author is told.`, { confirm: label, danger: a === 'Hidden' }))) return;
     const ok = actions.moderate(m.id, a, reason.trim(), guidance.trim() || GUIDANCE[a]);
     if (!ok) reasonRef.current?.focus();
   };

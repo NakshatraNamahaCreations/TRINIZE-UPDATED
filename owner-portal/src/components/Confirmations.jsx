@@ -1,5 +1,6 @@
 import { MailCheck, RotateCw, X } from 'lucide-react';
 import { useState } from 'react';
+import { ask } from './Ask';
 import * as live from '../lib/live';
 import { usePortal } from '../store/context';
 import { Pill } from './ui';
@@ -26,8 +27,8 @@ function useActs(c) {
   };
   return {
     busy,
-    resend: () => run('resend', async () => { const r = await live.resendConfirmation(c.id); awaiting(r); }),
-    cancel: () => run('cancel', async () => { await live.cancelConfirmation(c.id); toast('Request withdrawn', c.title + ' · nothing was changed', 'check_mark_button'); }),
+    resend: async () => (await ask(`Send the confirmation link again?\n${c.title} — the society contact gets a fresh email to confirm it.`, { confirm: 'Send again' })) && run('resend', async () => { const r = await live.resendConfirmation(c.id); awaiting(r); }),
+    cancel: async () => (await ask(`Withdraw this request?\n${c.title} — the link stops working and nothing is changed.`, { confirm: 'Withdraw', danger: true })) && run('cancel', async () => { await live.cancelConfirmation(c.id); toast('Request withdrawn', c.title + ' · nothing was changed', 'check_mark_button'); }),
   };
 }
 

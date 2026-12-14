@@ -98,6 +98,34 @@ export function ToastHost() {
   return t ? <div className={`toast${t.bad ? ' bad' : ''}`} role="status">{t.text}</div> : null;
 }
 
+/* ---------- "are you sure?" before a change ----------
+   await confirmBox('Approve the estimate?\nThe vendor can go ahead.', { confirm: 'Approve' }) — true when confirmed.
+   The first line is the question; anything after a line break explains it. */
+type Ask = { q: string; body?: string; confirm: string; danger: boolean; settle: (yes: boolean) => void };
+let pushAsk: ((a: Ask) => void) | null = null;
+export function confirmBox(message: string, o: { confirm?: string; danger?: boolean } = {}): Promise<boolean> {
+  const [q, ...rest] = message.trim().split('\n');
+  return new Promise(settle => {
+    const a = { q: q!, body: rest.join(' ').trim() || undefined, confirm: o.confirm ?? 'Confirm', danger: !!o.danger, settle };
+    if (pushAsk) pushAsk(a); else settle(window.confirm(message));
+  });
+}
+export function AskHost() {
+  const [list, setList] = useState<Ask[]>([]);
+  useEffect(() => { pushAsk = a => setList(l => [...l, a]); return () => { pushAsk = null; }; }, []);
+  const cur = list[0];
+  if (!cur) return null;
+  const done = (yes: boolean) => { cur.settle(yes); setList(l => l.slice(1)); };
+  // its own layer: it must sit above the phone-width side menu and any drawer or modal it was asked from
+  return (
+    <div className="ask-layer"><Modal title={cur.q} onClose={() => done(false)}
+      footer={<><button className="btn ghost" onClick={() => done(false)}>Cancel</button>
+        <button className={`btn ${cur.danger ? 'danger-solid' : 'primary'}`} autoFocus onClick={() => done(true)}>{cur.confirm}</button></>}>
+      {cur.body ? <p style={{ margin: 0, color: 'var(--ink-2)' }}>{cur.body}</p> : null}
+    </Modal></div>
+  );
+}
+
 /** run a change: shows the server's reason if it is refused; returns whether it worked */
 export async function attempt(fn: () => Promise<unknown>, ok?: string) {
   try {

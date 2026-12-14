@@ -106,7 +106,7 @@ export function Gallery() {
           <button className="a-btn ghost" onClick={() => { setOpenId(null); setEdit(null); }}><ArrowLeft size={15} />All albums</button>
           <span style={{ flex: 1 }} />
           <button className="a-btn ghost" onClick={() => setEdit(edit ? null : { title: open.title, description: open.description, eventDate: open.eventDate })}><PencilSimple size={15} />Edit details</button>
-          <button className="a-btn ghost" onClick={() => save({ published: !open.published }, open.published ? 'Album hidden' : 'Album shown', open.published ? 'Residents no longer see it in the app.' : open.count ? 'Residents can see it in the app now.' : 'It appears in the app once it has a photo.')}>
+          <button className="a-btn ghost" onClick={async () => (await confirmBox(open.published ? `Hide “${open.title}” from residents? It disappears from the app.` : `Show “${open.title}” to residents in the app?`, { confirm: open.published ? 'Hide it' : 'Show it' })) && save({ published: !open.published }, open.published ? 'Album hidden' : 'Album shown', open.published ? 'Residents no longer see it in the app.' : open.count ? 'Residents can see it in the app now.' : 'It appears in the app once it has a photo.')}>
             {open.published ? <><EyeSlash size={15} />Hide from residents</> : <><Eye size={15} />Show to residents</>}
           </button>
           <button className="a-btn ghost danger" style={{ marginLeft: 0 }} onClick={() => removeAlbum(open)}><Trash size={15} />Delete album</button>
@@ -154,7 +154,7 @@ export function Gallery() {
                     <figcaption>
                       <input className="a-in" defaultValue={p.caption} maxLength={120} placeholder="Add a caption" aria-label="Caption" onBlur={e => void caption(p, e.target.value)} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
                       <div className="gal-acts">
-                        {!isCover && <button className="a-btn ghost xs" onClick={() => save({ coverPhotoId: p.id }, 'Cover photo changed', 'This photo now represents the album in the app.')}><Star size={12} />Make cover</button>}
+                        {!isCover && <button className="a-btn ghost xs" onClick={async () => (await confirmBox('Make this photo the album cover? It represents the album in the app.', { confirm: 'Make cover' })) && save({ coverPhotoId: p.id }, 'Cover photo changed', 'This photo now represents the album in the app.')}><Star size={12} />Make cover</button>}
                         <button className="a-btn ghost xs danger" onClick={() => removePhoto(p)}><Trash size={12} />Remove</button>
                       </div>
                     </figcaption>

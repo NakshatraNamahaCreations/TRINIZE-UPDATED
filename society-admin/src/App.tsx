@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { useAuth } from './auth/auth-context';
+import { confirmBox } from './lib/dialog';
 import { AuthProvider, RequireAuth } from './auth/AuthProvider';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
@@ -45,7 +46,8 @@ function Shell() {
 
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
 
-  const doSignOut = useCallback(() => {
+  const doSignOut = useCallback(async () => {
+    if (!(await confirmBox('Sign out of the console?\nYou’ll need a one-time code to sign in again.', { confirm: 'Sign out' }))) return;
     signOut();
     nav('/login', { replace: true });
     toast('Signed out', 'Your session on this device has ended.');

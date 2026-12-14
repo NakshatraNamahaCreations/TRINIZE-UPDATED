@@ -1,5 +1,6 @@
 import { BellRing, LoaderCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { ask } from '../components/Ask';
 import { Ink, Kpi, PageHead, Pill } from '../components/ui';
 import { operators, renewalNotice } from '../lib/live';
 import { concentration, weekPlan } from '../data/insights';
@@ -16,6 +17,7 @@ export function Renewals() {
   useEffect(() => { if (LIVE) operators().then(setTeam).catch(() => {}); }, []);
   /** tell the society's managers (app) and its account owner (email) now, whatever the date */
   const notify = async a => {
+    if (!(await ask(`Send a renewal reminder for ${a.n}?\nThe property manager and the account owner are told the subscription is due for renewal.`, { confirm: 'Send reminder' }))) return;
     setBusy(a.id);
     try {
       const r = await renewalNotice(a.id);

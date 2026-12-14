@@ -1,5 +1,6 @@
 import { FilePlus2, Sparkles } from 'lucide-react';
 import { useState } from 'react';
+import { ask } from '../components/Ask';
 import { BilledChart } from '../components/charts/Charts';
 import { DataList } from '../components/DataList';
 import { Ink, Kpi, PageHead, Pill } from '../components/ui';
@@ -78,7 +79,7 @@ export function Collections() {
           { key: 'state', label: 'State', sort: i => i.state, cell: i => <Pill tone={invTone(i.state)}>{i.state}</Pill> },
           { key: 'act', label: 'Actions', right: true, stop: true, cell: i => (
             <div className="row-acts">
-              {i.days < 0 && <button className="btn sm soft" onClick={() => chase(i.id)}>Send reminder{i.chases ? ' · ' + i.chases + ' sent' : ''}</button>}
+              {i.days < 0 && <button className="btn sm soft" onClick={async () => { if (await ask(`Send a payment reminder for ${i.id}?\n${findAssoc(i.a)?.n ?? 'The society'} · ${fmtI(i.amt)} outstanding — the society contact is told.`, { confirm: 'Send reminder' })) chase(i.id); }}>Send reminder{i.chases ? ' · ' + i.chases + ' sent' : ''}</button>}
               {LIVE ? <button className="btn sm" onClick={() => openModal(<PaymentModal id={i.id} />)}>Record payment</button>
                 : i.days >= 0 && <button className="btn sm ghost" onClick={() => toast('Invoice opened', i.id + ' · ' + fmtI(i.amt), 'page_facing_up')}>View</button>}
             </div>

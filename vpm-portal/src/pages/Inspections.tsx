@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useWs } from '../auth/Workspace';
 import { SocietyField, useDefaultAid } from '../components/NewRequest';
-import { attempt, Chip, Empty, Failed, Loading, Modal, toast } from '../components/ui';
+import { attempt, Chip, confirmBox, Empty, Failed, Loading, Modal, toast } from '../components/ui';
 import { API_URL } from '../lib/api';
 import { across, invalidate, scopeKey, useData } from '../lib/cache';
 import { fileUrl, plural } from '../lib/format';
@@ -174,9 +174,9 @@ function Walkthrough({ aid, x, busy, act }: { aid: string; x: Full; busy: boolea
             </button>
           ))}
         </div>
-        <button className="btn mt" style={{ width: '100%' }} disabled={busy} onClick={() => void act(() => analyse(aid, x.id), 'Findings written')}><Sparkle size={16} />Write the findings so far</button>
+        <button className="btn mt" style={{ width: '100%' }} disabled={busy} onClick={async () => { if (await confirmBox('Write the findings so far?\nThe assistant writes them from your ratings and notes; you can change them after.', { confirm: 'Write findings' })) void act(() => analyse(aid, x.id), 'Findings written'); }}><Sparkle size={16} />Write the findings so far</button>
         <button className="btn primary mt-s" style={{ width: '100%' }} disabled={busy || missing.length > 0}
-          onClick={() => { if (confirm('Submit this inspection? The report is written and it can no longer be changed.')) void act(() => submit(aid, x.id), 'Submitted — the report is ready'); }}>
+          onClick={async () => { if (await confirmBox('Submit this inspection?\nThe report is written and it can no longer be changed.', { confirm: 'Submit' })) void act(() => submit(aid, x.id), 'Submitted — the report is ready'); }}>
           {missing.length ? `${plural(missing.length, 'thing')} still missing` : 'Submit inspection'}
         </button>
         {missing.length > 0 && <div className="small muted mt-s">{missing.slice(0, 5).map(m => <div key={m}>• {m}</div>)}{missing.length > 5 && <div>and {missing.length - 5} more</div>}</div>}
@@ -210,7 +210,7 @@ function InspItem({ aid, inspection, it, busy, act }: { aid: string; inspection:
           <div key={p} style={{ position: 'relative' }}>
             <a href={fileUrl(API_URL, p)} target="_blank" rel="noreferrer"><img src={fileUrl(API_URL, p)} alt={it.item} style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 10 }} /></a>
             <button className="x" style={{ position: 'absolute', top: -8, right: -8, background: '#fff', border: '1px solid var(--line)', padding: 2 }} aria-label="Remove photo"
-              onClick={() => void act(() => rate(aid, inspection, it.id, { photos: it.photos.filter(q => q !== p) }))}><X size={12} /></button>
+              onClick={async () => { if (await confirmBox('Remove this photo?', { confirm: 'Remove', danger: true })) void act(() => rate(aid, inspection, it.id, { photos: it.photos.filter(q => q !== p) })); }}><X size={12} /></button>
           </div>
         ))}
         {it.photos.length < 8 && <button className="btn sm" disabled={busy} onClick={() => file.current?.click()}><Camera size={15} />Add photo</button>}
@@ -248,7 +248,7 @@ function Report({ aid, x, busy, act }: { aid: string; x: Full; busy: boolean; ac
       )}
       <div className="card card-pad">
         <div className="card-h"><h2>Findings ({findings.length})</h2>{ids.length > 0 && <button className="btn primary" style={{ marginLeft: 'auto' }} disabled={busy}
-          onClick={() => void act(async () => { const out = await raise(aid, x.id, ids); setPicked({}); toast(`${plural(out.created.length, 'repair request')} raised`); invalidate('issues', 'me'); return out.inspection; })}><Wrench size={16} />Raise {plural(ids.length, 'repair request')}</button>}</div>
+          onClick={async () => { if (!(await confirmBox(`Raise ${plural(ids.length, 'repair request')}?\nEach finding you picked becomes a request on your list.`, { confirm: 'Raise' }))) return; void act(async () => { const out = await raise(aid, x.id, ids); setPicked({}); toast(`${plural(out.created.length, 'repair request')} raised`); invalidate('issues', 'me'); return out.inspection; }); }}><Wrench size={16} />Raise {plural(ids.length, 'repair request')}</button>}</div>
         {!findings.length && <div className="muted">Nothing needs fixing.</div>}
         <div className="stack" style={{ gap: 8 }}>
           {findings.map(f => {
@@ -275,8 +275,8 @@ function Report({ aid, x, busy, act }: { aid: string; x: Full; busy: boolean; ac
         <div className="card card-pad">
           <div className="card-h"><h2>Share the report</h2><span className="aside">they are told at once and can acknowledge it from their phone</span></div>
           <div className="row">
-            <button className={'btn' + (x.shareOwner ? ' on' : '')} disabled={busy} onClick={() => void act(() => share(aid, x.id, !x.shareOwner, x.shareTenant), x.shareOwner ? 'No longer shared with the owner' : 'Shared with the owner')}>{x.shareOwner && <CheckCircle size={16} />}Owner</button>
-            <button className={'btn' + (x.shareTenant ? ' on' : '')} disabled={busy} onClick={() => void act(() => share(aid, x.id, x.shareOwner, !x.shareTenant), x.shareTenant ? 'No longer shared with the tenant' : 'Shared with the tenant and family')}>{x.shareTenant && <CheckCircle size={16} />}Tenant & family</button>
+            <button className={'btn' + (x.shareOwner ? ' on' : '')} disabled={busy} onClick={async () => (await confirmBox(x.shareOwner ? 'Stop sharing this report with the owner?' : 'Share this report with the owner?\nThey are told at once.', { confirm: x.shareOwner ? 'Stop sharing' : 'Share' })) && void act(() => share(aid, x.id, !x.shareOwner, x.shareTenant), x.shareOwner ? 'No longer shared with the owner' : 'Shared with the owner')}>{x.shareOwner && <CheckCircle size={16} />}Owner</button>
+            <button className={'btn' + (x.shareTenant ? ' on' : '')} disabled={busy} onClick={async () => (await confirmBox(x.shareTenant ? 'Stop sharing this report with the tenant and family?' : 'Share this report with the tenant and family?\nThey are told at once.', { confirm: x.shareTenant ? 'Stop sharing' : 'Share' })) && void act(() => share(aid, x.id, x.shareOwner, !x.shareTenant), x.shareTenant ? 'No longer shared with the tenant' : 'Shared with the tenant and family')}>{x.shareTenant && <CheckCircle size={16} />}Tenant & family</button>
           </div>
         </div>
       )}

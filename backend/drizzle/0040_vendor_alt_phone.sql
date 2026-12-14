@@ -1,0 +1,1 @@
+ALTER TABLE "vendors" ADD COLUMN "alt_phone" text DEFAULT '' NOT NULL;

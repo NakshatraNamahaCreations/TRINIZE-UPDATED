@@ -1,6 +1,7 @@
 import { ChatsCircle, CurrencyInr, Pause, Play, SealCheck } from '@phosphor-icons/react';
 import { useCallback, useEffect, useState } from 'react';
 import { api, API_URL, ApiError } from '../lib/api';
+import { confirmBox } from '../lib/dialog';
 import { association } from '../lib/live';
 import { decideEstimate, moveTo, recordInvoice, rupees, sendMessage, setEstimate, threads, vendorProgress, when, workOrder, type Msg, type WorkOrder } from '../lib/maintenance';
 import { useStore } from '../store/context';
@@ -37,6 +38,10 @@ export function WorkOrderPanel({ issueRef }: { issueRef: string }) {
   const closed = wo.status === 'Resolved' || wo.status === 'Closed';
   /** every change here also shows on the issues list behind the drawer */
   const apply = (work: Promise<WorkOrder>, done: string) => work.then(w => { setWo(w); toast(done); actions.refresh(); }).catch(fail);
+  /** one click changes the work order for everyone: ask first, then do it */
+  const sure = async (q: string, label: string, run: () => Promise<WorkOrder>, done: string, danger = false) => {
+    if (await confirmBox(q, { confirm: label, danger })) void apply(run(), done);
+  };
 
   const saveEstimate = () => {
     const n = Number(amount);
@@ -110,19 +115,19 @@ export function WorkOrderPanel({ issueRef }: { issueRef: string }) {
       )}
       {wo.approval === 'pending' && (
         <div className="d-actions">
-          <button className="a-btn" onClick={() => apply(decideEstimate(issueRef, 'approved'), 'Estimate approved')}><SealCheck size={16} /> Approve estimate</button>
-          <button className="a-btn ghost" onClick={() => apply(decideEstimate(issueRef, 'rejected'), 'Estimate rejected')}>Reject</button>
+          <button className="a-btn" onClick={() => sure(`Approve the estimate${wo.costEstimate ? ` of ${rupees(wo.costEstimate)}` : ''}?\nThe vendor can go ahead with the work.`, 'Approve', () => decideEstimate(issueRef, 'approved'), 'Estimate approved')}><SealCheck size={16} /> Approve estimate</button>
+          <button className="a-btn ghost" onClick={() => sure(`Reject the estimate${wo.costEstimate ? ` of ${rupees(wo.costEstimate)}` : ''}?\nThe vendor will need to send a new one.`, 'Reject', () => decideEstimate(issueRef, 'rejected'), 'Estimate rejected', true)}>Reject</button>
         </div>
       )}
       {working && (
         <div className="d-actions" style={{ alignItems: 'center' }}>
-          {vs === 'Assigned' && <button className="a-btn" onClick={() => apply(vendorProgress(issueRef, 'Accepted'), 'Recorded — work started')}>Vendor confirmed the job</button>}
+          {vs === 'Assigned' && <button className="a-btn" onClick={() => sure('Record that the vendor confirmed the job?', 'Record it', () => vendorProgress(issueRef, 'Accepted'), 'Recorded — work started')}>Vendor confirmed the job</button>}
           {vs === 'Accepted' && <>
             <input className="a-in" type="datetime-local" value={visit} onChange={e => setVisit(e.target.value)} aria-label="Visit date and time" style={{ flex: 1, minWidth: 190 }} />
             <button className="a-btn" onClick={schedule} disabled={wo.approval === 'pending'}>Schedule visit</button>
           </>}
-          {vs === 'Scheduled' && <button className="a-btn" onClick={() => apply(vendorProgress(issueRef, 'Visited'), 'Recorded')}>Vendor has visited</button>}
-          {vs === 'Visited' && <button className="a-btn" onClick={() => apply(vendorProgress(issueRef, 'Completed'), 'Completed — resident asked to confirm')}>Work is completed</button>}
+          {vs === 'Scheduled' && <button className="a-btn" onClick={() => sure('Record that the vendor has visited?', 'Record it', () => vendorProgress(issueRef, 'Visited'), 'Recorded')}>Vendor has visited</button>}
+          {vs === 'Visited' && <button className="a-btn" onClick={() => sure('Mark the work as completed?\nThe resident is asked to confirm it’s fixed.', 'Mark completed', () => vendorProgress(issueRef, 'Completed'), 'Completed — resident asked to confirm')}>Work is completed</button>}
         </div>
       )}
       {!!wo.vendor && (
@@ -135,8 +140,8 @@ export function WorkOrderPanel({ issueRef }: { issueRef: string }) {
       {!closed && wo.status !== 'Submitted' && (
         <div className="d-actions">
           {wo.status === 'On Hold'
-            ? <button className="a-btn ghost" onClick={() => apply(moveTo(issueRef, wo.vendor ? 'Assigned' : 'In Progress', 'Work resumed'), 'Work resumed')}><Play size={16} /> Resume work</button>
-            : <button className="a-btn ghost" onClick={() => apply(moveTo(issueRef, 'On Hold', 'Put on hold'), 'Put on hold')}><Pause size={16} /> Put on hold</button>}
+            ? <button className="a-btn ghost" onClick={() => sure('Resume work on this issue?', 'Resume', () => moveTo(issueRef, wo.vendor ? 'Assigned' : 'In Progress', 'Work resumed'), 'Work resumed')}><Play size={16} /> Resume work</button>
+            : <button className="a-btn ghost" onClick={() => sure('Put this issue on hold?\nThe resident sees it as on hold until work resumes.', 'Put on hold', () => moveTo(issueRef, 'On Hold', 'Put on hold'), 'Put on hold')}><Pause size={16} /> Put on hold</button>}
         </div>
       )}
 

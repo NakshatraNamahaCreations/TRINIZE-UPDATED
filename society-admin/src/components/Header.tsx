@@ -2,6 +2,7 @@ import { ArrowCounterClockwise, CaretDown, CaretRight, List, MagnifyingGlass, Si
 import { api, LIVE } from '../lib/api';
 import { association } from '../lib/live';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { confirmBox } from '../lib/dialog';
 import { useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../auth/auth-context';
 import { crumbFor } from '../lib/nav';
@@ -89,7 +90,7 @@ export function Header({ onMenu, onSignOut }: { onMenu: () => void; onSignOut: (
           {menu && (
             <div className="udrop" role="menu">
               <div className="uhead"><b>{user.name}</b><span>{user.email}</span></div>
-              {!LIVE && <button role="menuitem" onClick={() => { setMenu(false); actions.reset(); }}><ArrowCounterClockwise size={15} />Reset demo data</button>}
+              {!LIVE && <button role="menuitem" onClick={async () => { setMenu(false); if (await confirmBox('Reset the demo data? Everything changed in this demo is put back to the start.', { confirm: 'Reset', danger: true })) actions.reset(); }}><ArrowCounterClockwise size={15} />Reset demo data</button>}
               <button role="menuitem" className="danger" onClick={() => { setMenu(false); onSignOut(); }}><SignOut size={15} />Sign out</button>
             </div>
           )}

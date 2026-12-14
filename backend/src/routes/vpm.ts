@@ -2,13 +2,13 @@ import { and, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
-import { associations, issues, opsActivity, primaryVpms as chosenVpms, refreshTokens, staffRoles, units, users, visits } from '../db/schema.js';
+import { associations, issues, opsActivity, primaryVpms as chosenVpms, refreshTokens, staffRoles, units, users, visits, vpmManagers } from '../db/schema.js';
 import { DELIVERY_OVERSTAY_MS } from '../lib/overstay.js';
 import { staffOf, userIdFrom } from '../lib/auth.js';
 import { seen } from '../lib/presence.js';
-import { primaryVpms, takeSocieties } from '../lib/vpm.js';
+import { primaryVpms, takeSocieties, TEAM_MAX, vpmManagersOf } from '../lib/vpm.js';
 import { tatFor } from '../lib/tat.js';
-import { conflict, forbidden, notFound, parse } from '../lib/http.js';
+import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js';
 
 const Phone = z.string().regex(/^[6-9]\d{9}$/, 'Mobile numbers have 10 digits and start with 6, 7, 8 or 9');
 
@@ -138,6 +138,7 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
       .where(sql`${issues.status} not in ('Resolved','Closed')`).groupBy(issues.associationId);
     // who residents see in each society, and how many managers share it
     const primary = await primaryVpms(db);
+    const bosses = await vpmManagersOf(db);
     return people.map(p => {
       const societies = links.filter(l => l.userId === p.id).map(({ id, name, city }) => ({
         id, name, city, primary: primary.get(id) === p.id, shared: links.filter(l => l.id === id).length,
@@ -145,7 +146,8 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
       const openIn = (list: typeof societies) => list.reduce((n, s) => n + (open.find(o => o.associationId === s.id)?.n ?? 0), 0);
       // a society's open requests belong to its primary manager (the one residents see) — counted there only, so no
       // request is counted twice; the ones in societies another manager leads are shown apart, as "shared"
-      return { ...p, societies, openIssues: openIn(societies.filter(s => s.primary)), openShared: openIn(societies.filter(s => !s.primary)) };
+      const boss = bosses.get(p.id);
+      return { ...p, societies, openIssues: openIn(societies.filter(s => s.primary)), openShared: openIn(societies.filter(s => !s.primary)), manager: boss ? { id: boss.id, name: boss.name } : null };
     }).sort((a, b) => a.name.localeCompare(b.name));
   };
 
@@ -154,7 +156,7 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
   /** Create a VPM and assign their societies. They sign in to the app with this mobile number. */
   app.post('/ops/vpms', async (req, reply) => {
     const op = await operator(req);
-    const b = parse(z.object({ name: z.string().trim().min(2).max(80), phone: Phone, email: z.email().optional(), associationIds: z.array(z.uuid()).min(1, 'Assign at least one society') }), req.body);
+    const b = parse(z.object({ name: z.string().trim().min(2).max(80), phone: Phone, email: z.email().optional(), associationIds: z.array(z.uuid()).min(1, 'Assign at least one society'), managerId: z.uuid().nullable().optional() }), req.body);
     const id = await db.transaction(async tx => {
       const found = await tx.select({ id: associations.id }).from(associations).where(inArray(associations.id, b.associationIds));
       if (found.length !== new Set(b.associationIds).size) throw notFound('One of those societies');
@@ -168,6 +170,10 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
       }
       const moved = await takeSocieties(tx, u!.id, [...new Set(b.associationIds)]);
       await tx.insert(staffRoles).values([...new Set(b.associationIds)].map(associationId => ({ userId: u!.id, associationId, role: 'vpm' as const, title: 'Property Manager' })));
+      if (b.managerId) {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'vpm-team:' + b.managerId}))`);
+        await setBoss(tx, u!.id, b.managerId);
+      }
       await tx.insert(opsActivity).values({ who: op.name, what: `created property manager ${b.name} · ${found.length} ${found.length === 1 ? 'society' : 'societies'}${movedNote(moved)}` });
       return u!.id;
     });
@@ -195,6 +201,37 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
     return (await listVpms()).find(v => v.id === id);
   });
 
+  /**
+   * Who a VPM reports to: a Trinize team member, who gets their visit reports and the complaints in their societies
+   * that climb to Level 2. One manager looks after at most TEAM_MAX property managers. null takes the link away.
+   */
+  const setBoss = async (tx: Pick<typeof db, 'select' | 'insert' | 'delete'>, vpmId: string, managerId: string | null) => {
+    if (!managerId) { await tx.delete(vpmManagers).where(eq(vpmManagers.vpmId, vpmId)); return null; }
+    const [boss] = await tx.select({ name: users.name }).from(users).innerJoin(staffRoles, eq(staffRoles.userId, users.id))
+      .where(and(eq(users.id, managerId), eq(staffRoles.role, 'operator'), isNull(users.deletedAt))).limit(1);
+    if (!boss) throw badRequest('not_on_team', 'Pick someone on the Trinize team (Team page) as the manager.');
+    const team = await tx.select({ vpmId: vpmManagers.vpmId }).from(vpmManagers).innerJoin(staffRoles, and(eq(staffRoles.userId, vpmManagers.vpmId), eq(staffRoles.role, 'vpm')))
+      .where(eq(vpmManagers.managerId, managerId));
+    const others = new Set(team.map(t => t.vpmId).filter(v => v !== vpmId));
+    if (others.size >= TEAM_MAX) throw conflict('team_full', `${boss.name} already looks after ${TEAM_MAX} property managers, the most one manager can have. Pick someone else, or move one of theirs first.`);
+    await tx.insert(vpmManagers).values({ vpmId, managerId }).onConflictDoUpdate({ target: vpmManagers.vpmId, set: { managerId, updatedAt: new Date() } });
+    return boss.name;
+  };
+  app.put('/ops/vpms/:id/manager', async req => {
+    const op = await operator(req);
+    const { id } = parse(z.object({ id: z.uuid() }), req.params);
+    const { managerId } = parse(z.object({ managerId: z.uuid().nullable() }), req.body);
+    const [vpm] = await db.select({ name: users.name }).from(users).innerJoin(staffRoles, eq(staffRoles.userId, users.id)).where(and(eq(users.id, id), eq(staffRoles.role, 'vpm'), isNull(users.deletedAt))).limit(1);
+    if (!vpm) throw notFound('Property manager');
+    const boss = await db.transaction(async tx => {
+      // one change to a team at a time, so two people can't both take the twelfth place
+      if (managerId) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'vpm-team:' + managerId}))`);
+      return setBoss(tx, id, managerId);
+    });
+    await db.insert(opsActivity).values({ who: op.name, what: boss ? `${vpm.name} now reports to ${boss}` : `${vpm.name} no longer reports to a manager` });
+    return (await listVpms()).find(v => v.id === id);
+  });
+
   /** Make this VPM the one residents of a society see (and call) when several manage it. */
   app.put('/ops/vpms/:id/primary', async req => {
     const op = await operator(req);
@@ -216,6 +253,7 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
     const gone = await db.delete(staffRoles).where(and(eq(staffRoles.userId, id), eq(staffRoles.role, 'vpm'))).returning();
     if (!gone.length) throw notFound('Property manager');
     try { await db.delete(chosenVpms).where(eq(chosenVpms.userId, id)); } catch { /* not migrated yet: nothing was chosen */ }
+    try { await db.delete(vpmManagers).where(eq(vpmManagers.vpmId, id)); } catch { /* not migrated yet */ }
     await db.update(refreshTokens).set({ revokedAt: new Date() }).where(and(eq(refreshTokens.userId, id), isNull(refreshTokens.revokedAt)));
     const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, id));
     await db.insert(opsActivity).values({ who: op.name, what: `removed property manager ${u?.name ?? ''}` });

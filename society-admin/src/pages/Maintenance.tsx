@@ -64,6 +64,7 @@ export function Maintenance() {
   };
   /** a deactivated vendor keeps their history but can no longer be given a job */
   const toggleVendor = async (v: Vendor) => {
+    if (!v.active && !(await confirmBox(`Reactivate ${v.name}? They can be assigned new work again.`, { confirm: 'Reactivate' }))) return;
     if (v.active && !(await confirmBox(`Deactivate ${v.name}? They keep their past jobs and invoices, but can no longer be assigned new work.${v.openJobs ? ` They have ${v.openJobs} open job${v.openJobs === 1 ? '' : 's'} — reassign those first.` : ''}`, { confirm: 'Deactivate', danger: true }))) return;
     setVendorActive(v.id, !v.active).then(() => { toast(v.active ? 'Vendor deactivated' : 'Vendor reactivated', v.name); load(); }).catch(fail);
   };
@@ -83,8 +84,14 @@ export function Maintenance() {
       .then(r => { toast(r.ref + ' logged', 'It’s in the Issues queue.'); setJob(j => ({ ...j, title: '', location: '' })); actions.refresh(); load(); })
       .catch(fail);
   };
-  const decide = (inv: Invoice, status: 'Approved' | 'Paid' | 'Rejected') =>
-    setInvoice(inv.id, status).then(() => { toast(`Invoice ${status.toLowerCase()}`, `${inv.vendor} · ${rupees(inv.amount)}`); load(); }).catch(fail);
+  const decide = async (inv: Invoice, status: 'Approved' | 'Paid' | 'Rejected') => {
+    const what = `${inv.issue} · ${inv.vendor} · ${rupees(inv.amount)}`;
+    const ok = status === 'Approved' ? await confirmBox(`Approve this invoice?\n${what} — it moves on to be paid.`, { confirm: 'Approve' })
+      : status === 'Rejected' ? await confirmBox(`Reject this invoice?\n${what} — the vendor will need to send a new one.`, { confirm: 'Reject', danger: true })
+      : await confirmBox(`Mark this invoice as paid?\n${what} — record this only once the money has gone to the vendor.`, { confirm: 'Mark paid' });
+    if (!ok) return;
+    return setInvoice(inv.id, status).then(() => { toast(`Invoice ${status.toLowerCase()}`, `${inv.vendor} · ${rupees(inv.amount)}`); load(); }).catch(fail);
+  };
 
   const pending = invoices.filter(i => i.status === 'Pending').length;
   const t = rep?.totals;

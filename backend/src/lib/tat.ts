@@ -2,6 +2,7 @@ import { and, eq, exists, inArray, isNull, lt, notExists, notInArray, or, sql } 
 import type { DB } from '../db/client.js';
 import { associations, issues, issueTat, opsActivity, platformSettings, siteItems, staffRoles, users, type IssueStatus } from '../db/schema.js';
 import { audit } from './audit.js';
+import { societyBoss } from './vpm.js';
 import { notify } from './community.js';
 import type { Messenger } from './messenger.js';
 
@@ -153,8 +154,9 @@ export async function climbComplaints(db: DB, messenger: Messenger, now = new Da
     // the society's property manager hears it in the app — it is still theirs to act on
     const pms = (await db.select({ id: staffRoles.userId }).from(staffRoles).where(and(eq(staffRoles.associationId, i.associationId), eq(staffRoles.role, 'vpm')))).map(r => r.id);
     if (pms.length) await notify(db, pms, { kind: 'issues', title: `${ref} escalated to Level ${to} · ${name}${to === 3 ? ' — SLA breached' : ''}`, body: `${i.title} — ${why}`, href: '/issues/' + ref, urgent: to === 3 });
-    // the people named at the new level are emailed
-    const people = await peopleAt(db, s, to);
+    // the people named at the new level are emailed — at Level 2, the property manager's own manager when one is named
+    const boss = to === 2 ? await societyBoss(db, i.associationId) : null;
+    const people = boss ? [boss] : await peopleAt(db, s, to);
     let told = 0;
     for (const p of people) {
       if (!p.email) continue;
