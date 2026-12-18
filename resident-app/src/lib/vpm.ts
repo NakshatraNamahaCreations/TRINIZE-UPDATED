@@ -60,7 +60,8 @@ export type Invoice = { id: string; issue: string; vendor: string; amount: numbe
 /** `week`: hours on site this week across all societies (null before the visit tables exist); `band`: the weekly target */
 /** a delivery let in more than five minutes ago that hasn't come back out of the gate */
 export type GateAlert = { id: string; aid: string; society: string; name: string; partner: string | null; deliveryType: string | null; phone: string | null; unit: string | null; gate: string | null; enteredAt: string };
-export const vpmMe = () => api<{ user: { name: string; phone?: string | null }; societies: Society[]; attention: Attention[]; week?: { hours: number; visits: number } | null; band?: { min: number; max: number }; gateAlerts?: GateAlert[] }>('GET', '/v1/vpm/me');
+/** reportsTo: who the manager reports to at Trinize (left out by a server from before it) */
+export const vpmMe = () => api<{ user: { name: string; phone?: string | null }; reportsTo?: { name: string; title: string } | null; societies: Society[]; attention: Attention[]; week?: { hours: number; visits: number } | null; band?: { min: number; max: number }; gateAlerts?: GateAlert[] }>('GET', '/v1/vpm/me');
 const A = (aid: string) => `/v1/admin/${aid}`;
 
 export const tickets = (aid: string) => api<Ticket[]>('GET', `${A(aid)}/issues`);

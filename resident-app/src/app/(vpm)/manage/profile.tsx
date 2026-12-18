@@ -38,6 +38,8 @@ export default function VpmProfile() {
   const [ratings, setRatings] = useState<MyRatings | null>(null);
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [showDone, setShowDone] = useState(false);
+  // who they report to at Trinize; undefined from a server that doesn't say
+  const [boss, setBoss] = useState<{ name: string; title: string } | null | undefined>(undefined);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<TaskDraft>(emptyTask);
   // the task being changed; null while adding a new one
@@ -49,7 +51,7 @@ export default function VpmProfile() {
   const load = useCallback(async () => {
     try {
       const m = await vpmMe();
-      setMe(m.user); setSocieties(m.societies); setWeek(m.week ?? null); setBand(m.band ?? null);
+      setMe(m.user); setBoss(m.reportsTo); setSocieties(m.societies); setWeek(m.week ?? null); setBand(m.band ?? null);
       const lists = await Promise.all(m.societies.map(so => notes(so.id).then(l => l.map(n => ({ ...n, aid: so.id, society: so.short }))).catch(() => [] as Task[])));
       setTasks(lists.flat().sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
       alerts().then(a => setUnread(groupAlerts(a).filter(x => !x.read).length)).catch(() => {});
@@ -104,6 +106,9 @@ export default function VpmProfile() {
             <Txt w={800} style={{ fontSize: 19 }}>{me?.name ?? ' '}</Txt>
             <Meta style={{ fontSize: 13.5, marginTop: 2 }}>{t('pm.p.role', { n: societies.length })}</Meta>
             <Meta style={{ fontSize: 13.5 }}>{[...new Set(societies.map(so => so.city))].join(', ')}{shownPhone ? ` · ${showPhone(shownPhone)}` : ''}</Meta>
+            {boss !== undefined && (
+              <Meta style={{ fontSize: 13.5, marginTop: 4 }}>{boss ? t('pm.p.reportsTo', { name: boss.name, title: boss.title }) : t('pm.p.reportsToNone')}</Meta>
+            )}
           </View>
         </Panel>
 

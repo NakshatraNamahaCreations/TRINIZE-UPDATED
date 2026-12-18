@@ -1,6 +1,7 @@
 import { CalendarPlus, LoaderCircle, MapPin, Plus, Trash2, UserCog } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { addSiteItem, clearSitePlan, removeSiteItem, setSiteDay, setSitePlan, siteBoard, updateSiteItem } from '../lib/live';
+import { teamOnly } from '../data/portal';
 import { usePortal } from '../store/context';
 import { ask } from './Ask';
 import { Pill } from './ui';
@@ -52,7 +53,7 @@ function ManagerRow({ a, manager, onChanged }) {
         {current ? <><b>{current.name}</b><span>{current.title} · +91 {current.phone}{(() => { const b = vpms.find(v => v.id === current.id)?.manager; return b ? ` · reports to ${b.name}` : ' · reports to nobody yet'; })()}</span></>
           : <><b>No property manager yet</b><span>Assign one to plan and make the visits.</span></>}
       </div>
-      {busy ? <LoaderCircle size={16} className="spin" /> : others.length > 0 ? (
+      {busy ? <LoaderCircle size={16} className="spin" /> : others.length > 0 && !teamOnly() ? (
         <label className="vis-assign"><UserCog size={14} />
           <select className="in" defaultValue="" onChange={change} aria-label={current ? 'Change the property manager' : 'Assign a property manager'}>
             <option value="" disabled>{current ? 'Change manager…' : 'Assign a manager…'}</option>
@@ -201,7 +202,7 @@ function RequestRow({ r, days, run, busy }) {
     <li>
       <span style={{ flex: 1, minWidth: 200 }}>
         <b>{r.title}</b>
-        <i>{[r.resident && `${r.resident.name}${r.resident.unit ? ' · ' + r.resident.unit : ''}`, r.ref, r.note].filter(Boolean).join(' · ')}</i>
+        <i>{[r.resident && `${r.resident.name}${r.resident.unit ? ' · ' + r.resident.unit : ''}`, r.ref, r.note !== r.title && r.note].filter(Boolean).join(' · ')}</i>
       </span>
       {open.length ? <>
         <select className="in" value={date} onChange={e => setDate(e.target.value)} aria-label="Which visit">

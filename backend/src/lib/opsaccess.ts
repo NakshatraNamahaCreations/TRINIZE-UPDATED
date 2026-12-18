@@ -1,7 +1,8 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { DB } from '../db/client.js';
-import { staffRoles, users } from '../db/schema.js';
+import { accountConfirmations, associationDocuments, invoices, staffRoles, supportTickets, users, vpmManagers } from '../db/schema.js';
+import { primaryVpms } from './vpm.js';
 import { userIdFrom } from './auth.js';
 
 /*
@@ -62,7 +63,7 @@ const OPEN = /^(bootstrap|summary|activity|facts|modules|me|assistant|copilot)\b
 
 const memory = new WeakMap<object, Map<string, { at: number; sections: string[] | null | undefined }>>();
 const mem = (db: object) => memory.get(db) ?? memory.set(db, new Map()).get(db)!;
-export const forgetOpsAccess = (db: object) => mem(db).clear();
+export const forgetOpsAccess = (db: object) => { mem(db).clear(); scopeMem(db).clear(); };
 
 /** an operator's sections: null for everything, undefined when they are not an operator at all */
 export async function opsSectionsOf(db: Pick<DB, 'select'>, userId: string): Promise<OpsSection[] | null | undefined> {
@@ -93,4 +94,67 @@ export const opsGuard = (db: Pick<DB, 'select'>, secret: string) => async (req: 
     const name = needs ? OPS_SECTIONS.find(s => s.key === needs[0])!.name : 'This part of the portal';
     return reply.status(403).send({ error: { code: 'no_access', message: `${name} isn’t part of your role. Ask a super admin to add it on the Team page.`, section: needs?.[0] ?? null } });
   }
+};
+
+/*
+ * A team manager's reach. A Trinize team member with a limited role (not a super admin) who has property managers
+ * reporting to them (Property managers → Reports to) sees only the societies those property managers run: in every
+ * list of the console and in each society's own routes, which anyone else on the team can open for any society.
+ * A super admin, and anyone with nobody reporting to them, keeps the whole portfolio.
+ */
+const scopeMemory = new WeakMap<object, Map<string, { at: number; scope: Set<string> | null }>>();
+const scopeMem = (db: object) => scopeMemory.get(db) ?? scopeMemory.set(db, new Map()).get(db)!;
+
+/** the societies this operator is limited to, or null for all of them (also for anyone who is not an operator) */
+export async function opsScopeOf(db: Pick<DB, 'select'>, userId: string): Promise<Set<string> | null> {
+  const hit = scopeMem(db).get(userId);
+  if (hit && Date.now() - hit.at < 10_000) return hit.scope;
+  let scope: Set<string> | null = null;
+  const sections = await opsSectionsOf(db, userId);
+  if (sections) {
+    let team: string[] = [];
+    try { team = (await db.select({ id: vpmManagers.vpmId }).from(vpmManagers).where(eq(vpmManagers.managerId, userId))).map(r => r.id); } catch { /* not migrated yet */ }
+    if (team.length) scope = new Set([...(await primaryVpms(db)).entries()].filter(([, vpm]) => team.includes(vpm)).map(([aid]) => aid));
+  }
+  scopeMem(db).set(userId, { at: Date.now(), scope });
+  return scope;
+}
+
+/** what the guard worked out for this request: the routes that list things filter by it */
+const scoped = new WeakMap<FastifyRequest, Set<string>>();
+export const scopeOfRequest = (req: FastifyRequest) => scoped.get(req) ?? null;
+
+const ADMIN_AID = /^\/v1\/admin\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[/?]|$)/i;
+/** the console's routes a team manager may use: lists filtered by their route, and ids checked here */
+const SCOPED_READS = /^(bootstrap|me|summary|activity|associations|facts|modules|tickets|tat|escalation|vpms|operators|confirmations|invoices|plans)\/?$/;
+const SCOPED_WRITES = /^(uploads|assistant\/email)$/;
+const BY_ID: [RegExp, (db: Pick<DB, 'select'>, id: string) => Promise<string | null | undefined>][] = [
+  [/^tickets\/([0-9a-f-]{36})\b/i, async (db, id) => (await db.select({ a: supportTickets.associationId }).from(supportTickets).where(eq(supportTickets.id, id)))[0]?.a],
+  [/^invoices\/([0-9a-f-]{36})\b/i, async (db, id) => (await db.select({ a: invoices.associationId }).from(invoices).where(eq(invoices.id, id)))[0]?.a],
+  [/^documents\/([0-9a-f-]{36})\b/i, async (db, id) => (await db.select({ a: associationDocuments.associationId }).from(associationDocuments).where(eq(associationDocuments.id, id)))[0]?.a],
+  [/^confirmations\/([0-9a-f-]{36})\b/i, async (db, id) => (await db.select({ a: accountConfirmations.associationId }).from(accountConfirmations).where(eq(accountConfirmations.id, id)))[0]?.a],
+];
+
+/** Runs before the console's and each society's routes. Only takes access away, and only from a team manager. */
+export const scopeGuard = (db: Pick<DB, 'select'>, secret: string) => async (req: FastifyRequest, reply: FastifyReply) => {
+  if (!req.headers.authorization) return;
+  const admin = ADMIN_AID.exec(req.url), ops = OPS.exec(req.url);
+  if (!admin && !ops) return;
+  let userId: string;
+  try { userId = await userIdFrom(req, secret); } catch { return; } // the route answers 401
+  const scope = await opsScopeOf(db, userId);
+  if (!scope) return;
+  scoped.set(req, scope);
+  const refuse = (message: string) => reply.status(403).send({ error: { code: 'outside_team', message } });
+  const OUT = 'That society isn’t run by a property manager on your team, so it isn’t open to you.';
+  if (admin) return scope.has(admin[1]!.toLowerCase()) ? undefined : refuse(OUT);
+  const rest = ops![1]!.replace(/\/+$/, '');
+  const assoc = /^associations\/([^/]+)/.exec(rest);
+  if (assoc) return req.method !== 'DELETE' && scope.has(assoc[1]!.toLowerCase()) ? undefined : refuse(OUT);
+  for (const [re, owner] of BY_ID) {
+    const m = re.exec(rest);
+    if (m) { const aid = await owner(db, m[1]!.toLowerCase()); return aid && scope.has(aid) ? undefined : refuse(OUT); }
+  }
+  if (req.method === 'GET' ? SCOPED_READS.test(rest) : SCOPED_WRITES.test(rest)) return;
+  return refuse('Your role covers the societies your property managers run. This part of the console is for a super admin.');
 };

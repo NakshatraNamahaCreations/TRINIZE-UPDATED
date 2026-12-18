@@ -1817,6 +1817,8 @@ export const hi: Record<Key, string> = {
   'pm.m.waiting': '{for} से इंतज़ार',
   'pm.m.you': 'आप:',
   'pm.n.unread': 'अपठित',
+  'pm.p.reportsTo': '{name} · {title} को रिपोर्ट करते हैं',
+  'pm.p.reportsToNone': 'Trinize में आपके मैनेजर अभी तय नहीं हुए हैं',
   'pm.p.addTask': 'काम जोड़ें',
   'pm.p.alertsN': 'सूचनाएँ ({n} अपठित)',
   'pm.p.deleteTask': 'काम हटाएँ',

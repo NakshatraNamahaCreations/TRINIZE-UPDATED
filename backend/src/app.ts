@@ -15,7 +15,7 @@ import { noAi, type Ai } from './lib/ai.js';
 import { messengerFrom, type Messenger } from './lib/messenger.js';
 import { expoPusher, setPusher, type Pusher } from './lib/push.js';
 import { accessGuard } from './lib/access.js';
-import { opsGuard } from './lib/opsaccess.js';
+import { opsGuard, scopeGuard } from './lib/opsaccess.js';
 import { blockedError, isBlocked, userIdFrom } from './lib/auth.js';
 import { planGuard } from './lib/plans.js';
 import { FILE_NAME, S3Storage, storageOf, typeOf } from './lib/storage.js';
@@ -152,6 +152,8 @@ export async function buildApp(given: Omit<Deps, 'ai' | 'messenger' | 'quota'> &
   app.addHook('onRequest', accessGuard(deps.db, deps.config.JWT_SECRET));
   // and each Trinize team member to the portal sections their role holds
   app.addHook('onRequest', opsGuard(deps.db, deps.config.JWT_SECRET));
+  // and a team manager to the societies their property managers run
+  app.addHook('onRequest', scopeGuard(deps.db, deps.config.JWT_SECRET));
 
   /*
    * A resident the office has blocked is out of the whole app at once — every screen, not only the ones that

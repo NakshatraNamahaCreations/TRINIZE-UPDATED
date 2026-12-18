@@ -66,6 +66,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -0.01em; }
 .rail-me { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 12px; background: rgb(255 255 255 / 5%); }
 .rail-me b { color: #fff; display: block; font-size: 13px; }
 .rail-me span { font-size: 12px; }
+.rail-me > div > span { display: block; }
 .rail-me button { margin-left: auto; background: none; border: 0; color: var(--rail-ink); cursor: pointer; padding: 6px; border-radius: 8px; }
 .rail-me button:hover { background: rgb(255 255 255 / 8%); color: #fff; }
 

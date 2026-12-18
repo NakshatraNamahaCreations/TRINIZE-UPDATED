@@ -48,7 +48,7 @@ export function Sidebar({ collapsed, onToggle, open, onClose }) {
         </nav>
         <div className="me" title={collapsed ? OPERATOR.name : undefined}>
           <div className="av">{OPERATOR.ini}</div>
-          <div className="me-txt"><b>{OPERATOR.name}</b><span>{LIVE ? ME.role + ' · Trinize' : OPERATOR.role}</span></div>
+          <div className="me-txt"><b>{OPERATOR.name}</b><span>{LIVE ? (ME.team != null ? `${ME.role} · your team’s ${ME.team} ${ME.team === 1 ? 'society' : 'societies'}` : ME.role + ' · Trinize') : OPERATOR.role}</span></div>
         </div>
         {!LIVE && (
           <div className="foot">

@@ -1817,6 +1817,8 @@ export const kn: Record<Key, string> = {
   'pm.m.waiting': '{for} ರಿಂದ ಕಾಯುತ್ತಿದ್ದಾರೆ',
   'pm.m.you': 'ನೀವು:',
   'pm.n.unread': 'ಓದದ',
+  'pm.p.reportsTo': '{name} · {title} ಅವರಿಗೆ ವರದಿ ಮಾಡುತ್ತೀರಿ',
+  'pm.p.reportsToNone': 'Trinize ನಲ್ಲಿ ನಿಮ್ಮ ಮ್ಯಾನೇಜರ್ ಇನ್ನೂ ನಿಗದಿಯಾಗಿಲ್ಲ',
   'pm.p.addTask': 'ಕೆಲಸ ಸೇರಿಸಿ',
   'pm.p.alertsN': 'ಅಧಿಸೂಚನೆಗಳು ({n} ಓದದವು)',
   'pm.p.deleteTask': 'ಕೆಲಸ ಅಳಿಸಿ',

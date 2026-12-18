@@ -14,7 +14,7 @@ import { escalatedNow, saveTat, tatSettings, type TatSettings } from '../lib/tat
 import { FACTS } from '../lib/facts.js';
 import { badRequest, conflict, notFound, parse } from '../lib/http.js';
 import { healthOf, invoiceState, payStateOf, PLAN_RANK } from '../lib/ops.js';
-import { OPS_ROLES, OPS_SECTIONS, opsSectionsOf, roleName } from '../lib/opsaccess.js';
+import { OPS_ROLES, OPS_SECTIONS, opsSectionsOf, roleName, scopeOfRequest } from '../lib/opsaccess.js';
 import { modulesWith, planConfig, type PlanConfig } from '../lib/plans.js';
 import { noticesFor, remindNow } from '../lib/renewals.js';
 import { saveUpload } from './uploads.js';
@@ -65,6 +65,17 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
     return { subs, inv, usage, tix, onApp, people, homes };
   };
   type Base = Awaited<ReturnType<typeof base>>;
+  /** a team manager's records: only the societies their property managers run (lib/opsaccess.ts); everyone else's untouched */
+  const cut = (b: Base, s: Set<string> | null): Base => !s ? b : {
+    subs: b.subs.filter(r => s.has(r.associations.id)), inv: b.inv.filter(r => s.has(r.i.associationId)), usage: b.usage.filter(u => s.has(u.associationId)),
+    tix: b.tix.filter(r => s.has(r.t.associationId)), onApp: b.onApp.filter(r => s.has(r.associationId)), people: b.people.filter(r => s.has(r.associationId)), homes: b.homes.filter(r => s.has(r.associationId)),
+  };
+  const baseFor = async (req: FastifyRequest) => cut(await base(), scopeOfRequest(req));
+  /** the activity feed and the lists of every society's papers are the whole company's: a team manager gets none of them */
+  const mineOnly = <T extends { associationId?: string | null; aid?: string | null }>(req: FastifyRequest, list: T[]) => {
+    const s = scopeOfRequest(req);
+    return !s ? list : list.filter(x => { const a = x.associationId ?? x.aid; return !!a && s.has(a); });
+  };
 
   /** every association with the numbers the portal ranks them by */
   const portfolioOf = (b: Base) => {
@@ -133,36 +144,38 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
   app.get('/bootstrap', async req => {
     const op = await operator(req);
     // the newer records are read leniently, so the portal still opens on a database a migration behind
-    const [b, feed, plans, notices, confirmations, matrix, me] = await Promise.all([base(), activity(), planConfig(db), noticesFor(db).catch(() => []),
-      confirmationsList(db).catch(() => []), matrixOf(db), meOf(op)]);
+    const team = scopeOfRequest(req);
+    const [b, feed, plans, notices, confirmations, matrix, me] = await Promise.all([baseFor(req), team ? [] : activity(), planConfig(db), noticesFor(db).catch(() => []),
+      confirmationsList(db).catch(() => []), matrixOf(db), meOf(op, team)]);
     const list = portfolioOf(b);
     return { summary: summaryOf(list, b), associations: byRisk(list), invoices: invoicesOf(b), tickets: ticketsOf(b, matrix), activity: feed, modules: modulesOf(list, plans), plans: plans.plans,
-      renewalNotices: notices, confirmations, escalation: matrix, me };
+      renewalNotices: mineOnly(req, notices), confirmations: mineOnly(req, confirmations), escalation: matrix, me };
   });
 
   /** who is signed in, and which parts of the portal their role holds (null: all of it) */
-  const meOf = async (op: { userId: string; name: string }) => {
+  const meOf = async (op: { userId: string; name: string }, team: Set<string> | null = null) => {
     const sections = (await opsSectionsOf(db, op.userId)) ?? null;
-    return { id: op.userId, name: op.name, sections, role: roleName(sections), allSections: OPS_SECTIONS, roles: OPS_ROLES };
+    /** team: how many societies a team manager is limited to; null for the whole portfolio */
+    return { id: op.userId, name: op.name, sections, role: roleName(sections), allSections: OPS_SECTIONS, roles: OPS_ROLES, team: team ? team.size : null };
   };
-  app.get('/me', async req => meOf(await operator(req)));
+  app.get('/me', async req => meOf(await operator(req), scopeOfRequest(req)));
 
   /* ---------- command centre ---------- */
   app.get('/summary', async req => {
     await operator(req);
-    const b = await base();
+    const b = await baseFor(req);
     return summaryOf(portfolioOf(b), b);
   });
 
   app.get('/activity', async req => {
     await operator(req);
-    return activity();
+    return scopeOfRequest(req) ? [] : activity();
   });
 
   /* ---------- associations ---------- */
   app.get('/associations', async req => {
     await operator(req);
-    return byRisk(await portfolio());
+    return byRisk(portfolioOf(await baseFor(req)));
   });
 
   /**
@@ -235,7 +248,7 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
   });
 
   /* ---------- waiting for the society contact ---------- */
-  app.get('/confirmations', async req => { await operator(req); return confirmationsList(db); });
+  app.get('/confirmations', async req => { await operator(req); return mineOnly(req, await confirmationsList(db)); });
   app.post('/confirmations/:id/resend', async req => { const op = await operator(req); return resend(db, messenger, config, parse(Id, req.params).id, op.name); });
   app.post('/confirmations/:id/cancel', async req => { const op = await operator(req); return cancel(db, parse(Id, req.params).id, op.name); });
 
@@ -293,7 +306,7 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
   /* ---------- collections ---------- */
   app.get('/invoices', async req => {
     await operator(req);
-    return invoicesOf(await base());
+    return invoicesOf(await baseFor(req));
   });
 
   app.post('/invoices', async (req, reply) => {
@@ -347,7 +360,7 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
 
   app.get('/tickets', async req => {
     await operator(req);
-    return ticketsOf(await base());
+    return ticketsOf(await baseFor(req));
   });
 
   app.get('/tickets/:id', async req => {
@@ -392,7 +405,7 @@ export const opsRoutes = ({ config, db, messenger }: Deps): FastifyPluginAsync =
   });
 
   /* ---------- the complaint TAT ladder (residents' complaints: L1 property manager → L2 manager → L3 COO) ---------- */
-  app.get('/tat', async req => { await operator(req); return { settings: await tatSettings(db), escalated: await escalatedNow(db) }; });
+  app.get('/tat', async req => { await operator(req); return { settings: await tatSettings(db), escalated: mineOnly(req, await escalatedNow(db)) }; });
   app.put('/tat', async req => {
     const op = await operator(req);
     const Hours = z.number().int().min(1).max(168);

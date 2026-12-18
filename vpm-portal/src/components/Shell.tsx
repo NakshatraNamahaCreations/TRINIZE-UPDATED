@@ -64,7 +64,8 @@ export function Shell() {
         </nav>
         <div className="rail-me">
           <Avatar name={user?.name} />
-          <div style={{ minWidth: 0 }}><b className="ellipsis">{user?.name}</b><span>Property manager{societies.length ? ` · ${societies.length}` : ''}</span></div>
+          <div style={{ minWidth: 0 }}><b className="ellipsis">{user?.name}</b><span>Property manager{societies.length ? ` · ${societies.length}` : ''}</span>
+            {me?.reportsTo !== undefined && <span className="ellipsis" title={me.reportsTo ? `${me.reportsTo.name} · ${me.reportsTo.title}` : undefined}>{me.reportsTo ? `Reports to ${me.reportsTo.name}` : 'Your manager isn’t set yet'}</span>}</div>
           <button onClick={async () => { if (await confirmBox('Sign out?\nYou’ll need a one-time code to sign in again.', { confirm: 'Sign out' })) signOut(); }} title="Sign out" aria-label="Sign out"><SignOut size={18} /></button>
         </div>
       </aside>

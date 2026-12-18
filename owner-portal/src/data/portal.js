@@ -155,7 +155,10 @@ export const PLAN_INFO = {
 
 /* connected only: requests waiting for a society contact's email confirmation, who is signed in, and the escalation matrix */
 export const CONFIRMS = [];
-export const ME = { id: null, sections: null, role: 'Super admin', allSections: [], roles: [] };
+/** team: for a team manager, how many societies they see (their property managers' only); null for the whole portfolio */
+export const ME = { id: null, sections: null, role: 'Super admin', allSections: [], roles: [], team: null };
+/** a team manager: sees only the societies their property managers run, and leaves who-runs-what to a super admin */
+export const teamOnly = () => ME.team !== null && ME.team !== undefined;
 export const ESCALATION = { levels: [], hours: {} };
 /** may the signed-in team member use this part of the portal? (the server holds them to it either way) */
 export const can = section => ME.sections === null || ME.sections.includes(section);

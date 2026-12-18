@@ -1845,6 +1845,8 @@ export const en = {
   'pm.m.waiting': 'Waiting {for}',
   'pm.m.you': 'You:',
   'pm.n.unread': 'Unread',
+  'pm.p.reportsTo': 'Reports to {name} · {title}',
+  'pm.p.reportsToNone': 'Your manager at Trinize isn’t set yet',
   'pm.p.addTask': 'Add a task',
   'pm.p.alertsN': 'Notifications ({n} unread)',
   'pm.p.deleteTask': 'Delete task',

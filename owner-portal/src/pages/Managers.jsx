@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { ask } from '../components/Ask';
 import { DataList } from '../components/DataList';
 import { Kpi, PageHead, Pill } from '../components/ui';
-import { ASSOC, initials } from '../data/portal';
+import { ASSOC, initials, teamOnly } from '../data/portal';
 import { usePortal } from '../store/context';
 import { LIVE } from '../lib/api';
 import { operators } from '../lib/live';
@@ -170,13 +170,13 @@ function ReportsTo({ v, team, vpms }) {
   const size = id => vpms.filter(x => x.manager?.id === id).length;
   const change = async e => {
     const id = e.target.value, boss = team.find(o => o.id === id) ?? null;
-    if (!(await ask(boss ? `Make ${v.name} report to ${boss.name}?\n${boss.name} gets their visit reports and the complaints in their societies that reach Level 2.${v.manager ? ` ${v.manager.name} stops getting them.` : ''}`
+    if (!(await ask(boss ? `Make ${v.name} report to ${boss.name}?\n${boss.name} gets their visit reports and the complaints in their societies that reach Level 2.${v.manager ? ` ${v.manager.name} stops getting them.` : ''}${boss.sections ? ` With a limited role, ${boss.name.split(' ')[0]} then sees only their team’s societies in this console.` : ''}`
       : `${v.name} reports to nobody?\nTheir visit reports and Level 2 complaints go back to the Complaints TAT list.`, { confirm: boss ? 'Save' : 'Remove', danger: !boss }))) return;
     setBusy(true);
     await setReportsTo(v.id, boss);
     setBusy(false);
   };
-  if (!team.length) return v.manager ? v.manager.name : <span style={{ color: 'var(--ink3)' }}>—</span>;
+  if (!team.length || teamOnly()) return v.manager ? v.manager.name : <span style={{ color: 'var(--ink3)' }}>—</span>;
   return (
     <select className="in sm-select" value={v.manager?.id ?? ''} onChange={change} disabled={busy} aria-label={'Who ' + v.name + ' reports to'}>
       <option value="">Nobody yet</option>
@@ -250,7 +250,7 @@ export function Managers() {
           { key: 'cover', label: 'Societies', get: v => (v.societies.length === 0 ? 'None assigned' : v.societies.length === 1 ? 'One' : 'More than one'), options: ['None assigned', 'One', 'More than one'] },
         ]}
         csv={{ name: 'property-managers', head: ['Manager', 'Mobile', 'Email', 'Societies', 'Reports to', 'Open requests'], row: v => [v.name, v.phone, v.email ?? '', v.societies.map(s => s.name).join('; '), v.manager?.name ?? '', v.openIssues] }}
-        actions={<button className="btn sm" onClick={add}><UserPlus size={14} /> Add property manager</button>}
+        actions={teamOnly() ? null : <button className="btn sm" onClick={add}><UserPlus size={14} /> Add property manager</button>}
         columns={[
           { key: 'name', label: 'Manager', sort: v => v.name.toLowerCase(), cell: v => (
             <div className="a-cell"><span className="mgr-av">{initials(v.name)}</span><span><b>{v.name}</b>{v.email && <i>{v.email}</i>}</span></div>
@@ -259,16 +259,19 @@ export function Managers() {
           { key: 'soc', label: 'Societies', dir: 'desc', sort: v => v.societies.length, cell: v => (v.societies.length ? <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>{v.societies.map(s => <Pill key={s.id} tone="sky">{s.name}</Pill>)}</div> : <Pill tone="warn">None assigned</Pill>) },
           ...(LIVE ? [{ key: 'boss', label: 'Reports to', sort: v => (v.manager?.name ?? '~').toLowerCase(), cell: v => <ReportsTo v={v} team={team} vpms={vpms} /> }] : []),
           { key: 'open', label: 'Open requests', right: true, dir: 'desc', sort: v => v.openIssues, cell: v => <b className="num" style={{ color: 'var(--ink)' }}>{v.openIssues}</b> },
-          { key: 'act', label: 'Actions', right: true, cell: v => (
+          ...(teamOnly() ? [] : [{ key: 'act', label: 'Actions', right: true, cell: v => (
             <div className="row-acts">
               <button className="btn sm soft" onClick={() => openModal(<EditSocieties id={v.id} />)}><Pencil size={13} /> Societies</button>
               <button className="icon-act danger" onClick={() => openModal(<RemoveManager id={v.id} />)} aria-label={'Remove ' + v.name} title="Remove"><Trash2 size={15} /></button>
             </div>
-          ) },
+          ) }]),
         ]}
       />
 
-      {LIVE && team.length > 0 && <Teams team={team} vpms={vpms} />}
+      {LIVE && team.length > 0 && !teamOnly() && <Teams team={team} vpms={vpms} />}
+      {teamOnly() && <div className="callout" style={{ marginTop: 14 }}><CircleAlert size={16} /><div>
+        <b>These are the property managers who report to you.</b> You see the {ASSOC.length} {ASSOC.length === 1 ? 'society' : 'societies'} they run. Adding a property manager, or moving a society between them, is done by a super admin.
+      </div></div>}
 
       {uncovered.length > 0 && (
         <div className="panel" style={{ marginTop: 14 }}>

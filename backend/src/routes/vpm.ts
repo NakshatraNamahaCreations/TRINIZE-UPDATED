@@ -8,6 +8,7 @@ import { staffOf, userIdFrom } from '../lib/auth.js';
 import { seen } from '../lib/presence.js';
 import { primaryVpms, takeSocieties, TEAM_MAX, vpmManagersOf } from '../lib/vpm.js';
 import { tatFor } from '../lib/tat.js';
+import { forgetOpsAccess, scopeOfRequest } from '../lib/opsaccess.js';
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js';
 
 const Phone = z.string().regex(/^[6-9]\d{9}$/, 'Mobile numbers have 10 digits and start with 6, 7, 8 or 9');
@@ -83,7 +84,10 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
       .where(and(inArray(visits.associationId, rows.map(r => r.id)), eq(visits.kind, 'delivery'), eq(visits.status, 'Inside'),
         lt(visits.enteredAt, new Date(now - DELIVERY_OVERSTAY_MS)), gte(visits.enteredAt, new Date(now - 3 * 3600_000))))
       .orderBy(visits.enteredAt).limit(10);
-    return { user, societies, week, band: { min: 9, max: 12 }, // where each stands on the complaint TAT ladder (none before its migration)
+    // who they report to at Trinize: their visit reports and Level 2 complaints go there (title only — no contact details)
+    const boss = (await vpmManagersOf(db, [userId])).get(userId);
+    const reportsTo = boss ? { name: boss.name, title: (await db.select({ title: staffRoles.title }).from(staffRoles).where(and(eq(staffRoles.userId, boss.id), eq(staffRoles.role, 'operator'))).limit(1))[0]?.title || 'Trinize' } : null;
+    return { user, reportsTo, societies, week, band: { min: 9, max: 12 }, // where each stands on the complaint TAT ladder (none before its migration)
       attention: await Promise.all(attention.map(async ({ id, number, ...a }) => ({ ...a, ref: 'ISS-' + number, tat: await tatFor(db, { id, createdAt: a.createdAt, status: a.status }) }))), gateAlerts: gate };
   });
 
@@ -151,7 +155,14 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
     }).sort((a, b) => a.name.localeCompare(b.name));
   };
 
-  app.get('/ops/vpms', async req => { await operator(req); return listVpms(); });
+  app.get('/ops/vpms', async req => {
+    await operator(req);
+    // a team manager sees the property managers who report to them
+    const team = scopeOfRequest(req), list = await listVpms();
+    if (!team) return list;
+    const me = await uid(req);
+    return list.filter(v => v.manager?.id === me);
+  });
 
   /** Create a VPM and assign their societies. They sign in to the app with this mobile number. */
   app.post('/ops/vpms', async (req, reply) => {
@@ -177,6 +188,7 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
       await tx.insert(opsActivity).values({ who: op.name, what: `created property manager ${b.name} · ${found.length} ${found.length === 1 ? 'society' : 'societies'}${movedNote(moved)}` });
       return u!.id;
     });
+    forgetOpsAccess(db); // who a team manager can see may have changed
     return reply.status(201).send((await listVpms()).find(v => v.id === id));
   });
 
@@ -196,6 +208,7 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
       await tx.insert(staffRoles).values(want.map(associationId => ({ userId: id, associationId, role: 'vpm' as const, title: 'Property Manager' })));
       await tx.insert(opsActivity).values({ who: op.name, what: `reassigned ${vpm.name} · now ${want.length} ${want.length === 1 ? 'society' : 'societies'}${movedNote(moved)}` });
     });
+    forgetOpsAccess(db); // who a team manager can see may have changed
     // a society they no longer manage stops showing them to residents
     try { await db.delete(chosenVpms).where(and(eq(chosenVpms.userId, id), sql`${chosenVpms.associationId} not in (${sql.join(want.map(w => sql`${w}`), sql`, `)})`)); } catch { /* not migrated yet: nothing was chosen */ }
     return (await listVpms()).find(v => v.id === id);
@@ -228,6 +241,7 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
       if (managerId) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'vpm-team:' + managerId}))`);
       return setBoss(tx, id, managerId);
     });
+    forgetOpsAccess(db); // who a team manager can see may have changed
     await db.insert(opsActivity).values({ who: op.name, what: boss ? `${vpm.name} now reports to ${boss}` : `${vpm.name} no longer reports to a manager` });
     return (await listVpms()).find(v => v.id === id);
   });
@@ -256,6 +270,7 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
     try { await db.delete(vpmManagers).where(eq(vpmManagers.vpmId, id)); } catch { /* not migrated yet */ }
     await db.update(refreshTokens).set({ revokedAt: new Date() }).where(and(eq(refreshTokens.userId, id), isNull(refreshTokens.revokedAt)));
     const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, id));
+    forgetOpsAccess(db); // who a team manager can see may have changed
     await db.insert(opsActivity).values({ who: op.name, what: `removed property manager ${u?.name ?? ''}` });
     return reply.status(204).send();
   });
