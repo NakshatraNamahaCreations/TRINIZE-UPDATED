@@ -1,0 +1,38 @@
+Trinize brings your apartment community into one app. Residents, owners, security guards and property managers each sign in to the view built for their role, so everyone works from the same up-to-date information.
+
+FOR RESIDENTS AND OWNERS
+
+• Visitors and gate: pre-approve guests, share a gate pass, save frequent visitors and see who has come to your door.
+• Vehicles: keep your cars on record for the gate and parking.
+• Dues and payments: see your bills, payment history and ledger, pay where your society has enabled online payment, and keep receipts for every payment.
+• Issues: report a problem with photos, follow its status and timeline, chat about it, and rate the fix once it is resolved.
+• Announcements: read society notices and acknowledge the important ones.
+• Community: join discussions, vote in polls, RSVP to events and browse the community gallery.
+• Directory: find committee members, emergency numbers and vendors, and call them with one tap.
+• Assistant: ask questions about your society, or send a question to the office.
+• Emergency SOS: raise an alert and reach emergency contacts quickly.
+• Inspections and documents: owners can view inspection reports, documents and service requests for their home.
+• Family: add the members of your household to your flat.
+
+FOR SECURITY GUARDS
+
+• Log visitors at the gate, with a photo where needed.
+• Check expected guests and gate passes.
+• Track parking and respond to emergency alerts.
+
+FOR PROPERTY MANAGERS
+
+• Manage several societies from one place.
+• Check in and out of site visits, with location confirming you are at the society.
+• Carry out inspections with photo reports.
+• Handle resident requests, messages, notices, vendors and tasks, and follow turnaround times.
+
+BUILT FOR YOUR SOCIETY
+
+• Available in English, Kannada and Hindi.
+• Notifications for visitors, notices, issue updates and alerts.
+• Sign in with your mobile number and a one-time code.
+
+Trinize is for communities that are registered on the platform. Your mobile number must be added by your society or property manager before you can sign in.
+
+Permissions: the camera is used for visitor photos at the gate and for photos in inspection reports. Location is used only while the app is open, to confirm a property manager is at the society during a visit.
