@@ -257,7 +257,8 @@ export function Screen({ header, children, scroll = true, scrollRef }: { header:
     <View style={s.screen}>
       {header}
       {scroll
-        ? <ScrollView ref={scrollRef} contentContainerStyle={{ paddingBottom: 18 + bottom }} keyboardShouldPersistTaps="handled" refreshControl={refreshControl}>{children}</ScrollView>
+        // iOS: inset for the keyboard and scroll the focused field into view (forms like Add family member sat under it)
+        ? <ScrollView ref={scrollRef} contentContainerStyle={{ paddingBottom: 18 + bottom }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets refreshControl={refreshControl}>{children}</ScrollView>
         : children}
     </View>
   );

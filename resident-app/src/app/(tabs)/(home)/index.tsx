@@ -160,7 +160,8 @@ export default function Home() {
   return (
     <Screen scrollRef={scroll} header={<Header bell title={
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <BrandTile letter="P" />
+        {/* the society's own initial (was a fixed "P" from the demo society); the app's T before the name has loaded */}
+        <BrandTile letter={(SOCIETY.short || SOCIETY.name).trim().charAt(0).toUpperCase() || 'T'} />
         <Txt w={800} style={{ fontSize: 16 }}>{SOCIETY.short}</Txt>
       </View>
     } />}>

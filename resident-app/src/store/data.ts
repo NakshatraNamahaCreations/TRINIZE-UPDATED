@@ -74,7 +74,8 @@ export type Relation = 'Owner' | 'Family' | (typeof RELATIONS)[number];
 /** `you` is the signed-in resident; `pending` until the admin office verifies a newly added member */
 export type Member = { id: string; name: string; rel: Relation; phone: string; you?: boolean; pending?: boolean };
 export type NotifPrefs = Record<'announcements' | 'events' | 'polls' | 'discussions' | 'gratitude' | 'issues' | 'quiet', boolean> & { promos?: boolean; parking?: boolean };
-export type PrivacyPrefs = Record<'showFlat' | 'showPhone' | 'aiHistory', boolean>;
+/** ai: the resident agreed to their words going to the outside AI (OpenAI) — off until they say yes */
+export type PrivacyPrefs = Record<'showFlat' | 'showPhone' | 'aiHistory' | 'ai', boolean>;
 export type IssueDraft = { title: string; desc: string; cat: string; loc: string; pri: Priority; photo?: string };
 export type ChatMsg =
   | { who: 'ai'; text: string; src?: string | null; chips?: string[]; calls?: [label: string, phone: string][]; link?: { label: string; href: string }; offer?: 'ask_office'; sos?: boolean; sosKind?: 'Lift'; welcome?: boolean;
@@ -124,6 +125,8 @@ export const initialState = {
     qna: true, issueCreate: true, toneRewrite: true, summaries: true,
     tones: { Polite: true, Friendly: true, Funny: true, 'Short & Clear': true, Crazy: true, Professional: true } as Record<Tone, boolean>,
     threshold: 'Standard' as 'Lenient' | 'Standard' | 'Strict',
+    /** the server has an outside AI (OpenAI) connected — only then is the resident asked for consent */
+    connected: false,
   },
   announcements: [
     { id: 'AN-118', title: `Water supply maintenance — ${ddm(3)}`, body: `Water supply will be paused on ${longDate(3)} from 10:00 AM to 2:00 PM for pump-room maintenance in Towers 4 and 5. Please store water in advance.`, pri: 'High', aud: 'Towers 4 & 5', when: 'Yesterday, 6:00 PM', by: 'Admin Office', ack: true, read: 61, icon: 'water-outline' },
@@ -240,7 +243,7 @@ export const initialState = {
   who: null as { me: typeof ME; society: typeof SOCIETY } | null,
   settings: {
     notif: { announcements: true, events: true, polls: true, discussions: false, gratitude: true, issues: true, quiet: true } as NotifPrefs,
-    privacy: { showFlat: true, showPhone: false, aiHistory: true } as PrivacyPrefs,
+    privacy: { showFlat: true, showPhone: false, aiHistory: true, ai: false } as PrivacyPrefs,
   },
   family: [
     { id: 'M1', name: ME.name, rel: 'Owner', phone: '', you: true },
@@ -255,6 +258,8 @@ export const initialState = {
   reported: [] as string[],
   /** the first-run tutorial has been seen or skipped (shown once after first sign-in) */
   welcomed: false,
+  /** the "Use AI for answers?" question has been answered on this phone (either way) */
+  aiAsked: false,
 };
 
 export type State = typeof initialState;

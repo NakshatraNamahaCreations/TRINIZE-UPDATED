@@ -8,6 +8,7 @@ import { ApiError, LIVE } from '@/lib/api';
 import { KindnessGuard } from '@/components/KindnessGuard';
 import { askOffice, fetchAssistantHistory, type HistoryItem } from '@/lib/live';
 import { rewriteLive } from '@/lib/live2';
+import { useAiConsent } from '@/lib/aiConsent';
 import { ImagePicker } from '@/lib/native';
 import { ME, type IssueDraft, type Tone } from '@/store/data';
 import { CHIP_FORM, CHIP_PHOTO, rewrite, type Safety } from '@/store/logic';
@@ -65,6 +66,7 @@ export default function Assistant() {
   const { state, actions } = useStore();
   const { t } = useT();
   const { toast } = useUI();
+  const askAi = useAiConsent();
   const c = state.chat;
   const [input, setInput] = useState('');
   const [passed, setPassed] = useState<Record<number, boolean>>({});
@@ -126,7 +128,8 @@ export default function Assistant() {
     if (low === 'open my issues') { router.navigate('/issues'); return; }
     if (text === CHIP_PHOTO) { pickPhoto(); return; }
     if (text === CHIP_FORM) { actions.sendChat('Start over'); router.navigate('/issues/new'); return; }
-    actions.sendChat(text, onFlagged);
+    // the first question asks whether the outside AI may be used — answered either way, the question then goes
+    askAi(() => actions.sendChat(text, onFlagged));
   };
   const call = (label: string, phone: string) =>
     Linking.openURL('tel:' + phone).catch(() => toast(t('dir.cantCall', { name: label }), 'call'));

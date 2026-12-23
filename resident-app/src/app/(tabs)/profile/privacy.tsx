@@ -70,6 +70,9 @@ export default function Privacy() {
 
       <Sect title={t('pv.assistant')} />
       <Card delay={120} style={{ paddingVertical: 4 }}>
+        {LIVE && state.ai.connected && (
+          <ToggleRow icon="cloud-outline" title={t('pv.ai.t')} sub={t('pv.ai.s')} value={p.ai} onChange={() => actions.togglePrivacy('ai')} />
+        )}
         <ToggleRow icon="sparkles-outline" title={t('pv.aiHistory.t')} sub={t('pv.aiHistory.s')} value={p.aiHistory} onChange={() => actions.togglePrivacy('aiHistory')} last />
       </Card>
 

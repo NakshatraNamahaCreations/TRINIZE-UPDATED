@@ -9,7 +9,17 @@ type Writer = Pick<DB, 'insert' | 'select' | 'selectDistinct'>;
 
 export const DEFAULT_NOTIF = { announcements: true, events: true, polls: true, discussions: false, gratitude: true, issues: true, visitors: true, messages: true, payments: true, parking: true, promos: false, quiet: true };
 // promotions are opt-in: nobody gets offers they did not ask for, in line with the privacy policy (test report B19)
-export const DEFAULT_PRIVACY = { showFlat: true, showPhone: false, aiHistory: true };
+// `ai`: may this resident's words go to the outside AI provider (OpenAI)? Off until they agree in the app — App Store
+// guideline 5.1.2(i) asks for that consent before personal data reaches a third-party AI. Without it the word lists and
+// the quoted-passage answers do the work, as they do when no AI is connected at all.
+export const DEFAULT_PRIVACY = { showFlat: true, showPhone: false, aiHistory: true, ai: false };
+
+/** the AI for this resident: the connected one if they have agreed to it, otherwise none (rules take over) */
+export async function aiFor<T extends { enabled: boolean }>(db: Pick<DB, 'select'>, userId: string, ai: T, none: T): Promise<T> {
+  if (!ai.enabled) return ai;
+  const [s] = await db.select({ privacy: userSettings.privacy }).from(userSettings).where(eq(userSettings.userId, userId));
+  return s?.privacy?.ai === true ? ai : none;
+}
 
 export async function thresholdOf(db: Writer, associationId: string): Promise<Threshold> {
   const [a] = await db.select({ t: associations.moderationThreshold }).from(associations).where(eq(associations.id, associationId));

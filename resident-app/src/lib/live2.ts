@@ -177,7 +177,7 @@ export async function fetchDirectory() {
 /* ---------- composer & account ---------- */
 export const rewriteLive = async (text: string, tone: Tone) => (await api<{ text: string }>('POST', '/v1/assistant/rewrite', { text, tone })).text;
 /** the rewrite options the society offers: tone rewrite on or off, and which tones (the admin switches them in AI controls) */
-export const fetchAiSettings = () => api<{ toneRewrite: boolean; tones: Partial<Record<Tone, boolean>> }>('GET', '/v1/assistant/settings');
+export const fetchAiSettings = () => api<{ toneRewrite: boolean; tones: Partial<Record<Tone, boolean>>; aiConnected?: boolean }>('GET', '/v1/assistant/settings');
 /** a resident's 👍/👎 on one of the assistant's answers */
 export const rateAnswerLive = (b: { question: string; answer: string; source?: string | null; rating: 'up' | 'down' }) => api('POST', '/v1/answer-feedback', b);
 export const exportLive = () => api<Record<string, unknown>>('GET', '/v1/me/export');

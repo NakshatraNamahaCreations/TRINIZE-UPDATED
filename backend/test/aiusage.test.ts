@@ -31,6 +31,8 @@ beforeAll(async () => {
   t = await testApp({ ai: fake, env: { AI_MODEL: 'test-model', AI_MODEL_FAST: 'test-model', AI_PRICES: JSON.stringify({ 'test-model': { input: 1, cachedInput: 0.5, output: 2 } }) } });
   ananya = (await t.signIn(DEMO.residentPhone)).accessToken;
   rohit = (await t.signIn('9900112233')).accessToken;
+  // both residents have agreed to the outside AI (without that, rules answer and nothing is sent: ai-consent.test.ts)
+  for (const token of [ananya, rohit]) await t.call('PUT', '/v1/settings', { token, body: { privacy: { ai: true } } });
   admin = (await t.staffIn()).accessToken;
   op = (await t.staffIn(DEMO.operatorEmail, DEMO.operatorPassword)).accessToken;
 });

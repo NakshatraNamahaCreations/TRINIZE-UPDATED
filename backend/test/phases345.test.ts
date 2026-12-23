@@ -119,6 +119,7 @@ describe('with an AI provider connected', () => {
     };
     const t = await testApp({ ai: fake });
     const token = (await t.signIn()).accessToken;
+    await t.call('PUT', '/v1/settings', { token, body: { privacy: { ai: true } } }); // the resident agreed to the outside AI
     const a = (await t.call('POST', '/v1/assistant/chat', { token, body: { text: 'pool timings?' } })).body;
     expect(a.text).toBe('Pool: 6–9 AM and 4–8 PM, closed Mondays.');
     expect(seen[0]!.docs[0]).toBe('Pool, Gym & Clubhouse Rules 2026');

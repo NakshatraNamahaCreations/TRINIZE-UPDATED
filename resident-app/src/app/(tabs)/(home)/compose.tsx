@@ -6,6 +6,7 @@ import { useUI } from '@/components/Overlay';
 import { Btn, Header, Icon, Input, Meta, Pill, Screen, Txt } from '@/components/ui';
 import type { Tone } from '@/store/data';
 import { LIVE } from '@/lib/api';
+import { useAiConsent } from '@/lib/aiConsent';
 import { rewriteLive } from '@/lib/live2';
 import { rewrite, TONE_META, type Safety } from '@/store/logic';
 import { useT } from '@/i18n';
@@ -16,6 +17,7 @@ export default function Compose() {
   const router = useRouter();
   const { toast } = useUI();
   const { state, actions } = useStore();
+  const askAi = useAiConsent();
   const { t } = useT();
   const [text, setText] = useState('');
   const [tone, setTone] = useState<Tone | null>(null);
@@ -37,7 +39,8 @@ export default function Compose() {
   const pickTone = (tn: Tone) => {
     if (!text.trim()) { toast(t('compose.writeFirst'), 'create'); return; }
     setTone(tn);
-    suggest(tn);
+    // picking a tone is the first time the draft could go to the outside AI: ask first, then suggest either way
+    askAi(() => suggest(tn));
     actions.markTried('tone');
   };
 

@@ -34,16 +34,16 @@ export function Dialog() {
   const danger = ask.tone === 'danger';
   const fg = danger ? C.bad : C.acc, bg = danger ? C.badBg : C.accBg;
   return (
-    <Modal visible={open} transparent animationType="none" onRequestClose={() => leave()} statusBarTranslucent navigationBarTranslucent>
+    <Modal visible={open} transparent animationType="none" onRequestClose={() => leave(ask.onCancel)} statusBarTranslucent navigationBarTranslucent>
       <Animated.View style={[s.veil, { opacity: a }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={() => leave()} accessibilityLabel={ask.cancel} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={() => leave(ask.onCancel)} accessibilityLabel={ask.cancel} />
         <Animated.View accessibilityRole="alert" accessibilityViewIsModal
           style={[s.card, { transform: [{ scale: a.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }, { translateY: a.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] }]}>
           <View style={[s.tile, { backgroundColor: bg }]}><Icon name={ask.icon ?? (danger ? 'alert-circle' : 'help-circle')} size={26} color={fg} /></View>
           <Txt w={800} style={s.title}>{ask.title}</Txt>
           {!!ask.body && <Txt style={s.body}>{ask.body}</Txt>}
           <View style={s.row}>
-            <Pressable onPress={() => leave()} accessibilityRole="button" style={({ pressed }) => [s.btn, s.cancel, pressed && { backgroundColor: C.bg }]}>
+            <Pressable onPress={() => leave(ask.onCancel)} accessibilityRole="button" style={({ pressed }) => [s.btn, s.cancel, pressed && { backgroundColor: C.bg }]}>
               <Txt w={700} style={[s.btnText, { color: C.ink2 }]} numberOfLines={1}>{ask.cancel}</Txt>
             </Pressable>
             <Pressable onPress={() => leave(ask.onOk)} accessibilityRole="button" style={({ pressed }) => [s.btn, { backgroundColor: danger ? C.bad : C.acc }, pressed && { opacity: 0.85 }]}>

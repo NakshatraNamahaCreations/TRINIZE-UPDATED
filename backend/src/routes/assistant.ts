@@ -8,7 +8,8 @@ import { audit } from '../lib/audit.js';
 import { factDocs, FACTS, FACTS_TITLE, factValue, type FactKey } from '../lib/facts.js';
 import { extractAnswer, isEmergency, liftTrap, relevant, ruleRewrite, understand } from '../lib/assistant.js';
 import { residentOf, staffOf, userIdFrom, type Resident } from '../lib/auth.js';
-import { thresholdOf } from '../lib/community.js';
+import { aiFor, thresholdOf } from '../lib/community.js';
+import { noAi } from '../lib/ai.js';
 import { billStatus, dueOf, rupees, unitBalances } from '../lib/finance.js';
 import { forbidden, notFound, parse } from '../lib/http.js';
 import { checkSafety } from '../lib/safety.js';
@@ -39,7 +40,7 @@ type Reply = {
 /** residents' clock: the assistant reads and writes times in India time, not the server's */
 const IST = 'Asia/Kolkata';
 
-export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginAsync => async app => {
+export const assistantRoutes = ({ config, db, ai: connectedAi, quota }: Deps): FastifyPluginAsync => async app => {
   const me = async (req: FastifyRequest) => residentOf(db, await userIdFrom(req, config.JWT_SECRET));
   const settings = async (aid: string) => {
     const [s] = await db.select().from(aiSettings).where(eq(aiSettings.associationId, aid));
@@ -146,6 +147,8 @@ export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginA
     await quota.take('chat', r.userId); // each resident's own allowance: a few a minute, a daily cap
     const cfg = await settings(r.associationId);
     const remember = await keepsHistory(r.userId);
+    // the outside AI only for a resident who agreed to it; otherwise the word lists and quoted passages answer
+    const ai = await aiFor(db, r.userId, connectedAi, noAi);
     const done = async (reply: Reply) => {
       // one statement would stamp both rows with the same instant; the answer is kept a millisecond after its question
       const now = Date.now();
@@ -290,6 +293,7 @@ export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginA
     const cfg = await settings(r.associationId);
     if (!cfg.toneRewrite || cfg.tones[b.tone] === false) throw forbidden('This tone is switched off by your society admin.');
     await quota.take('rewrite', r.userId);
+    const ai = await aiFor(db, r.userId, connectedAi, noAi);
     const text = (ai.enabled ? await ai.rewrite(b.text, TONE_GUIDE[b.tone]) : null) ?? ruleRewrite(b.text, b.tone);
     // which tones residents reach for — the Community hub's "message tone usage"; never the text itself
     await db.insert(toneUses).values({ associationId: r.associationId, userId: r.userId, tone: b.tone }).catch(() => {});
@@ -300,7 +304,8 @@ export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginA
   app.get('/assistant/settings', async req => {
     const r = await me(req);
     const cfg = await settings(r.associationId);
-    return { toneRewrite: cfg.toneRewrite, tones: Object.fromEntries(TONES.map(t => [t, cfg.tones[t] !== false])) };
+    // aiConnected: the app asks the resident for consent to the outside AI only when there is one to consent to
+    return { toneRewrite: cfg.toneRewrite, tones: Object.fromEntries(TONES.map(t => [t, cfg.tones[t] !== false])), aiConnected: connectedAi.enabled };
   });
 
   /* ---------- society admin: AI controls and the knowledge library ---------- */
@@ -340,7 +345,7 @@ export const assistantRoutes = ({ config, db, ai, quota }: Deps): FastifyPluginA
 
   app.get('/admin/:aid/ai-settings', async req => {
     const { aid } = await staff(req, ['admin', 'committee', 'moderator', 'operator']);
-    return { ...(await settings(aid)), threshold: await thresholdOf(db, aid), aiConnected: ai.enabled };
+    return { ...(await settings(aid)), threshold: await thresholdOf(db, aid), aiConnected: connectedAi.enabled };
   });
   app.put('/admin/:aid/ai-settings', async req => {
     const { aid, s } = await staff(req);

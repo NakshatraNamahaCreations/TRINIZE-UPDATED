@@ -6,6 +6,8 @@ import type { IconName } from '@/components/Icon';
 export type DialogTone = 'danger' | 'primary';
 export type DialogAsk = {
   title: string; body: string; ok: string; cancel: string; onOk: () => void;
+  /** runs when the person declines: the cancel button, the backdrop or the back gesture */
+  onCancel?: () => void;
   /** danger = removing, cancelling, signing out, raising an alarm; primary = going ahead with something */
   tone: DialogTone;
   icon?: IconName;
@@ -16,8 +18,8 @@ let show: ((ask: DialogAsk) => void) | null = null;
 export function bindDialog(fn: ((ask: DialogAsk) => void) | null) { show = fn; }
 
 /** Two-button confirm in the app's own dialog. `onOk` runs only when the person taps the confirm button. */
-export function confirm(title: string, body: string, ok: string, cancel: string, onOk: () => void, opts: { tone?: DialogTone; icon?: IconName } = {}) {
-  show?.({ title, body, ok, cancel, onOk, tone: opts.tone ?? 'danger', icon: opts.icon });
+export function confirm(title: string, body: string, ok: string, cancel: string, onOk: () => void, opts: { tone?: DialogTone; icon?: IconName; onCancel?: () => void } = {}) {
+  show?.({ title, body, ok, cancel, onOk, onCancel: opts.onCancel, tone: opts.tone ?? 'danger', icon: opts.icon });
 }
 
 /* whether the dialog is up: the floating quick menu steps aside while it is (test report B03) */

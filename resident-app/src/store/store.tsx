@@ -469,8 +469,15 @@ function useActions(update: (fn: (d: Draft<State>) => void) => void, ref: { curr
     },
     togglePrivacy(key: keyof PrivacyPrefs) {
       const next = !ref.current.settings.privacy[key];
-      update(d => { d.settings.privacy[key] = next; });
+      update(d => { d.settings.privacy[key] = next; if (key === 'ai') d.aiAsked = true; });
       if (LIVE) saveSettings({ privacy: { [key]: next } }).catch(e => { update(d => { d.settings.privacy[key] = !next; }); fail(e); });
+    },
+    /** the answer to "Use AI for answers?" — saved before the question that prompted it is sent, so the server already knows */
+    async chooseAi(allow: boolean) {
+      const was = { ai: ref.current.settings.privacy.ai ?? false, asked: ref.current.aiAsked ?? false };
+      update(d => { d.settings.privacy.ai = allow; d.aiAsked = true; });
+      // not saved: back to how it was, so the question is asked again next time
+      if (LIVE) await saveSettings({ privacy: { ai: allow } }).catch(e => { update(d => { d.settings.privacy.ai = was.ai; d.aiAsked = was.asked; }); fail(e); });
     },
     /** 👍/👎 on the assistant's answer at `index` — sent to the office with the question and answer, never the resident's name */
     rateAnswer(index: number, rating: 'up' | 'down') {
@@ -709,10 +716,13 @@ export function StoreProvider({ initial = firstState, children }: { initial?: St
         // keep threads already opened: the feed only carries counts
         // a part that didn't load keeps what the phone had (see fetchCommunity)
         discussions: com.discussions ? com.discussions.map(p => { const old = s.discussions.find(x => x.id === p.id); return old?.thread ? { ...p, thread: old.thread } : p; }) : s.discussions,
-        gratitudes: com.gratitudes ?? s.gratitudes, settings: com.settings ?? s.settings, family: com.family ?? s.family, suggestions: com.suggestions ?? s.suggestions, blocked: com.blocked ?? s.blocked,
+        gratitudes: com.gratitudes ?? s.gratitudes,
+        // a server that does not know the AI consent yet leaves this phone's answer in place
+        settings: com.settings ? { ...com.settings, privacy: { ...com.settings.privacy, ai: com.settings.privacy.ai ?? s.settings.privacy.ai ?? false } } : s.settings, family: com.family ?? s.family, suggestions: com.suggestions ?? s.suggestions, blocked: com.blocked ?? s.blocked,
         directory: com.directory ?? s.directory, who: com.who,
         // the society's own rewrite settings: a tone the admin switched off disappears from the composer
-        ai: com.ai ? { ...s.ai, toneRewrite: com.ai.toneRewrite, tones: { ...s.ai.tones, ...com.ai.tones } } : s.ai,
+        // connected: whether there is an outside AI to ask consent for (a server too old to say has one: the live API does)
+        ai: com.ai ? { ...s.ai, toneRewrite: com.ai.toneRewrite, tones: { ...s.ai.tones, ...com.ai.tones }, connected: com.ai.aiConnected !== false } : s.ai,
         // the resident's own figures: days the app was opened, streaks, and questions put to the assistant
         me: com.impact ? { days: com.impact.days, streak: com.impact.streak, best: com.impact.best, last14: com.impact.last14, chats: com.impact.chats, pastChats: com.impact.recentQuestions, total: com.impact.total ?? null, since: com.impact.since ?? null } : s.me,
         // the server's notifications, plus the ones this phone raised itself ("ISS-1044 created") since signing in

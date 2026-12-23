@@ -5,7 +5,8 @@ import type { Deps } from '../app.js';
 import { blocks, gratitudes, moderationItems, posts, reactions, replies, reports, unitMembers, units, users } from '../db/schema.js';
 import { audit } from '../lib/audit.js';
 import { residentOf, userIdFrom, type Resident } from '../lib/auth.js';
-import { assertCanPost, holdsBorderline, notify, queueForModeration, thresholdOf } from '../lib/community.js';
+import { assertCanPost, holdsBorderline, notify, queueForModeration, thresholdOf, aiFor } from '../lib/community.js';
+import { noAi } from '../lib/ai.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, parse } from '../lib/http.js';
 import { checkSafety } from '../lib/safety.js';
 import { clip } from '../lib/text.js';
@@ -34,10 +35,12 @@ const blocked = (words: string[]) => Object.assign(new HttpError(422, 'blocked',
 
 export const communityRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync => async app => {
   /** word lists first (instant, free); if they pass and AI is connected, a second opinion for what lists can't catch */
-  const moderate = async (text: string, associationId: string) => {
+  // the second opinion sends the text to the outside AI, so only for a resident who agreed to that (lib/community.ts)
+  const moderate = async (text: string, associationId: string, userId: string) => {
     const rules = checkSafety(text, await thresholdOf(db, associationId));
     if (rules.level !== 'safe' || !ai.enabled) return rules;
-    return (await ai.moderate(text)) ?? rules;
+    const mine = await aiFor(db, userId, ai, noAi);
+    return (await mine.moderate(text)) ?? rules;
   };
   const me = async (req: FastifyRequest) => residentOf(db, await userIdFrom(req, config.JWT_SECRET));
   const blockedBy = async (userId: string) => (await db.select({ id: blocks.blockedUserId }).from(blocks).where(eq(blocks.userId, userId))).map(b => b.id);
@@ -79,7 +82,7 @@ export const communityRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =>
     const r = await me(req);
     const b = parse(z.object({ text: z.string().trim().min(3).max(4000), confirm: z.boolean().default(false) }), req.body);
     await assertCanPost(db, r.userId, r.associationId);
-    const safety = await moderate(b.text, r.associationId);
+    const safety = await moderate(b.text, r.associationId, r.userId);
     if (safety.level === 'block') throw blocked(safety.words);
     if (safety.level === 'warn' && !b.confirm) {
       throw Object.assign(conflict('needs_review', 'This may come across as hostile. Rephrase it, or post it for a moderator to review first.'), { words: safety.words });
@@ -150,7 +153,7 @@ export const communityRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =>
     const { text } = parse(z.object({ text: z.string().trim().min(1).max(1000) }), req.body);
     if (p.state !== 'published') throw conflict('post_not_open', 'Replies open once this post is published.');
     await assertCanPost(db, r.userId, r.associationId);
-    const safety = await moderate(text, r.associationId);
+    const safety = await moderate(text, r.associationId, r.userId);
     if (safety.level === 'block') throw blocked(safety.words);
     const flagged = safety.level === 'warn';
     const held = flagged && await holdsBorderline(db, r.associationId);
@@ -284,7 +287,7 @@ export const communityRoutes = ({ config, db, ai }: Deps): FastifyPluginAsync =>
       // the "Flat …" label is the server's own: a client can't write one without naming the flat
       throw badRequest('flat_needs_unit', 'Choose the flat to thank.');
     }
-    const safety = await moderate(b.text, r.associationId);
+    const safety = await moderate(b.text, r.associationId, r.userId);
     const held = safety.level === 'block' || (safety.level === 'warn' && await holdsBorderline(db, r.associationId));
     const [g] = await db.insert(gratitudes).values({ associationId: r.associationId, fromId: r.userId, toUserId: b.toUserId ?? null, toLabel: b.toLabel, category: b.category, text: b.text, state: held ? 'held' : 'sent' }).returning();
     if (!g) throw new Error('insert failed');
