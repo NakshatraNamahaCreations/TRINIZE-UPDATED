@@ -218,14 +218,14 @@ export function PortalProvider({ children }) {
     return null;
   }, [reload, toast, log]);
 
-  /** who a property manager reports to: a Trinize team member, at most 12 each; null takes it away */
+  /** who a property manager reports to: a Trinize team member, at most 3 each; null takes it away */
   const setReportsTo = useCallback(async (id, boss) => {
     const m = VPMS.find(x => x.id === id);
     if (LIVE) {
       try { await live.setVpmManager(id, boss?.id ?? null); await reload(); }
       catch (e) { return e?.message ?? 'Something went wrong.'; }
     } else {
-      if (boss && VPMS.filter(v => v.id !== id && v.manager?.id === boss.id).length >= 12) return `${boss.name} already looks after 12 property managers, the most one manager can have.`;
+      if (boss && VPMS.filter(v => v.id !== id && v.manager?.id === boss.id).length >= 3) return `${boss.name} already looks after 3 property managers, the most one manager can have.`;
       m.manager = boss ? { id: boss.id, name: boss.name } : null;
       setVpms([...VPMS]);
       log(boss ? `${m.name} now reports to ${boss.name}` : `${m.name} no longer reports to a manager`);

@@ -60,7 +60,13 @@ export async function takeSocieties(tx: Tx, userId: string, want: string[]): Pro
 
 /* ---------- who a property manager reports to (db/schema26.ts) ---------- */
 /** how many property managers one Trinize manager looks after, at most */
-export const TEAM_MAX = 12;
+export const TEAM_MAX = 3;
+/** how many societies one property manager looks after, at most */
+export const SOCIETIES_MAX = 4;
+/** refuses a property manager more societies than one person can look after */
+export function withinSocietyLimit(name: string, count: number) {
+  if (count > SOCIETIES_MAX) throw conflict('too_many_societies', `${name} would look after ${count} societies. One property manager can have ${SOCIETIES_MAX} at most. Give the others to another property manager.`);
+}
 type Boss = { id: string; name: string; email: string | null };
 
 /** each property manager's manager, when one is named and is still on the Trinize team; {} before the migration */

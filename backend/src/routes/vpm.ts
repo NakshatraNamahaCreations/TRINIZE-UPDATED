@@ -6,7 +6,7 @@ import { associations, issues, opsActivity, primaryVpms as chosenVpms, refreshTo
 import { DELIVERY_OVERSTAY_MS } from '../lib/overstay.js';
 import { staffOf, userIdFrom } from '../lib/auth.js';
 import { seen } from '../lib/presence.js';
-import { primaryVpms, takeSocieties, TEAM_MAX, vpmManagersOf } from '../lib/vpm.js';
+import { primaryVpms, takeSocieties, TEAM_MAX, vpmManagersOf, withinSocietyLimit } from '../lib/vpm.js';
 import { tatFor } from '../lib/tat.js';
 import { forgetOpsAccess, scopeOfRequest } from '../lib/opsaccess.js';
 import { badRequest, conflict, forbidden, notFound, parse } from '../lib/http.js';
@@ -168,6 +168,7 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
   app.post('/ops/vpms', async (req, reply) => {
     const op = await operator(req);
     const b = parse(z.object({ name: z.string().trim().min(2).max(80), phone: Phone, email: z.email().optional(), associationIds: z.array(z.uuid()).min(1, 'Assign at least one society'), managerId: z.uuid().nullable().optional() }), req.body);
+    withinSocietyLimit(b.name, new Set(b.associationIds).size);
     const id = await db.transaction(async tx => {
       const found = await tx.select({ id: associations.id }).from(associations).where(inArray(associations.id, b.associationIds));
       if (found.length !== new Set(b.associationIds).size) throw notFound('One of those societies');
@@ -200,6 +201,7 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
     const [vpm] = await db.select({ name: users.name }).from(users).innerJoin(staffRoles, eq(staffRoles.userId, users.id)).where(and(eq(users.id, id), eq(staffRoles.role, 'vpm')));
     if (!vpm) throw notFound('Property manager');
     const want = [...new Set(associationIds)];
+    withinSocietyLimit(vpm.name, want.length);
     const found = await db.select({ id: associations.id }).from(associations).where(inArray(associations.id, want));
     if (found.length !== want.length) throw notFound('One of those societies');
     await db.transaction(async tx => {
@@ -237,7 +239,7 @@ export const vpmRoutes = ({ config, db }: Deps): FastifyPluginAsync => async app
     const [vpm] = await db.select({ name: users.name }).from(users).innerJoin(staffRoles, eq(staffRoles.userId, users.id)).where(and(eq(users.id, id), eq(staffRoles.role, 'vpm'), isNull(users.deletedAt))).limit(1);
     if (!vpm) throw notFound('Property manager');
     const boss = await db.transaction(async tx => {
-      // one change to a team at a time, so two people can't both take the twelfth place
+      // one change to a team at a time, so two people can't both take the last place
       if (managerId) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'vpm-team:' + managerId}))`);
       return setBoss(tx, id, managerId);
     });

@@ -1,13 +1,13 @@
 import { and, eq, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { issues, notifications, staffRoles, users, vpmManagers } from '../src/db/schema.js';
+import { associations, issues, notifications, staffRoles, users, vpmManagers } from '../src/db/schema.js';
 import { DEMO } from '../src/db/seed.js';
 import { todayIst } from '../src/routes/sitevisits.js';
 import { climbComplaints } from '../src/lib/tat.js';
-import { TEAM_MAX } from '../src/lib/vpm.js';
+import { SOCIETIES_MAX, TEAM_MAX } from '../src/lib/vpm.js';
 import { testApp } from './helpers.js';
 
-// Each property manager reports to a Trinize manager, who looks after at most 12 of them and gets their visit reports
+// Each property manager reports to a Trinize manager, who looks after at most TEAM_MAX of them and gets their visit reports
 // and the complaints in their societies that climb to Level 2. With nobody named, the Complaints TAT list gets them.
 let t: Awaited<ReturnType<typeof testApp>>;
 let op: string, opId: string, vpm: string, vpmId: string, resident: string, leadId: string;
@@ -53,21 +53,21 @@ describe('who a property manager reports to', () => {
   });
 
   it(`refuses a ${TEAM_MAX + 1}th property manager for one manager`, async () => {
-    // eleven more property managers on Asha's team, twelve with Imran
+    // fill Asha's team: the rest of its places, with Imran already on it
     for (let n = 0; n < TEAM_MAX - 1; n++) {
       const [u] = await t.db.insert(users).values({ name: `Team PM ${n}`, phone: `70000000${String(n).padStart(2, '0')}` }).returning();
       await t.db.insert(staffRoles).values({ userId: u!.id, associationId: null, role: 'vpm', title: 'Property Manager' });
       await t.db.insert(vpmManagers).values({ vpmId: u!.id, managerId: leadId });
     }
-    // re-saving someone already on the team is fine at twelve
+    // re-saving someone already on the team is fine when it is full
     expect((await setBoss(leadId)).status).toBe(200);
-    // a thirteenth is not
+    // one more is not
     const [extra] = await t.db.insert(users).values({ name: 'One too many', phone: '7000000099' }).returning();
     await t.db.insert(staffRoles).values({ userId: extra!.id, associationId: null, role: 'vpm', title: 'Property Manager' });
     const full = await setBoss(leadId, extra!.id);
     expect(full.status).toBe(409);
     expect(full.body.error.code).toBe('team_full');
-    expect(full.body.error.message).toContain('12');
+    expect(full.body.error.message).toContain(`${TEAM_MAX} property managers`);
     // free a place and it fits
     const someone = (await t.db.select({ id: users.id }).from(users).where(eq(users.phone, '7000000000')))[0]!.id;
     expect((await setBoss(null, someone)).status).toBe(200);
@@ -117,5 +117,30 @@ describe('who a property manager reports to', () => {
     await t.db.insert(vpmManagers).values({ vpmId: u!.id, managerId: opId });
     expect((await t.call('DELETE', `/v1/ops/vpms/${u!.id}`, { token: op })).status).toBe(204);
     expect(await t.db.select().from(vpmManagers).where(eq(vpmManagers.vpmId, u!.id))).toHaveLength(0);
+  });
+});
+
+describe('how many societies one property manager looks after', () => {
+  it(`refuses more than ${SOCIETIES_MAX}, when creating and when reassigning`, async () => {
+    const made = await t.db.insert(associations).values(Array.from({ length: SOCIETIES_MAX + 1 }, (_, n) => ({ name: `Limit Society ${n}`, short: `Limit ${n}`, city: 'Bengaluru' }))).returning();
+    const all = made.map(a => a.id), allowed = all.slice(0, SOCIETIES_MAX);
+    const body = { name: 'Busy PM', phone: '7000000077' };
+
+    const tooMany = await t.call('POST', '/v1/ops/vpms', { token: op, body: { ...body, associationIds: all } });
+    expect(tooMany.status).toBe(409);
+    expect(tooMany.body.error.code).toBe('too_many_societies');
+    expect(tooMany.body.error.message).toContain(`${SOCIETIES_MAX} at most`);
+    // nothing was created by the refused request
+    expect(await t.db.select().from(users).where(eq(users.phone, body.phone))).toHaveLength(0);
+
+    const ok = await t.call('POST', '/v1/ops/vpms', { token: op, body: { ...body, associationIds: allowed } });
+    expect(ok.status).toBe(201);
+    expect(ok.body.societies).toHaveLength(SOCIETIES_MAX);
+
+    const grow = await t.call('PUT', `/v1/ops/vpms/${ok.body.id}/societies`, { token: op, body: { associationIds: all } });
+    expect(grow.status).toBe(409);
+    expect(grow.body.error.code).toBe('too_many_societies');
+    // they keep the societies they had
+    expect(await t.db.select().from(staffRoles).where(and(eq(staffRoles.userId, ok.body.id), eq(staffRoles.role, 'vpm')))).toHaveLength(SOCIETIES_MAX);
   });
 });

@@ -9,7 +9,10 @@ import { LIVE } from '../lib/api';
 import { operators } from '../lib/live';
 
 /** how many property managers one Trinize manager looks after, at most (the server holds to the same) */
-const TEAM_MAX = 12;
+const TEAM_MAX = 3;
+/** how many societies one property manager looks after, at most (the server holds to the same) */
+const SOCIETIES_MAX = 4;
+const tooMany = n => n > SOCIETIES_MAX ? `One property manager looks after ${SOCIETIES_MAX} societies at most. You ticked ${n}.` : '';
 /** the Trinize team, who can be named as a property manager's manager — connected mode only */
 function useTeam() {
   const [team, setTeam] = useState([]);
@@ -69,7 +72,7 @@ function AddManager() {
     const err = name.length < 2 ? 'Enter the manager’s name.'
       : !PHONE_RE.test(f.phone) ? 'Mobile numbers have 10 digits and start with 6, 7, 8 or 9.'
       : email && !EMAIL_RE.test(email) ? 'That doesn’t look like an email address.'
-      : !soc.length ? 'Assign at least one society.' : '';
+      : !soc.length ? 'Assign at least one society.' : tooMany(soc.length);
     setError(err);
     if (err || busy) return;
     setBusy(true);
@@ -115,6 +118,7 @@ function EditSocieties({ id }) {
 
   const save = async () => {
     if (!soc.length) { setError('A manager needs at least one society. To take away all access, remove them instead.'); return; }
+    if (tooMany(soc.length)) { setError(tooMany(soc.length)); return; }
     setBusy(true);
     const failed = await assignManager(id, soc);
     if (failed) { setError(failed); setBusy(false); }
@@ -230,7 +234,7 @@ export function Managers() {
     <>
       <PageHead crumb="Delivery" title="Property managers" icon="busts_in_silhouette">
         Virtual property managers run the day-to-day for the societies you assign them: resident requests, vendors, bills and notices. <b>You create them here; they work only in the mobile app</b>, signing in with their mobile number.
-        Each society has one manager, the one its residents see and call; giving a society to another manager moves it. Each property manager <b>reports to</b> a Trinize manager, who looks after up to 12 of them.
+        Each society has one manager, the one its residents see and call; giving a society to another manager moves it. Each property manager <b>reports to</b> a Trinize manager, who looks after up to {TEAM_MAX} of them. One property manager looks after up to {SOCIETIES_MAX} societies.
       </PageHead>
 
       <div className="kpis">
